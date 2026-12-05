@@ -21,7 +21,9 @@
     "shots:v5": "pnpm --filter @bitemap/e2e exec tsx scripts/shots-v5.ts",
     "db:generate": "pnpm --filter @bitemap/server db:generate",
     "db:migrate": "pnpm --filter @bitemap/server db:migrate",
-    "db:reset": "pnpm --filter @bitemap/server db:reset"
+    "db:reset": "pnpm --filter @bitemap/server db:reset",
+    "seed:base": "pnpm --filter @bitemap/server seed:base",
+    "seed:parity": "pnpm --filter @bitemap/server seed:parity"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

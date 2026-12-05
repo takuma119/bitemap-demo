@@ -13,7 +13,9 @@
     "test": "vitest run",
     "db:generate": "node scripts/db-not-implemented.mjs db:generate",
     "db:migrate": "node scripts/db-not-implemented.mjs db:migrate",
-    "db:reset": "node scripts/db-not-implemented.mjs db:reset"
+    "db:reset": "node scripts/db-not-implemented.mjs db:reset",
+    "seed:base": "node scripts/db-not-implemented.mjs seed:base",
+    "seed:parity": "node scripts/db-not-implemented.mjs seed:parity"
   },
   "dependencies": {
     "@bitemap/shared": "workspace:*",
