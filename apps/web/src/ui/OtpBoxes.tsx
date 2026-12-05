@@ -11,6 +11,12 @@ export interface OtpBoxesProps {
   ariaLabel?: string;
   inputId?: string;
   className?: string;
+  /** Controlled digits; omit to keep the internal value. */
+  value?: string;
+  /** Native autofill hint, e.g. `one-time-code`. */
+  autoComplete?: string;
+  /** Play the shake animation; set it again (false → true) to replay. */
+  shake?: boolean;
 }
 
 /** Six numeric boxes from onboard-code; completion fires 450 ms after the 6th digit. */
@@ -21,8 +27,12 @@ export function OtpBoxes({
   ariaLabel = '驗證碼',
   inputId,
   className,
+  value,
+  autoComplete,
+  shake = false,
 }: OtpBoxesProps) {
-  const [digits, setDigits] = useState('');
+  const [internal, setInternal] = useState('');
+  const digits = (value ?? internal).replace(/\D/g, '').slice(0, length);
   const onCompleteRef = useRef(onComplete);
 
   useEffect(() => {
@@ -37,7 +47,7 @@ export function OtpBoxes({
 
   const update = (raw: string) => {
     const next = raw.replace(/\D/g, '').slice(0, length);
-    setDigits(next);
+    if (value === undefined) setInternal(next);
     onChange?.(next);
   };
 
@@ -60,7 +70,7 @@ export function OtpBoxes({
 
   return (
     <label
-      className={className}
+      className={[className, shake ? 'bm-shake' : ''].filter(Boolean).join(' ')}
       style={{
         position: 'relative',
         display: 'grid',
@@ -95,6 +105,7 @@ export function OtpBoxes({
         inputMode="numeric"
         maxLength={length}
         aria-label={ariaLabel}
+        autoComplete={autoComplete}
         value={digits}
         onChange={(event) => update(event.target.value)}
         onKeyDown={handleKeyDown}

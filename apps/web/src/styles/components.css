@@ -1453,6 +1453,27 @@
 .popin {
   animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
+@keyframes bm-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+.bm-shake {
+  animation: bm-shake 0.4s ease-in-out;
+}
 /* waiting dots after a line of text */
 .wait-dots {
   display: inline-flex;

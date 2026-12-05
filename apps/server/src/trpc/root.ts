@@ -5,6 +5,8 @@ import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } fr
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
 import { publicProcedure, router, userProcedure } from './init';
+import { meRouter } from './routers/me';
+import { townsRouter } from './routers/towns';
 
 const streamInput = z
   .object({
@@ -121,11 +123,8 @@ export const appRouter = router({
       return { ok: true };
     }),
   }),
-  me: router({
-    whoami: publicProcedure.query(({ ctx }) =>
-      ctx.userId === null ? null : { userId: ctx.userId },
-    ),
-  }),
+  me: meRouter,
+  towns: townsRouter,
   events: router({
     stream: userProcedure.input(streamInput).subscription(async function* ({ ctx, input, signal }) {
       for await (const item of ctx.hub.subscribeUser(ctx.userId, {

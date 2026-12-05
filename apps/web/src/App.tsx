@@ -6,6 +6,7 @@ import './styles';
 import { ScreenFrame } from './app/ScreenFrame';
 import { SCREENS } from './app/screens';
 import { ThemeProvider } from './app/theme';
+import { OnboardingProvider } from './screens/onboarding';
 
 // The theme module sets `data-parity` from `?parity=1` before this module runs.
 const PARITY_MODE =
@@ -43,10 +44,12 @@ const router = createBrowserRouter(routes);
 export function App() {
   return (
     <ThemeProvider>
-      <div className="bm-app">
-        <RouterProvider router={router} />
-        {PARITY_MODE ? <div className="bm-parity-home" /> : null}
-      </div>
+      <OnboardingProvider>
+        <div className="bm-app">
+          <RouterProvider router={router} />
+          {PARITY_MODE ? <div className="bm-parity-home" /> : null}
+        </div>
+      </OnboardingProvider>
     </ThemeProvider>
   );
 }

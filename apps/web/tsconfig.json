@@ -6,6 +6,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@bitemap/shared": ["../../packages/shared/src/index.ts"],
+      "@bitemap/server": ["../server/src/trpc/root.ts"],
       "fastify": ["../server/node_modules/fastify"],
       "@trpc/server": ["../server/node_modules/@trpc/server"],
       "react": ["./node_modules/@types/react"]

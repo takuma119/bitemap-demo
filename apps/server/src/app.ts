@@ -8,7 +8,11 @@ import {
   type Clock,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+} from 'fastify';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -54,6 +58,38 @@ export interface BuildAppOptions {
   trustProxy?: boolean;
 }
 
+/**
+ * Coordinates must never reach the access log. tRPC GET queries put their
+ * input in the URL, so `towns.nearest` gets its input value replaced.
+ */
+function redactSensitiveUrl(url: string): string {
+  if (!url.includes('towns.nearest')) return url;
+  const index = url.indexOf('input=');
+  if (index === -1) return url;
+  return `${url.slice(0, index)}input=[redacted]`;
+}
+
+function withRedactedLogging(
+  option: FastifyServerOptions['logger'],
+): FastifyServerOptions['logger'] {
+  if (option === undefined || option === false) return false;
+  const base = typeof option === 'object' ? option : {};
+  return {
+    ...base,
+    serializers: {
+      ...(base.serializers ?? {}),
+      req(request: FastifyRequest) {
+        return {
+          method: request.method,
+          url: redactSensitiveUrl(request.url),
+          hostname: request.hostname,
+          remoteAddress: request.ip,
+        };
+      },
+    },
+  };
+}
+
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const nodeEnv = opts.nodeEnv ?? 'development';
   const devAuth = opts.devAuth ?? false;
@@ -81,7 +117,10 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     timeWindowMs: AUTH_IP_BURST_WINDOW_MS,
   };
 
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false });
+  const app = Fastify({
+    logger: withRedactedLogging(opts.logger),
+    trustProxy: opts.trustProxy ?? false,
+  });
   if (ownDb) {
     app.addHook('onClose', () => {
       h.close();

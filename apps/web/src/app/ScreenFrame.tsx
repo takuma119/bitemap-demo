@@ -1,9 +1,13 @@
+import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { ONBOARDING_SCREENS } from '../screens/onboarding';
+import { isParity } from '../screens/onboarding/parity';
 import { Page, TabBar } from '../ui';
 import { SCREEN_BY_ID, TAB_TARGETS } from './screens';
 import type { ScreenMeta } from './screens';
 import { useForceDark } from './theme';
+import { useSession } from './useSession';
 
 function Placeholder({ screen, hasTab = false }: { screen: ScreenMeta; hasTab?: boolean }) {
   return (
@@ -29,7 +33,31 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   const navigate = useNavigate();
   const location = useLocation();
 
+  // First-run routing. Signing in decides between the map and onboarding;
+  // `?parity=1` renders any screen directly so screenshots can visit each one.
+  const { ready, session } = useSession();
+  const screenId = found?.id ?? null;
+  const onboarding = screenId !== null && screenId.startsWith('onboard-');
+
+  useEffect(() => {
+    if (isParity() || !ready || session == null) return;
+    if (session.onboardingDone && onboarding) {
+      void navigate('/', { replace: true });
+    } else if (!session.onboardingDone && !onboarding) {
+      void navigate('/onboard-creature', { replace: true });
+    }
+  }, [navigate, onboarding, ready, session]);
+
   if (!found) return null;
+
+  const Screen = ONBOARDING_SCREENS[found.id];
+  if (Screen) {
+    return (
+      <div className="ph-view" data-screen={found.id}>
+        <Screen />
+      </div>
+    );
+  }
 
   const base = found.base ? SCREEN_BY_ID.get(found.base) : undefined;
 
