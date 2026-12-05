@@ -164,6 +164,7 @@ Conventions:
 - When at least 2 members have arrived at the place in the meal window (§11.2). Seats = the arrived members (creatures around the table with ✓). 「成局！」, 「{n} 人都到了 · {place}」, 「每人 +40 Bites」.
 - 存團照 generates the group image (table plus creatures plus place plus date) client-side → save/share. 分享 shares it. Caption 「這次沒到也沒關係，下次一起！」.
 - Shown once per arrived member (on next app open if missed). Late arrivals within the window are added and also get +40.
+- Parity data (WP0.6): v5's fifth seat 凱文 is not one of `V5.PEOPLE`, so `seed:parity` seats the stranger 剛下課的番茄 (also a tomato) there. A 成局 parity test masks that seat's name or expects the seeded one.
 
 ## 3. People (9)
 
