@@ -18,6 +18,7 @@ function envWith(extra: Record<string, string>): Record<string, string> {
 }
 
 export default defineConfig({
+  metadata: { healthURL: serverHealthURL },
   testDir: './tests',
   workers: 2,
   retries: 0,
@@ -46,7 +47,7 @@ export default defineConfig({
       timeout: 60_000,
       stdout: 'pipe',
       stderr: 'pipe',
-      env: envWith({ HOST: '127.0.0.1', PORT: apiPort }),
+      env: envWith({ HOST: '127.0.0.1', PORT: apiPort, DEV_AUTH: '1' }),
     },
     {
       command: 'pnpm --filter @bitemap/web exec vite',

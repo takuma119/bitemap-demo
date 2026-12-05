@@ -1,7 +1,21 @@
 import { expect, test } from '@playwright/test';
-import process from 'node:process';
 
-const apiPort = process.env.PORT ?? '5181';
+/**
+ * Each config names its health endpoint: the dev config serves the SPA from
+ * Vite with the API behind the proxy, the prod config serves both on one
+ * origin.
+ */
+function healthUrl(): string {
+  const metadata: unknown = test.info().config.metadata;
+  const healthURL =
+    typeof metadata === 'object' && metadata !== null && 'healthURL' in metadata
+      ? metadata.healthURL
+      : undefined;
+  if (typeof healthURL !== 'string') {
+    throw new Error('the Playwright config is missing metadata.healthURL');
+  }
+  return healthURL;
+}
 
 test('the web app boots without console errors', async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -25,7 +39,7 @@ test('the web app boots without console errors', async ({ page }) => {
 });
 
 test('the server answers its health check', async ({ request }) => {
-  const response = await request.get(`http://127.0.0.1:${apiPort}/healthz`);
+  const response = await request.get(healthUrl());
 
   expect(response.status()).toBe(200);
   expect(await response.json()).toEqual({ ok: true });

@@ -17,6 +17,7 @@
     "test": "vitest run",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "e2e": "pnpm --filter @bitemap/e2e test",
+    "e2e:prod": "pnpm --filter @bitemap/e2e test:prod",
     "db:generate": "pnpm --filter @bitemap/server db:generate",
     "db:migrate": "pnpm --filter @bitemap/server db:migrate",
     "db:reset": "pnpm --filter @bitemap/server db:reset"

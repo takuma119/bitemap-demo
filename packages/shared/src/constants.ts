@@ -544,3 +544,9 @@ export const PHOTO_CARD_COUNT = 3;
 // §3 (data-and-api) Realtime events
 /** Realtime events are replayable from the in-memory ring for this long. */
 export const EVENT_REPLAY_MS = 10 * 60_000;
+/** Maximum number of events retained per user in the replay ring. */
+export const EVENT_RING_MAX = 500;
+/** Server keep-alive ping interval on SSE connections. */
+export const SSE_PING_MS = 15_000;
+/** Client reconnects after this long without data on an SSE connection. */
+export const SSE_RECONNECT_INACTIVE_MS = 25_000;

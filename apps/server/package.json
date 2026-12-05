@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/index.js",
+  "types": "./src/trpc/root.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "node build.mjs",

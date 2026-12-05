@@ -3,7 +3,12 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"],
+    "paths": {
+      "fastify": ["../server/node_modules/fastify"],
+      "@trpc/server": ["../server/node_modules/@trpc/server"],
+      "react": ["./node_modules/@types/react"]
+    }
   },
-  "include": ["src", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts", "../server/src/trpc/root.ts"]
 }
