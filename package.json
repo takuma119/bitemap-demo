@@ -25,7 +25,9 @@
     "db:migrate": "pnpm --filter @bitemap/server db:migrate",
     "db:reset": "pnpm --filter @bitemap/server db:reset",
     "seed:base": "pnpm --filter @bitemap/server seed:base",
-    "seed:parity": "pnpm --filter @bitemap/server seed:parity"
+    "seed:mock": "pnpm --filter @bitemap/server seed:mock",
+    "seed:parity": "pnpm --filter @bitemap/server seed:parity",
+    "place:mock": "pnpm --filter @bitemap/server place:mock"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

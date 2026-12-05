@@ -396,7 +396,7 @@ describe('revisit stats', () => {
       inputs.push(
         makeInput(placeId, {
           stats: statsRow(placeId, {
-            returners: eligible ? 10 + index : index,
+            returners: eligible ? 10 + index : index % 10,
             visitors: 20 + index,
             score: ((index * 5) % 9) / 9,
             stamps7d: index % 4,
@@ -541,7 +541,7 @@ describe('revisit stats', () => {
   it('counts a late place across past-midnight intervals', () => {
     const hours: HoursInterval[] = [
       { weekday: 0, openMin: 22 * 60, closeMin: 24 * 60 },
-      { weekday: 0, openMin: 0, closeMin: 2 * 60 },
+      { weekday: 1, openMin: 0, closeMin: 2 * 60 },
     ];
     expect(lateWeekdays(hours)).toBe(1);
     expect(lateWeekdays(hours)).toBe(referenceLateWeekdays(hours));

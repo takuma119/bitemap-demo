@@ -15,7 +15,9 @@
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:reset": "tsx scripts/db-reset.ts",
     "seed:base": "tsx scripts/seed-base.ts",
-    "seed:parity": "tsx scripts/seed-parity.ts"
+    "seed:mock": "tsx scripts/seed-mock.ts",
+    "seed:parity": "tsx scripts/seed-parity.ts",
+    "place:mock": "tsx scripts/place-mock-places.ts"
   },
   "dependencies": {
     "@bitemap/shared": "workspace:*",
