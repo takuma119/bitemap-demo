@@ -64,3 +64,9 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Signed-in e2e: `POST /api/dev/session { userId }` (server started with `DEV_AUTH=1`, as both Playwright configs do); emit events with `/api/dev/emit`, cut streams with `/api/dev/drop`. Production e2e: `pnpm e2e:prod` (built server serves the SPA on `PORT`, default 5182).
 
 - Component parity pattern (WP0.3): `/__gallery/specimen/:key?parity=1&theme=&x=&y=&w=&bg=` places a component at the prototype element's exact box; `e2e/tests/parity-components.spec.ts` reads the box from the harness, asserts the app box matches within 0.5 px, then `expectParity(page, screen, theme, { clip })`. Reuse it for new components. The app body has a `margin: 0` reset and parity mode draws the home indicator (`bm-parity-home`), as the prototype shots do.
+
+## Known pitfalls (Phase 0 batch 2)
+
+- Many-cell pixel comparisons (e.g. 100+ creature cells): take one full-page screenshot per page at a viewport wide enough for the grid, crop cells in Node with pngjs, then pixelmatch per cell. Per-cell `scrollIntoViewIfNeeded` + clip screenshots took > 10 min for 167 cells.
+- When you centre artwork on its "visual bounds", measure the bounds the same way the test does (Chrome `getBBox()` of the composed group, transforms applied), not as a union of boxes measured separately.
+- `apps/web/src/gallery/bundle.test.ts` reads `apps/web/dist`; a stale `dist` from an older build can fail it. Rebuild (`pnpm --filter @bitemap/web build`) before trusting a failure there.

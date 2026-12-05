@@ -11,11 +11,11 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "db:generate": "node scripts/db-not-implemented.mjs db:generate",
-    "db:migrate": "node scripts/db-not-implemented.mjs db:migrate",
-    "db:reset": "node scripts/db-not-implemented.mjs db:reset",
-    "seed:base": "node scripts/db-not-implemented.mjs seed:base",
-    "seed:parity": "node scripts/db-not-implemented.mjs seed:parity"
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:reset": "tsx scripts/db-reset.ts",
+    "seed:base": "tsx scripts/seed-base.ts",
+    "seed:parity": "tsx scripts/seed-parity.ts"
   },
   "dependencies": {
     "@bitemap/shared": "workspace:*",

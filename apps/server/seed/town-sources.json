@@ -1,0 +1,62 @@
+{
+  "retrieved": "2026-12-05",
+  "attribution": "© OpenStreetMap contributors, ODbL 1.0",
+  "town": {
+    "source": "https://www.openstreetmap.org/relation/8286924",
+    "osm_type": "relation",
+    "osm_id": 8286924,
+    "derivation": "centre of the amenity=university relation 中原大學 returned by Nominatim",
+    "query": "Nominatim search q=中原大學, countrycodes=tw",
+    "retrieved": "2026-12-05"
+  },
+  "spots": {
+    "校門口": {
+      "source": "https://www.openstreetmap.org/way/26186381",
+      "derivation": "eastern end (24.9572279, 121.2404276) of 中北路 way 26186381 where it meets the campus boundary, beside lift gates 9596605505 and 9596605506",
+      "query": "Overpass way[highway][name=中北路] around the CYCU campus",
+      "retrieved": "2026-12-05"
+    },
+    "圖書館前": {
+      "source": "https://www.openstreetmap.org/way/392023426",
+      "derivation": "10 m east of the east facade midpoint (24.958276, 121.240995) of 張靜愚紀念圖書館 way 392023426; OSM has no mapped entrance node for this building",
+      "query": "Nominatim bounded search q=圖書館 around the CYCU campus",
+      "retrieved": "2026-12-05"
+    },
+    "夜市入口": {
+      "source": "https://www.openstreetmap.org/relation/13287977",
+      "osm_type": "relation",
+      "osm_id": 13287977,
+      "derivation": "northernmost vertex (24.955992, 121.240368) of the 中原夜市 relation polygon, the entrance nearest the campus",
+      "query": "Nominatim search q=中原夜市, countrycodes=tw",
+      "retrieved": "2026-12-05"
+    },
+    "中北路口": {
+      "source": "https://www.openstreetmap.org/way/817032495",
+      "derivation": "shared vertex of 中北路 way 26186381 and 實踐路 way 817032495 at 24.9568211, 121.2392152 (no junction node was returned separately)",
+      "query": "Overpass ways named 中北路 and 實踐路 around the campus",
+      "retrieved": "2026-12-05"
+    },
+    "實踐路": {
+      "source": "https://www.openstreetmap.org/way/817032495",
+      "derivation": "vertex (24.9551111, 121.2411593) of 實踐路 way 817032495 through the night-market shopping stretch",
+      "query": "Overpass ways named 中北路 and 實踐路 around the campus",
+      "retrieved": "2026-12-05"
+    }
+  },
+  "zones": {
+    "夜市一帶": {
+      "source": "https://www.openstreetmap.org/relation/13287977",
+      "osm_type": "relation",
+      "osm_id": 13287977,
+      "derivation": "centre of the 中原夜市 marketplace relation, radius covers its OSM bounding box",
+      "query": "Nominatim search q=中原夜市, countrycodes=tw",
+      "retrieved": "2026-12-05"
+    },
+    "實踐路一帶": {
+      "source": "https://www.openstreetmap.org/way/817032495",
+      "derivation": "vertex (24.9551111, 121.2411593) on the 實踐路 shopping stretch, radius 250 m",
+      "query": "Overpass ways named 實踐路 around the campus",
+      "retrieved": "2026-12-05"
+    }
+  }
+}

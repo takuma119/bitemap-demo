@@ -3,8 +3,9 @@
   "compilerOptions": {
     "types": ["node"],
     "paths": {
-      "fastify": ["./node_modules/fastify"]
+      "fastify": ["./node_modules/fastify"],
+      "@bitemap/shared": ["../../packages/shared/src/index.ts"]
     }
   },
-  "include": ["src", "vitest.config.ts"]
+  "include": ["src", "scripts", "seed", "drizzle.config.ts", "vitest.config.ts"]
 }
