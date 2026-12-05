@@ -1,0 +1,99 @@
+/* BiteMap v5 tokens, ported verbatim from design/v5-prototype/css/phone.css.
+   Light lives on :root, night on :root.dark (the theme class sits on <html>). */
+:root {
+  --c-bg: #f2ece2;
+  --c-card: #ffffff;
+  --c-inset: #f6f1e9;
+  --c-line: #e6dccd;
+  --c-line-2: #d2c6b3;
+  --c-ink: #152b32;
+  --c-ink-2: #56666b;
+  --c-ink-3: #8a9291;
+  --c-on-ink: #ffffff;
+  /* tomato: --c-coral fills under white text (AA 4.9:1, v2's button red); --c-coral-hi for dots, rings, edges, pins */
+  --c-coral: #c9452d;
+  --c-on-coral: #ffffff;
+  --c-coral-hi: #ef6448;
+  --c-coral-soft: #fde6de;
+  --c-coral-line: #f4bdaf;
+  --c-coral-text: #b13d27;
+  --c-leaf: #2a8956;
+  --c-on-leaf: #ffffff;
+  --c-leaf-fill: #237a4b;
+  --c-leaf-soft: #e1f1e6;
+  --c-leaf-line: #a8d5b8;
+  --c-leaf-text: #1e6f44;
+  --c-butter: #f2c14e;
+  --c-butter-soft: #fdf1d0;
+  --c-butter-line: #efd38a;
+  --c-butter-text: #85600d;
+  --c-butter-deep: #e2a62a;
+  --c-sky: #3a80ae;
+  --c-sky-soft: #e3eff7;
+  --c-sky-line: #b3d3e7;
+  --c-sky-text: #29678f;
+  --c-mapsky: #dcebf0;
+  --c-scrim: rgb(30 24 14 / 0.38);
+  --c-shadow: 0 1px 2px rgb(70 50 20 / 0.05), 0 6px 16px rgb(70 50 20 / 0.06);
+  --c-shadow-pop: 0 2px 8px rgb(40 30 10 / 0.12), 0 22px 46px rgb(40 30 10 / 0.2);
+  --c-shadow-float: 0 2px 6px rgb(40 30 10 / 0.1), 0 10px 24px rgb(40 30 10 / 0.12);
+  --c-cat-mix: 58%;
+  /* food tints: one per cuisine */
+  --t-ramen: #f9cdbe;
+  --t-noodles: #c4e5dc;
+  --t-bento: #cfe6c8;
+  --t-curry: #f6dc9e;
+  --t-breakfast: #fbe8a6;
+  --t-dessert: #f4cbd5;
+  --t-drink: #e9d3bd;
+  --t-coffee: #decbb8;
+  --t-snack: #dcd0f0;
+  --t-moon: #d5d8ee;
+  --f-ui: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --f-disp: 'Huninn', 'PingFang TC', 'Noto Sans TC', system-ui, sans-serif;
+  --st-h: max(env(safe-area-inset-top), 12px);
+  --tab-h: 82px;
+}
+/* dark = v3's cool night palette (you picked it for the night map), used everywhere */
+:root.dark {
+  --c-bg: #192125;
+  --c-card: #212b30;
+  --c-inset: #11171a;
+  --c-line: #2c383d;
+  --c-line-2: #3b484e;
+  --c-ink: #ecf0ed;
+  --c-ink-2: #9eb0b2;
+  --c-ink-3: #6f8285;
+  --c-on-ink: #192125;
+  --c-coral: #ff7b5e;
+  --c-on-coral: #142b32;
+  --c-coral-hi: #ff7b5e;
+  --c-coral-soft: #3a2420;
+  --c-coral-line: #6b3a2e;
+  --c-coral-text: #ff9a82;
+  --c-leaf: #6cc38a;
+  --c-on-leaf: #11171a;
+  --c-leaf-fill: #6cc38a;
+  --c-leaf-soft: #1d3326;
+  --c-leaf-line: #2f5a3d;
+  --c-leaf-text: #7fd39c;
+  --c-butter: #f5cd62;
+  --c-butter-soft: #3a3220;
+  --c-butter-line: #6a5a2c;
+  --c-butter-text: #f5cd62;
+  --c-butter-deep: #d9a537;
+  --c-sky: #6cb3dc;
+  --c-sky-soft: #172c39;
+  --c-sky-line: #2b4f66;
+  --c-sky-text: #8dc8ea;
+  --c-mapsky: #11171a;
+  --c-scrim: rgb(0 0 0 / 0.6);
+  --c-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px rgb(0 0 0 / 0.25);
+  --c-shadow-pop: 0 2px 8px rgb(0 0 0 / 0.45), 0 22px 46px rgb(0 0 0 / 0.5);
+  --c-shadow-float: 0 2px 6px rgb(0 0 0 / 0.4), 0 10px 24px rgb(0 0 0 / 0.35);
+  --c-cat-mix: 20%;
+}
+/* parity tests reproduce the prototype's 50 px fake status band */
+:root[data-parity] {
+  --st-h: 50px;
+}
