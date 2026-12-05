@@ -1,3 +1,11 @@
+/* The app is a full-bleed phone surface. The UA default body margin would
+   offset every screen by 8 px and shrink it below the 394 px phone width. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
 /* App root: the v5 `.phone` surface rules without the 394x853 prototype frame. */
 .bm-app {
   position: relative;
@@ -53,4 +61,20 @@
 .bm-app .ph-view {
   position: absolute;
   inset: 0;
+}
+/* Parity captures reproduce the prototype's phone frame. The home indicator is
+   part of every reference shot but belongs to the OS on a real device, so the
+   shell draws it only under `?parity=1`. */
+.bm-parity-home {
+  position: absolute;
+  z-index: 61;
+  left: 50%;
+  bottom: 8px;
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--c-ink);
+  opacity: 0.85;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

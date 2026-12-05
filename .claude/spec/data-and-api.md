@@ -167,6 +167,8 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 
 One SSE subscription per tab: `events.stream({lastEventId?})` (U or G). Events carry ids and are replayable for 10 minutes (in-memory ring per user); older → the client refetches. Most events are "something changed, refetch X". Payloads carry data only when the UI needs it immediately or for timing.
 
+Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream opened without `lastEventId` first gets `ready` (its id is the user's current cursor, so a drop before any real event still resumes correctly). A `lastEventId` that can't be resumed (another boot, unparseable, ahead of the ring, or older than what the ring kept) gets `resync` first, then every retained event; the client invalidates all queries on `resync`. An unauthenticated stream request is answered with HTTP 401 before tRPC (WP0.2). Tunables `EVENT_REPLAY_MS`, `EVENT_RING_MAX`, `SSE_PING_MS`, `SSE_RECONNECT_INACTIVE_MS` live in `packages/shared` constants.
+
 | Event | Payload | Client action |
 |---|---|---|
 | `badge` | `{meals, requests, bell}` | update tab badges |
@@ -182,6 +184,9 @@ One SSE subscription per tab: `events.stream({lastEventId?})` (U or G). Events c
 | `visit` | `{visitId, placeId, status, arrivedAt, dwellMs, countedAt?}` | arrival / stamp screens |
 | `rewards` | `{bites, xp, items[], levelUp?: {level, rewards}}` | toasts; queue levelup |
 | `precise` | `{sharerId, lat, lng, at} | {sharerId, ended:true}` | move the friend's live pin |
+| `ready` | `{}` | stream marker: its id is the client's resume cursor |
+| `resync` | `{}` | stream marker: invalidate every query, then apply the events that follow |
+| `debug` | `{n}` | dev/test only (`/api/dev/emit` with `DEV_AUTH=1`) |
 | `place.changed` | `{placeId, what: info|hours|tags|comments|photos|status}` | refetch `places.get` if that card is open; invalidate `nearby`/`search` for info/status. Broadcast to every connected tab, coalesced to ≤ 1 per place per 2 s (fine at v1 scale) |
 
 ## 4. Shared types (packages/shared)

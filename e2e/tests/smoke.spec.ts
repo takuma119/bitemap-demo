@@ -32,7 +32,8 @@ test('the web app boots without console errors', async ({ page }) => {
 
   await page.goto('/');
   await expect(page).toHaveTitle('BiteMap');
-  await expect(page.getByRole('heading', { level: 1, name: 'BiteMap' })).toBeVisible();
+  await expect(page.getByText('地圖首頁', { exact: true })).toBeVisible();
+  await expect(page.getByText('WP 待做', { exact: true })).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

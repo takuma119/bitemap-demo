@@ -52,3 +52,15 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Outlined tags use an inset box-shadow, not a border (keeps the size identical to filled tags).
 - Coral: fill `--c-coral` (#C9452D) under white text; `--c-coral-hi` (#EF6448) only for dots, rings, edges and pins.
 - three.js r155 and later dropped legacy lighting: if you add a three.js layer, port light intensities ×π.
+
+## Known pitfalls (Phase 0 build)
+
+- Don't run `pnpm install` inside a `.ds-worktrees/*` worktree: its node_modules are links into the main tree, and an install rewrites the main tree's `.bin` shims to point into your worktree. If a tool binary seems missing, say so in NOTES instead of reinstalling.
+- Committed acceptance tests can be oracle-heavy (hundreds of thousands of `expect` calls). If one times out under load, raise the project's `testTimeout` in its `vitest.config.ts`; never edit the test.
+- v5 reference shots show the prototype's fake status bar (12:08, signal, battery) in the top 50 px; the app has none. Full-screen parity masks `{ x: 0, y: 0, width: 394, height: 50 }` and runs with `?parity=1` (`--st-h: 50px`).
+- Creature SVGs carry their own infinite CSS animations, which run in real time inside `<img>` (the fake clock and `document.getAnimations()` don't reach them). Parity captures freeze them with `freezeSvgAnimations` from `e2e/lib/v5-harness.ts` (harness server; `page.route` on the app side).
+- `e2e/chromium-flags.ts` adds `--disable-gpu-rasterization --num-raster-threads=1` so captures are deterministic; WebGL still goes through SwiftShader ANGLE. If MapLibre misbehaves under them (WP2.3), raise it with the lead instead of dropping the flags.
+- The Vite dev proxy propagates upstream SSE closes to the browser (`proxyRes` hook in `apps/web/vite.config.ts`); without it a dropped stream only recovers after the 25 s inactivity timeout. Keep it.
+- Signed-in e2e: `POST /api/dev/session { userId }` (server started with `DEV_AUTH=1`, as both Playwright configs do); emit events with `/api/dev/emit`, cut streams with `/api/dev/drop`. Production e2e: `pnpm e2e:prod` (built server serves the SPA on `PORT`, default 5182).
+
+- Component parity pattern (WP0.3): `/__gallery/specimen/:key?parity=1&theme=&x=&y=&w=&bg=` places a component at the prototype element's exact box; `e2e/tests/parity-components.spec.ts` reads the box from the harness, asserts the app box matches within 0.5 px, then `expectParity(page, screen, theme, { clip })`. Reuse it for new components. The app body has a `margin: 0` reset and parity mode draws the home indicator (`bm-parity-home`), as the prototype shots do.

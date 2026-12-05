@@ -1,0 +1,107 @@
+import type { TabKey } from '../ui/Shell';
+
+/**
+ * The 45 v5 app screens (every prototype id except the dev-only `colours`
+ * design-system page). Metadata is copied from each `V5.screen(id, …)` in
+ * `design/v5-prototype/js/s-*.js`; the unit test re-reads the prototype and
+ * fails on any drift.
+ */
+export interface ScreenMeta {
+  id: string;
+  zh: string;
+  path: string;
+  tab: TabKey | null;
+  base?: string;
+  scrimBack?: boolean;
+  dark?: boolean;
+  backTo?: string;
+}
+
+interface ScreenExtras {
+  base?: string;
+  scrimBack?: boolean;
+  dark?: boolean;
+  backTo?: string;
+}
+
+function screen(id: string, zh: string, tab: TabKey | null, extras: ScreenExtras = {}): ScreenMeta {
+  return {
+    id,
+    zh,
+    path: id === 'map-home' ? '/' : `/${id}`,
+    tab,
+    ...extras,
+  };
+}
+
+export const SCREENS: ScreenMeta[] = [
+  // map
+  screen('map-home', '地圖首頁', 'map'),
+  screen('map-half', '附近店家', 'map'),
+  screen('map-place', '店家卡片', 'map'),
+  screen('map-dice', '今天吃什麼', 'map'),
+  screen('map-search', '搜尋', 'map'),
+  screen('map-street', '街上視角', 'map'),
+  screen('map-nav', '導航', null),
+  screen('map-arrive', '抵達', null),
+  screen('stamp', '蓋章', null),
+  screen('stamp-dry', '印章乾了', null),
+  screen('map-night', '深夜地圖', 'map', { dark: true }),
+  screen('map-away', '不在附近', 'map'),
+
+  // people
+  screen('ghost-card', '匿名食靈卡', 'map', { base: 'map-home', scrimBack: true }),
+  screen('ghost-eat', '食靈吃東西', 'map', { base: 'map-home', scrimBack: true }),
+  screen('wave', '第一次打招呼', 'map', { base: 'map-home' }),
+  screen('intent', '想約飯', 'map', { base: 'map-home' }),
+  screen('friends', '好友與邀請', 'meals'),
+  screen('dm', '私訊', null),
+  screen('visibility', '誰看得到我', 'me'),
+  screen('precise', '分享精確位置', 'me', { base: 'visibility', scrimBack: true }),
+  screen('safety', '安全中心', 'me'),
+
+  // meals
+  screen('meals-home', '約飯', 'meals'),
+  screen('meal-new', '發起約飯', null),
+  screen('choose', '一起滑', null),
+  screen('meal', '飯局', null),
+  screen('deck-strip', '滑完了', null),
+  screen('deck-win', '全員想吃', null),
+  screen('roulette', '平手轉盤', null),
+  screen('guest', 'LINE 訪客', null),
+  screen('meal-chat', '飯局聊天', null),
+  screen('table', '開放飯局', null),
+  screen('chengju', '成局', null, { base: 'meal-chat' }),
+
+  // me
+  screen('me', '我的', 'me'),
+  screen('bites', 'Bites', 'me'),
+  screen('bitecard', '美食名片', 'me'),
+  screen('passport', '美食護照', 'me'),
+  screen('wardrobe', '換裝', 'me'),
+  screen('levelup', '升級', null),
+  screen('rank', '排行榜', 'rank'),
+  screen('settings', '設定', 'me'),
+  screen('onboard-phone', '手機號碼', null),
+  screen('onboard-code', '驗證碼', null),
+  screen('onboard-creature', '選你的食靈', null),
+  screen('onboard-taste', '口味', null),
+  screen('onboard-visible', '位置與可見度', null),
+];
+
+export const SCREEN_BY_ID: ReadonlyMap<string, ScreenMeta> = new Map(
+  SCREENS.map((entry) => [entry.id, entry]),
+);
+
+/** Where each tab goes (prototype TABS targets). */
+export const TAB_TARGETS: Record<TabKey, string> = {
+  map: '/',
+  meals: '/meals-home',
+  rank: '/rank',
+  me: '/me',
+};
+
+/** The tab for a screen id, or null when the screen has no tab bar. */
+export function tabOf(id: string): TabKey | null {
+  return SCREEN_BY_ID.get(id)?.tab ?? null;
+}

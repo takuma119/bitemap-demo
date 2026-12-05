@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { App } from './App';
 
 describe('<App />', () => {
-  it('renders the app heading', () => {
+  it('boots on map-home with its placeholder', async () => {
+    window.history.replaceState(null, '', '/');
     render(<App />);
 
-    expect(screen.getByRole('heading', { level: 1, name: 'BiteMap' })).toBeVisible();
+    expect(await screen.findByText('地圖首頁')).toBeVisible();
+    expect(screen.getByText('WP 待做')).toBeVisible();
   });
 });

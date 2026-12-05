@@ -127,7 +127,7 @@ test('a signed-out page holds no stream and the raw endpoint answers 401', async
 
   try {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'BiteMap' })).toBeVisible();
+    await expect(page.locator('.ph-view[data-screen="map-home"]')).toBeVisible();
     await page.waitForTimeout(5_000);
 
     expect(await page.evaluate(() => window.__bmEvents ?? [])).toEqual([]);

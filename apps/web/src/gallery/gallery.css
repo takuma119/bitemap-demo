@@ -1,0 +1,177 @@
+/* Dev-only component gallery + parity specimens. Tokens only. */
+
+.bm-gallery {
+  min-height: 100dvh;
+  padding: 20px 16px 60px;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--f-ui);
+  user-select: text;
+}
+
+.bm-gallery-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 14px;
+  background: var(--c-bg);
+}
+
+.bm-gallery-head h1 {
+  margin: 0;
+  font: 400 26px/1.2 var(--f-disp);
+}
+
+.bm-gallery-head .seg {
+  min-width: 220px;
+}
+
+.bm-gallery-nav {
+  display: flex;
+  gap: 12px;
+}
+
+.bm-gallery-nav a {
+  color: var(--c-sky-text);
+  text-decoration: underline;
+}
+
+.bm-gallery-section {
+  margin-top: 26px;
+}
+
+.bm-gallery-section > h2 {
+  margin: 0 0 10px;
+  font: 400 22px/1.2 var(--f-disp);
+}
+
+.bm-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.bm-gallery-card {
+  padding: 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bm-gallery-card > h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--c-ink-2);
+}
+
+.bm-gallery-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bm-gallery-frame {
+  position: relative;
+  height: 300px;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-bg);
+}
+
+.bm-gallery-frame-tall {
+  height: 480px;
+}
+
+.bm-gallery-phone {
+  position: relative;
+  height: 100px;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-bg);
+}
+
+.bm-gallery-sheet .sheet.half {
+  top: 120px;
+}
+
+.bm-gallery-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px;
+}
+
+.bm-gallery-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-card);
+  font-size: 10.5px;
+  color: var(--c-ink-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.bm-gallery-icon .ic {
+  color: var(--c-ink);
+}
+
+.bm-gallery-foods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.bm-gallery-food {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-card);
+  font-size: 12px;
+}
+
+.bm-gallery-food img {
+  width: 32px;
+  height: 32px;
+}
+
+/* Parity specimen route: one instance at CSS-px x/y/width. */
+.bm-specimen-page {
+  position: fixed;
+  inset: 0;
+}
+
+.bm-specimen {
+  position: absolute;
+  z-index: 1;
+}
+
+/* Prototype shell chrome that overlaps a specimen's crop. */
+.bm-specimen-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.bm-specimen-tabbar .ph-tabs {
+  position: static;
+  height: var(--tab-h);
+}

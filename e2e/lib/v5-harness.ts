@@ -130,7 +130,7 @@ function isWithin(root: string, file: string): boolean {
 const FREEZE_SVG_STYLE =
   '<style>*,*::before,*::after{animation-play-state:paused!important}</style>';
 
-function freezeSvgAnimations(svg: string): string {
+export function freezeSvgAnimations(svg: string): string {
   const open = /<svg\b[^>]*>/.exec(svg);
   if (!open) return svg;
   const at = open.index + open[0].length;
