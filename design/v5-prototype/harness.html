@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BiteMap v5 harness</title>
+<script>
+/* Deterministic randomness: override Math.random before any prototype script runs.
+   mulberry32, seeded from the `seed` query parameter (default 1). */
+(function () {
+  var params = new URLSearchParams(location.search);
+  var seed = Number.parseInt(params.get('seed') || '1', 10);
+  if (!Number.isFinite(seed)) seed = 1;
+  var a = seed | 0;
+  Math.random = function () {
+    a = (a + 0x6d2b79f5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  /* Ambient prototype timers (the map's 「誰在說什麼」 bubble) skip work while
+     the document is hidden. Concurrent captures would otherwise see different
+     frames depending on which tab Chromium considers active. */
+  Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return false; } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/phone.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  /* App screens are square; the prototype phone has 50px corners for the bench. */
+  .phone { border-radius: 0; }
+</style>
+</head>
+<body>
+<div class="phone" id="phone"></div>
+<script src="js/kit.js"></script>
+<script src="js/s-system.js"></script>
+<script src="js/s-map.js"></script>
+<script src="js/s-meals.js"></script>
+<script src="js/s-people.js"></script>
+<script src="js/s-me.js"></script>
+<script>
+(async function boot() {
+  var params = new URLSearchParams(location.search);
+  var screenId = params.get('screen');
+  var theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+  var V5 = window.V5;
+
+  V5.dark = theme === 'dark';
+  V5.mountPhone(document.getElementById('phone'));
+  await V5.loadManifest();
+  window.__harness = { ids: V5.order.slice() };
+
+  if (!screenId || !V5.screens[screenId]) {
+    var err = document.createElement('div');
+    err.id = 'harness-error';
+    err.textContent = screenId ? 'Unknown screen: ' + screenId : 'Missing screen parameter';
+    err.style.cssText =
+      'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;' +
+      'background:#C9452D;color:#fff;font:600 20px/1.4 sans-serif;padding:24px;text-align:center';
+    document.body.appendChild(err);
+    document.documentElement.dataset.error = screenId || 'missing';
+    return;
+  }
+
+  V5.go(screenId, { silent: true });
+
+  await document.fonts.ready;
+  await Promise.all(
+    Array.from(document.querySelectorAll('#phone img')).map(function (img) {
+      return img.decode().catch(function () {});
+    })
+  );
+  document.documentElement.dataset.ready = '1';
+})();
+</script>
+</body>
+</html>
