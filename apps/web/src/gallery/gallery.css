@@ -175,3 +175,25 @@
   position: static;
   height: var(--tab-h);
 }
+
+/* Creature review grids (dev only). Fixed 128 px cells on white, 8 per row.
+   The gallery grows the app root so a full-page screenshot sees every cell. */
+.bm-creatures {
+  width: 1024px;
+  background: #fff;
+}
+.bm-creatures-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 128px);
+  width: 1024px;
+}
+.bm-creatures-cell {
+  width: 128px;
+  height: 128px;
+  overflow: hidden;
+}
+body:has(.bm-creatures) .bm-app {
+  width: 1024px;
+  height: auto;
+  overflow: visible;
+}

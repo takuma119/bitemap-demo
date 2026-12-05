@@ -5,6 +5,7 @@
     "jsx": "react-jsx",
     "types": ["vite/client", "node"],
     "paths": {
+      "@bitemap/shared": ["../../packages/shared/src/index.ts"],
       "fastify": ["../server/node_modules/fastify"],
       "@trpc/server": ["../server/node_modules/@trpc/server"],
       "react": ["./node_modules/@types/react"]

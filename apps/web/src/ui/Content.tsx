@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 
-import { CreatureImg } from './CreatureImg';
+import type { ColourKey, SpeciesKey } from '@bitemap/shared';
+
+import { Creature } from './Creature';
 import { Icon } from './Icon';
 import { catVar, foodIconUrl } from './food';
 
@@ -269,8 +271,8 @@ export function Coin({ large = false, className }: CoinProps) {
 }
 
 export interface FacePerson {
-  species: string;
-  colour?: string;
+  species: SpeciesKey;
+  colour?: ColourKey;
   alt?: string;
   bg?: string;
 }
@@ -289,7 +291,7 @@ export function Faces({ people, className }: FacesProps) {
           className="face"
           style={person.bg ? { background: person.bg } : undefined}
         >
-          <CreatureImg species={person.species} colour={person.colour} alt={person.alt} />
+          <Creature species={person.species} colour={person.colour} alt={person.alt} />
         </span>
       ))}
     </span>
@@ -300,7 +302,7 @@ export interface MePillProps {
   name: string;
   level: number;
   bites: number;
-  species?: string;
+  species?: SpeciesKey;
   onClick?: () => void;
   className?: string;
 }
@@ -314,7 +316,7 @@ export function MePill({ name, level, bites, species = 'pig', onClick, className
       onClick={onClick}
     >
       <span className="av">
-        <CreatureImg species={species} />
+        <Creature species={species} />
       </span>
       <span className="nm">
         <b>{name}</b>

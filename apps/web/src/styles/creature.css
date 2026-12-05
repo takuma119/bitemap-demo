@@ -1,0 +1,125 @@
+/* Creature rig animations, verbatim from the v5 creature `<style>` blocks.
+   The selectors only use `cr-*` classes, so one global copy is safe for every
+   inline `<Creature>` instance. */
+.cr-rig,
+.cr-body,
+.cr-bowl,
+.cr-steam,
+.cr-zz {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.cr-a-walk .cr-rig {
+  animation: cr-bob 1.05s ease-in-out infinite;
+}
+.cr-a-walk .cr-body {
+  animation: cr-sway 1.05s ease-in-out infinite;
+}
+.cr-a-eat .cr-rig {
+  animation: cr-chew 0.52s ease-in-out infinite;
+}
+.cr-a-eat .cr-bowl {
+  animation: cr-bowl-lift 1.04s ease-in-out infinite;
+}
+.cr-a-sleep .cr-rig {
+  animation: cr-breathe 3.4s ease-in-out infinite;
+}
+.cr-a-hop .cr-rig {
+  animation: cr-hop 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) infinite;
+}
+.cr-steam {
+  animation: cr-steam-float 3s ease-in-out infinite;
+}
+.cr-zz {
+  animation: cr-zz-drift 2.6s ease-in-out infinite;
+}
+@keyframes cr-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.8px);
+  }
+}
+@keyframes cr-sway {
+  0%,
+  100% {
+    transform: rotate(-2.4deg);
+  }
+  50% {
+    transform: rotate(2.4deg);
+  }
+}
+@keyframes cr-chew {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  45% {
+    transform: scale(1.03, 0.96);
+  }
+  70% {
+    transform: scale(0.99, 1.02);
+  }
+}
+@keyframes cr-bowl-lift {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+@keyframes cr-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.02, 0.98);
+  }
+}
+@keyframes cr-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-6px) scale(0.98, 1.04);
+  }
+  60% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+}
+@keyframes cr-steam-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(-1.6px);
+    opacity: 1;
+  }
+}
+@keyframes cr-zz-drift {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate(2.4px, -4px);
+    opacity: 0;
+  }
+}
+
+/* v5 sizes `.cr` by width only; inline SVGs need an explicit aspect ratio. */
+svg.cr {
+  aspect-ratio: 1 / 1;
+  height: auto;
+}

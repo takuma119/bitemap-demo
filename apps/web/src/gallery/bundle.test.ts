@@ -23,10 +23,36 @@ function builtFiles(dir: string): string[] {
  * verify also greps `apps/web/dist`, but keeping the assertion here makes a
  * stale build fail under `vitest` too. Skipped before the first build.
  */
+const SRC = resolve(repoRoot(), 'apps/web/src');
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return sourceFiles(path);
+    return /\.(ts|tsx|css)$/.test(name) && !/\.test\./.test(name) ? [path] : [];
+  });
+}
+
+describe('creature rendering', () => {
+  it('does not import the prototype creature SVGs', () => {
+    const hits = sourceFiles(SRC).filter((file) =>
+      readFileSync(file, 'utf8').includes('v5-prototype/assets/creatures'),
+    );
+    expect(hits).toEqual([]);
+  });
+});
+
 describe.skipIf(!existsSync(DIST))('production bundle', () => {
   it('contains no __gallery string', () => {
     const hits = builtFiles(DIST).filter((file) =>
       readFileSync(file, 'utf8').includes('__gallery'),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it('contains no creature SVG file', () => {
+    const hits = builtFiles(DIST).filter((file) =>
+      readFileSync(file, 'utf8').includes('assets/creatures/'),
     );
     expect(hits).toEqual([]);
   });

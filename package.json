@@ -19,6 +19,8 @@
     "e2e": "pnpm --filter @bitemap/e2e test",
     "e2e:prod": "pnpm --filter @bitemap/e2e test:prod",
     "shots:v5": "pnpm --filter @bitemap/e2e exec tsx scripts/shots-v5.ts",
+    "creatures:extract": "pnpm --filter @bitemap/e2e exec tsx scripts/creatures/extract.ts",
+    "creatures:sheet": "pnpm --filter @bitemap/e2e exec tsx scripts/creatures/sheet.ts",
     "db:generate": "pnpm --filter @bitemap/server db:generate",
     "db:migrate": "pnpm --filter @bitemap/server db:migrate",
     "db:reset": "pnpm --filter @bitemap/server db:reset",

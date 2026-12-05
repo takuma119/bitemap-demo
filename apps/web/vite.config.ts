@@ -1,12 +1,23 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 const webPort = Number(process.env.WEB_PORT ?? 5180);
 const apiPort = Number(process.env.PORT ?? 5181);
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    // Resolve the workspace package from this checkout's source. pnpm links
+    // node_modules into the main tree, so the bare specifier can point at a
+    // different checkout in a worktree.
+    alias: {
+      '@bitemap/shared': fileURLToPath(
+        new URL('../../packages/shared/src/index.ts', import.meta.url),
+      ),
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: webPort,

@@ -33,6 +33,7 @@ if (import.meta.env.DEV) {
   routes.unshift(
     { path: '/__gallery', lazy: lazy(() => import('./gallery/GalleryPage')) },
     { path: '/__gallery/colours', lazy: lazy(() => import('./gallery/ColoursPage')) },
+    { path: '/__gallery/creatures', lazy: lazy(() => import('./gallery/CreaturesPage')) },
     { path: '/__gallery/specimen/:key', lazy: lazy(() => import('./gallery/SpecimenPage')) },
   );
 }
