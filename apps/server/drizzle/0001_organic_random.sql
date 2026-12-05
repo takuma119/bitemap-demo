@@ -1,0 +1,1 @@
+ALTER TABLE `profiles` ADD `starter_pack_at` integer;

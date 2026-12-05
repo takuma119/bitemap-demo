@@ -148,6 +148,7 @@ export const profiles = sqliteTable(
     deckTaught: integer('deck_taught', { mode: 'boolean' }).notNull().default(false),
     tableRulesAckAt: integer('table_rules_ack_at'),
     onboardingDoneAt: integer('onboarding_done_at'),
+    starterPackAt: integer('starter_pack_at'),
     updatedAt: integer('updated_at').notNull(),
     createdAt: integer('created_at').notNull(),
   },

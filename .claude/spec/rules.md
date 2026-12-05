@@ -8,12 +8,13 @@ Every number here lives in one `packages/shared/src/constants.ts`. Rules marked 
 - Code: 6 random digits (crypto), stored as a peppered hash, valid **5 min**, single use. Resend after **60 s**. Limits: 5 sends/phone/hour, 10/phone/day, 20/IP/hour. Verify: 5 attempts per code, then the code is burned. Constant-time compare.
 - Verify success: an existing user gets a new session (old sessions stay); a new phone creates user + profile stub with `adult_confirmed_at = now` (the consent line) and returns `isNew`.
 - Session: 32 random bytes base64url in the httpOnly cookie `bm_sid`; 30-day rolling expiry (extend at most hourly); logout deletes it; banned or deleted users are rejected.
+- As built (WP1.1): only the **latest** code for a phone counts (a resend supersedes older codes). Windows are rolling: a send counts while `sent_at > now − window`; checks run in the order resend → phone/hour → phone/day → IP/hour, and `retryAt` is when the oldest counted send leaves its window. A code is valid while `now < expires_at` (5:00.000 is expired). Errors carry `data.auth = { code, retryAt?, attemptsLeft?, scope? }` (codes `INVALID_PHONE`, `RESEND_TOO_SOON`, `RATE_LIMITED`, `NO_ACTIVE_CODE`, `CODE_EXPIRED`, `CODE_WRONG`, `TOO_MANY_ATTEMPTS`, `ACCOUNT_DISABLED`, `SMS_FAILED`). A wrong code on a banned/deleted account's phone is still just a wrong code; the account state is only revealed after a correct code. Besides the DB limits, `@fastify/rate-limit` caps `auth.requestOtp`/`auth.verifyOtp` at `AUTH_IP_BURST_MAX` per IP per `AUTH_IP_BURST_WINDOW_MS`. New users get a profile stub (`新朋友`, handle `u` + 10 base32 chars, pig/orig, budget any, visibility anon, title newbie). Ids are UUIDv7 from a crypto RNG.
 - **Tests:** expiry at 4:59 ok / 5:01 rejected; 5 wrong attempts then the correct code is still rejected; resend at 59 s rejected / 60 s ok; each rate limit at its boundary; consumed code rejected; normalisation table (10 inputs incl. invalid); logout invalidates; banned user can't verify.
 
 ## 2. Time, opening hours, walking time [test-first: hours]
 
 - Helpers: `taipeiDay(t)`, `taipeiMinute(t)` (0–1439), weekday Mon = 0. Night window = **[23:00, 07:00)**.
-- Opening hours are normalised to weekly intervals `(weekday, open_min, close_min)`, where `close_min` may exceed 1440 for past-midnight. Sources: OSM `opening_hours` (evaluate with the `opening_hours` npm library over a sample week, then compress), Google periods, or user corrections.
+- Opening hours are normalised to weekly intervals `(weekday, open_min, close_min)`, where `close_min` may exceed 1440 for past-midnight. Sources: OSM `opening_hours` (evaluate with the `opening_hours` npm library over a sample week, then compress), Google periods, or user corrections. As built (WP2.1): `packages/shared/src/hours.ts` — `expandWeek`/`compressWeek` (a run ending by the next day's 24:00 stays one interval; longer runs split at midnights; all-open = seven `(d, 0, 1440)`), `normalizeHours`, `openState` (`closesAt` follows chained intervals across midnight; null when always open). OSM `opening_hours` parsing is deferred until a place source needs it (v1 places are mock or user-entered).
   - `isOpenAt(t)`: today's intervals, plus yesterday's intervals whose `close_min > 1440` (they cover today 0 to close−1440). Unknown hours → `null` (no dot, not dimmed; the place card says 「營業時間未知」).
   - `closesAt(t)`: end of the current interval, formatted `HH:MM` (1440 shows as 24:00, as in v5's 「至 24:00」); `opensNext(t)` likewise.
 - Walking minutes: route-based `ceil(durationS/60)` when a route is known, else `max(1, ceil(haversine_m × 1.25 / 75))` (75 m/min with a 1.25 detour factor).
@@ -303,6 +304,7 @@ Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in,
   - late: open ≥ 60 min past 22:00 on ≥ 3 weekdays.
 - Cold start (fewer than 5 eligible places in the town): rank by `rating × log10(1 + rating_count)` with 「BiteMap 資料累積中 · 先參考評分」.
 - 餐客榜: me plus friends by distinct places counted this Taipei month; ties → earlier last stamp.
+- As built (WP2.1, pure functions in `apps/server/src/stats/revisit.ts`): the window is the last 180 Taipei days including today (`visit_day ∈ [today−179, today]`, `counted_at ≤ now`); `stamps_7d` uses `[today−6, today]`; p0 is computed over the places passed in one call (one town). `late` = ≥ 60 open minutes in `[22:00, 06:00 next day)` on ≥ 3 weekdays. Cold start counts eligible places before the filter. Revisit mode sorts by score (hot: by `stamps_7d`, then score); cold mode by the rating formula; ties by place id. 餐客榜 puts users with no stamps last. `place_stats.revisit_rate`/`solo_share` store 0 when undefined (no visits).
 - The stats job runs nightly at 04:00 plus an incremental update for the place on each counted visit.
 
 ## 14. Search [test-first: matcher]
@@ -381,7 +383,8 @@ The app runs on **mock data on the real map** (user, 2026-12-05): fictional plac
   - The 7 v5 places reproduce v5's numbers within ±1 point and with exact visitor counts: 拉麵職人 86% / 52, 阿嬤便當 91% / 38, 實踐路牛肉麵 78% / 64, 巷口咖哩 73% / 29, 早安蛋餅屋 84% / 96, 夜市豆花 88% / 41, 珍奶研究所 81% / 47.
   - ≥ 25 places have ≥ 10 returners, so 店家榜 has content.
   - Mock stamp comments (≤ 30 chars, e.g. 「香料味重，加飯免費」) feed the why lines and comment lists.
-  - Mock 成局 history gives personas reliability (e.g. 害羞的蛋餅 赴約 5/5).
+  - Mock 成局 history gives personas reliability (e.g. 害羞的蛋餅 赴約 5/5). *Deferred from WP2.1 to the WP that builds §11.3 reliability; personas carry a `habits.reliability` hint for it.*
+  - As built (WP2.1): the 7 v5 places sit on street points whose walk from 校門口 equals v5's minutes (夜市豆花: 6 instead of 7, no exact point inside 夜市一帶); street lines and shop-front slots are committed in `apps/server/seed/streets.json` and `mock-places.json` (`pnpm place:mock`, `--offline --check` recomputes without network). History visits fall on `[today−178, today−1]`.
 
 ### 20.2 Starter pack (created once, when a real user finishes onboarding)
 
@@ -392,7 +395,7 @@ T = the next lunch or dinner slot at :00 or :30 that is ≥ 45 min away.
 - A message request from 剛下課的番茄: 「嗨！我也想吃拉麵，{T} 前一起嗎？」.
 - An open table near 校門口 by 害羞的蛋餅 at T: 3/5, 需要我同意, 見面再決定.
 - A DM with 小美 holding a decided 2-person plan at 拉麵職人 for T, with v5's lines.
-- 「{午餐|晚餐}四人組」: the user plus 小美, Mia and 阿哲, swipe mode, meeting at T at 校門口. Three of the four have finished (阿哲 at 5/6); it's the user's turn. Chat: 小美「我想吃咖哩」.
+- 「{午餐|晚餐}四人組」: the user plus 小美, Mia and 阿哲, swipe mode, meeting at T at 校門口. 小美, Mia and 阿哲 have all finished their 6 swipes; the user (host) has none, so the user's swipes complete the deck (WP2.1 resolved the old wording 「Three of the four have finished (阿哲 at 5/6)」, which contradicted itself). Chat: 小美「我想吃咖哩」.
 - Welcome gift 500 Bites (ledger `welcome`, outside the daily cap). Everything else starts at zero: Lv.1, empty passport.
 
 All starter content is `is_mock` and disappears for that user when 示範資料 is off.

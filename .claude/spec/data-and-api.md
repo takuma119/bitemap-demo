@@ -10,7 +10,7 @@ The contract that Phase 0 implements as schemas, migrations and procedure stubs.
 - `sessions` (id, user_id, token_hash UNIQUE, user_agent, created_at, last_seen_at, expires_at)
 - `otp_codes` (id, phone_e164, code_hash, sent_at, expires_at, attempts, consumed_at, ip_hash). Index (phone_e164, sent_at).
 - `identities` (user_id, provider line|google, subject, linked_at). UNIQUE(provider, subject).
-- `profiles` (user_id PK, display_name, handle UNIQUE (lowercase), species, colour, hat NULL, acc NULL, budget_band lt100|100_200|200_400|any, visibility anon|count|hidden, town_id NULL, home_lat NULL, home_lng NULL, gender NULL female|male|other, line_id NULL, school_id NULL, school_verified_at NULL, total_xp, bites_balance (cache of the ledger), title_key, phone_searchable (default 1), mock_visible (default 1), demo_location_on (default 0), demo_lat NULL, demo_lng NULL, clock_speed (1|16, default 1), deck_taught, table_rules_ack_at NULL, onboarding_done_at NULL, updated_at)
+- `profiles` (user_id PK, display_name, handle UNIQUE (lowercase), species, colour, hat NULL, acc NULL, budget_band lt100|100_200|200_400|any, visibility anon|count|hidden, town_id NULL, home_lat NULL, home_lng NULL, gender NULL female|male|other, line_id NULL, school_id NULL, school_verified_at NULL, total_xp, bites_balance (cache of the ledger), title_key, phone_searchable (default 1), mock_visible (default 1), demo_location_on (default 0), demo_lat NULL, demo_lng NULL, clock_speed (1|16, default 1), deck_taught, table_rules_ack_at NULL, onboarding_done_at NULL, starter_pack_at NULL (set when the §20.2 starter pack is written; guards exactly-once), updated_at)
 - `profile_taste_tags` (user_id, tag_key, position 0–2). PK(user_id, tag_key).
 - `schools` (id, name, email_domain UNIQUE); `school_verifications` (user_id, email, code_hash, expires_at, verified_at)
 
@@ -77,7 +77,7 @@ The contract that Phase 0 implements as schemas, migrations and procedure stubs.
 Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. "→" is the result. All lists are cursor-paginated (`{ cursor?, limit≤50 } → { items, nextCursor }`).
 
 **auth**
-- `requestOtp({phone})` P → `{resendAt}` · `verifyOtp({phone, code})` P → `{isNew}` and sets the session cookie · `logout()` U · `session()` P → `Me | null`
+- `requestOtp({phone})` P → `{resendAt, expiresAt}` · `verifyOtp({phone, code})` P → `{isNew}` and sets the session cookie · `logout()` U → `{ok}` · `session()` P → `{userId, role, onboardingDone} | null` (WP1.2/1.3 extend it to the full `Me`). Auth errors carry `data.auth` (`rules.md` §1). Dev only (`DEV_AUTH=1`): `GET /api/dev/otp?phone=` returns the last code the dev SMS adapter sent.
 - REST: `GET /api/auth/{line|google}/start?mode=login|link`, `GET /api/auth/{provider}/callback`
 
 **me**

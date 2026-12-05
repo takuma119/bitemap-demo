@@ -1,7 +1,6 @@
 /**
- * The deterministic mock world seed (§20.1): places, personas and 180 days of
- * counted visits. `seedBase` must run first. Places are implemented in WP2.1;
- * worker B fills in personas, history and place stats.
+ * The deterministic mock world seed (§20.1): places, personas, 180 days of
+ * counted visits and their place stats. `seedBase` must run first.
  */
 import {
   createIdFactory,
@@ -18,7 +17,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { DbHandle } from '../db';
-import { placeHours, places, towns } from '../db/schema';
+import {
+  mockPersonas,
+  placeHours,
+  placeStats,
+  places,
+  profileTasteTags,
+  profiles,
+  towns,
+  users,
+} from '../db/schema';
+import { computePlaceStats } from '../stats/revisit';
 import { TOWN, TOWN_SPOTS, TOWN_ZONES } from '../../seed/town';
 import { searchInitials, searchName } from '../places/search-index';
 import {
@@ -26,6 +35,13 @@ import {
   type AnchorKey,
   type MockPlaceSpec,
 } from '../../seed/mock-places-catalog';
+import { buildPersonaSeeds, cuisineWeightsFor, type PersonaSeed } from '../../seed/mock-personas';
+import {
+  V5_HISTORY_TARGETS,
+  planMockHistory,
+  type HistoryPersona,
+  type HistoryPlace,
+} from '../mock/history';
 
 /** Default RNG seed for the mock world. */
 export const MOCK_SEED: number = 0x6d6f636b; // "mock"
@@ -103,7 +119,129 @@ function assignPositions(
   });
 }
 
-/** Seeds the 140 mock places and their opening hours. */
+interface StreetPoint {
+  lat: number;
+  lng: number;
+}
+
+interface StreetsFile {
+  ways: Array<{ coords: Array<[number, number]> }>;
+}
+
+const STREETS_PATH = fileURLToPath(new URL('../../seed/streets.json', import.meta.url));
+
+/** Every vertex of the committed street polylines, as persona home points. */
+function readStreetPoints(): StreetPoint[] {
+  const file = JSON.parse(readFileSync(STREETS_PATH, 'utf8')) as StreetsFile;
+  const points: StreetPoint[] = [];
+  for (const way of file.ways) {
+    for (const [lat, lng] of way.coords) points.push({ lat, lng });
+  }
+  if (points.length === 0) throw new Error('seed/streets.json has no coordinates');
+  return points;
+}
+
+/** The deterministic behaviour knobs stored in `mock_personas.habits`. */
+function habitsFor(
+  seed: PersonaSeed,
+  cuisineWeights: Record<CuisineKey, number>,
+  rng: Rng,
+): Record<string, unknown> {
+  const activeStart = 6 * 60 + Math.floor(rng() * 4) * 30;
+  const activeEnd = 21 * 60 + Math.floor(rng() * 4) * 60;
+  return {
+    cuisineWeights,
+    activeHours: [activeStart, activeEnd],
+    paceMps: Number((0.8 + rng() * 0.7).toFixed(2)),
+    visitsPerWeek: 1 + Math.floor(rng() * 7),
+    loyalty: Number((0.3 + rng() * 0.7).toFixed(2)),
+    reliability: seed.reliability,
+  };
+}
+
+/** Writes users, profiles, taste tags and mock_personas in one transaction. */
+function insertPersonas(
+  h: DbHandle,
+  opts: {
+    now: number;
+    townId: string;
+    ids: ReturnType<typeof createIdFactory>;
+    rng: Rng;
+    points: readonly StreetPoint[];
+  },
+): HistoryPersona[] {
+  const { now, townId, ids, rng, points } = opts;
+  const seeds = buildPersonaSeeds();
+  const personas: HistoryPersona[] = [];
+
+  h.db.transaction((tx) => {
+    const userRows: Array<typeof users.$inferInsert> = [];
+    const profileRows: Array<typeof profiles.$inferInsert> = [];
+    const personaRows: Array<typeof mockPersonas.$inferInsert> = [];
+    const tagRows: Array<typeof profileTasteTags.$inferInsert> = [];
+
+    for (const seed of seeds) {
+      const userId = ids.next();
+      const point = points[Math.floor(rng() * points.length)];
+      if (point === undefined) throw new Error('seed/streets.json has no coordinates');
+      const cuisineWeights = cuisineWeightsFor(seed.tasteTags);
+      const habits = habitsFor(seed, cuisineWeights, rng);
+
+      userRows.push({
+        id: userId,
+        phoneE164: null,
+        role: 'user',
+        status: 'active',
+        isMock: true,
+        adultConfirmedAt: now,
+        createdAt: now,
+        deletedAt: null,
+      });
+      profileRows.push({
+        userId,
+        displayName: seed.displayName,
+        handle: seed.handle,
+        species: seed.species,
+        colour: seed.colour,
+        hat: seed.hat,
+        acc: seed.acc,
+        budgetBand: seed.budgetBand,
+        visibility: 'anon',
+        townId,
+        homeLat: point.lat,
+        homeLng: point.lng,
+        totalXp: 0,
+        bitesBalance: 0,
+        titleKey: seed.titleKey,
+        mockVisible: true,
+        onboardingDoneAt: now,
+        updatedAt: now,
+        createdAt: now,
+      });
+      personaRows.push({
+        userId,
+        kind: seed.kind,
+        habits,
+        homeLat: point.lat,
+        homeLng: point.lng,
+        createdAt: now,
+      });
+      seed.tasteTags.forEach((tagKey, position) => {
+        tagRows.push({ userId, tagKey, position, createdAt: now });
+      });
+      personas.push({ userId, cuisineWeights });
+    }
+
+    tx.insert(users).values(userRows).run();
+    tx.insert(profiles).values(profileRows).run();
+    tx.insert(mockPersonas).values(personaRows).run();
+    tx.insert(profileTasteTags).values(tagRows).run();
+  });
+
+  return personas;
+}
+
+/** Seeds the 140 mock places, their hours, personas, history and stats. */
 export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): void {
   const { now } = opts;
   const seed = opts.seed ?? MOCK_SEED;
@@ -125,39 +263,39 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
   const specs = buildMockPlaceCatalog(rng);
   const placed = assignPositions(specs, readMockPlaces(), rng);
 
-  h.db.transaction((tx) => {
-    const rows = placed.map(({ spec, position, address }, index) => ({
-      id: ids.next(),
-      townId,
-      name: spec.name,
-      category: spec.category,
-      lat: position.lat,
-      lng: position.lng,
-      address,
-      priceMin: spec.priceMin,
-      priceMax: spec.priceMax,
-      phone: `03-0000-${String(index).padStart(4, '0')}`,
-      website: `https://example.invalid/bitemap/mock/${index + 1}`,
-      source: 'mock' as const,
-      createdBy: null,
-      rating: spec.rating,
-      ratingCount: spec.ratingCount,
-      ratingSource: 'mock' as const,
-      osmType: null,
-      osmId: null,
-      googlePlaceId: null,
-      hoursSource: 'mock' as const,
-      hoursRaw: {},
-      hoursCheckedAt: now,
-      status: 'active' as const,
-      why: spec.why,
-      searchName: searchName(spec.name),
-      searchInitials: searchInitials(spec.name),
-      isMock: true,
-      updatedAt: now,
-      createdAt: now,
-    }));
+  const rows = placed.map(({ spec, position, address }, index) => ({
+    id: ids.next(),
+    townId,
+    name: spec.name,
+    category: spec.category,
+    lat: position.lat,
+    lng: position.lng,
+    address,
+    priceMin: spec.priceMin,
+    priceMax: spec.priceMax,
+    phone: `03-0000-${String(index).padStart(4, '0')}`,
+    website: `https://example.invalid/bitemap/mock/${index + 1}`,
+    source: 'mock' as const,
+    createdBy: null,
+    rating: spec.rating,
+    ratingCount: spec.ratingCount,
+    ratingSource: 'mock' as const,
+    osmType: null,
+    osmId: null,
+    googlePlaceId: null,
+    hoursSource: 'mock' as const,
+    hoursRaw: {},
+    hoursCheckedAt: now,
+    status: 'active' as const,
+    why: spec.why,
+    searchName: searchName(spec.name),
+    searchInitials: searchInitials(spec.name),
+    isMock: true,
+    updatedAt: now,
+    createdAt: now,
+  }));
 
+  h.db.transaction((tx) => {
     tx.insert(places).values(rows).run();
 
     const hourRows = rows.flatMap((row, index) => {
@@ -172,9 +310,85 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
       }));
     });
     tx.insert(placeHours).values(hourRows).run();
-
-    // TODO(worker B): seed mock personas (friends, strangers, history personas).
-    // TODO(worker B): seed 180 days of counted persona visits.
-    // TODO(worker B): write place_stats for every mock place.
   });
+
+  const personas = insertPersonas(h, {
+    now,
+    townId,
+    ids,
+    rng,
+    points: readStreetPoints(),
+  });
+
+  const historyPlaces: HistoryPlace[] = rows.map((row, index) => {
+    const spec = placed[index]?.spec;
+    if (spec === undefined) throw new Error('mock place spec is missing');
+    return { placeId: row.id, category: spec.category, hours: spec.hours };
+  });
+
+  const placeIdByName = new Map(rows.map((row) => [row.name, row.id]));
+  const targets = V5_HISTORY_TARGETS.map((target) => {
+    const placeId = placeIdByName.get(target.name);
+    if (placeId === undefined) throw new Error(`missing v5 place ${target.name}`);
+    return { placeId, visitors: target.visitors, revisit: target.revisit };
+  });
+
+  const planned = planMockHistory({ now, rng, personas, places: historyPlaces, targets });
+
+  h.db.transaction(() => {
+    const insertVisit = h.sqlite.prepare(
+      `INSERT INTO visits (
+         id, user_id, place_id, visit_day, arrived_at, pressed_at, counted_at,
+         status, method, meal_id, comment, comment_at, comment_hidden, spoofed,
+         is_mock, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const visit of planned) {
+      insertVisit.run(
+        ids.next(),
+        visit.userId,
+        visit.placeId,
+        visit.visitDay,
+        visit.arrivedAt,
+        visit.pressedAt,
+        visit.countedAt,
+        'counted',
+        'auto',
+        null,
+        visit.comment,
+        visit.commentAt,
+        0,
+        0,
+        1,
+        visit.createdAt,
+      );
+    }
+  });
+
+  const statsVisits = planned.map((visit) => ({
+    userId: visit.userId,
+    placeId: visit.placeId,
+    visitDay: visit.visitDay,
+    countedAt: visit.countedAt,
+    mealId: null,
+  }));
+  const allPlaceIds = rows.map((row) => row.id);
+  const stats = computePlaceStats(statsVisits, now, allPlaceIds);
+
+  h.db
+    .insert(placeStats)
+    .values(
+      [...stats.values()].map((row) => ({
+        placeId: row.placeId,
+        visitors180d: row.visitors,
+        returners180d: row.returners,
+        revisitRate: row.revisitRate ?? 0,
+        score: row.score,
+        stamps7d: row.stamps7d,
+        soloShare: row.soloShare ?? 0,
+        updatedAt: now,
+        createdAt: now,
+      })),
+    )
+    .run();
 }

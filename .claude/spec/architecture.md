@@ -70,6 +70,7 @@ Why: one language and shared types end to end keeps parallel workers from drifti
 - **LINE/Google:** OIDC login works only for identities already linked in settings **(D13)**. The tables are ready in Phase 1; the flows come in Phase 6.
 - **Guests (LINE invite links):** `/j/:token` → nickname → a guest cookie scoped to one meal (swipe, chat, see that meal only). It expires when the meal closes.
 - **Admin:** role on the user row; admin procedures check it server-side.
+- **As built (WP1.1):** `apps/server/src/auth/` (`otp.ts`, `session.ts` `DbSessionStore`, `guest.ts`, `sms.ts` `DevSmsAdapter` keeping its last 200 sends). A POST to `/api/trpc/*` without a same-host `Origin` is rejected (403), not only a mismatching one. The guest cookie is `bm_gst` (sha256 of the token in `meal_guests.token_hash`), valid while the meal is choosing/decided and until meet + `GUEST_LINK_TTL_AFTER_MEET_MS`; `guestOrUserProcedure` admits either. Env: `OTP_PEPPER` (required in production), `OTP_FIXED_CODE` (D4 demo), `SMS_PROVIDER=dev`, `TRUST_PROXY` (set it behind the tunnel so per-IP limits see client IPs). The server opens `DB_PATH`/`DATA_DIR` and migrates on start; `build.mjs` copies `drizzle/` into `dist/`. Playwright runs against a throwaway DB in the OS temp dir.
 
 ## 6. Map and geo
 
