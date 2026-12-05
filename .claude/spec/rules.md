@@ -286,7 +286,7 @@ Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in,
 |---|---|---|
 | Species | pig 小火豬, taro 芋頭, corn 玉米, tomato 番茄, bun 包子, pudding 布丁 | Onboarding pick free; others 600; bun = 「成局 5 次」 unlock-only (unless picked at onboarding) |
 | Colours | the 6 manifest colours | Onboarding pick free; others 300; 豆花色 = 「吃 5 家甜點」 (5 distinct dessert places) unlock-only |
-| Hats | ramen 拉麵碗帽, bento 便當盒帽, chicken 雞排帽, danbing 蛋餅帽, douhua 豆花帽, boba 珍奶帽 | Free via passport gear: 3 counted stamps of the matching cuisine (ramen, bento, snack, breakfast, dessert, drink); or 450 Bites |
+| Hats | ramen 拉麵碗帽, bento 便當盒帽, chicken 雞排帽, danbing 蛋餅帽, douhua 豆花碗帽, boba 珍奶杯帽 | Free via passport gear: 3 counted stamps of the matching cuisine (ramen, bento, snack, breakfast, dessert, drink); or 450 Bites |
 | Accessories | the 11 manifest accessories | 250 (chopsticks, spoon, napkin, flag) or 400 (others); 夜市燈籠 = Lv.13 reward (replaces v5's 「手持道具欄位」 copy) |
 
 - The accessory slot unlocks at Lv.5 (our call; v5's slot-unlock copy appears at Lv.13 in a demo).
