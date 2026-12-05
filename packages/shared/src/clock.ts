@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- stubs: parameter names document the contract */
 /** Injectable wall clock; domain code takes a Clock instead of calling Date.now(). */
 export interface Clock {
   /** Current time in epoch milliseconds. */
@@ -8,13 +7,17 @@ export interface Clock {
 /** The real wall clock. */
 export const systemClock: Clock = {
   now(): number {
-    throw new Error('not implemented');
+    return Date.now();
   },
 };
 
 /** A clock that always reads the given instant. */
 export function fixedClock(ms: number): Clock {
-  throw new Error('not implemented');
+  return {
+    now(): number {
+      return ms;
+    },
+  };
 }
 
 /** A controllable clock for tests. `advance` never moves time backwards. */
@@ -25,5 +28,17 @@ export interface FakeClock extends Clock {
 
 /** Creates a fake clock starting at `startMs`. */
 export function createFakeClock(startMs: number): FakeClock {
-  throw new Error('not implemented');
+  let current = startMs;
+  return {
+    now(): number {
+      return current;
+    },
+    set(ms: number): void {
+      current = ms;
+    },
+    advance(ms: number): void {
+      if (ms < 0) throw new RangeError('advance must not move time backwards');
+      current += ms;
+    },
+  };
 }
