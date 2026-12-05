@@ -1,12 +1,24 @@
 import { SSE_PING_MS, SSE_RECONNECT_INACTIVE_MS } from '@bitemap/shared';
 import { initTRPC, TRPCError } from '@trpc/server';
 
+import { AuthError } from '../auth/otp';
 import type { Context } from './context';
 
 const t = initTRPC.context<Context>().create({
   sse: {
     ping: { enabled: true, intervalMs: SSE_PING_MS },
     client: { reconnectAfterInactivityMs: SSE_RECONNECT_INACTIVE_MS },
+  },
+  errorFormatter({ shape, error }) {
+    const cause = error.cause;
+    if (cause instanceof AuthError) {
+      const auth: Record<string, string | number> = { code: cause.code };
+      if (cause.retryAt !== undefined) auth.retryAt = cause.retryAt;
+      if (cause.attemptsLeft !== undefined) auth.attemptsLeft = cause.attemptsLeft;
+      if (cause.scope !== undefined) auth.scope = cause.scope;
+      (shape.data as Record<string, unknown>).auth = auth;
+    }
+    return shape;
   },
 });
 
@@ -22,4 +34,9 @@ export const userProcedure = t.procedure.use(({ ctx, next }) => {
 });
 
 /** Allows a signed-in user or a meal guest; anonymous calls get UNAUTHORIZED. */
-export const guestOrUserProcedure = t.procedure;
+export const guestOrUserProcedure = t.procedure.use(({ ctx, next }) => {
+  if (ctx.userId === null && ctx.guest === null) {
+    throw new TRPCError({ code: 'UNAUTHORIZED' });
+  }
+  return next();
+});

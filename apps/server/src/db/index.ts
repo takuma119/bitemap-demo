@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { seedBase } from '../seed/base';
@@ -16,8 +16,23 @@ export interface DbHandle {
   close(): void;
 }
 
-/** `apps/server/drizzle`, resolved relative to this package (not the cwd). */
-const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
+/**
+ * `apps/server/drizzle`, resolved from this module. Under `tsx` the module is
+ * `src/db/index.ts` (`../../drizzle`); the bundle is `dist/index.js`, with the
+ * migrations copied to `dist/drizzle` by `build.mjs` (`../drizzle` also covers
+ * running the bundle in place without the copy).
+ */
+function resolveMigrationsFolder(): string {
+  const candidates = [
+    fileURLToPath(new URL('../../drizzle', import.meta.url)),
+    fileURLToPath(new URL('../drizzle', import.meta.url)),
+    fileURLToPath(new URL('drizzle', import.meta.url)),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(`${candidate}/meta/_journal.json`)) return candidate;
+  }
+  throw new Error(`drizzle migrations not found (looked in ${candidates.join(', ')})`);
+}
 
 /** Opens (and creates) the database at `path`, setting the connection pragmas. */
 export function openDb(path: string): DbHandle {
@@ -43,7 +58,7 @@ export function openDb(path: string): DbHandle {
 
 /** Applies every migration in `apps/server/drizzle/*` to `h`. */
 export function migrateDb(h: DbHandle): void {
-  migrate(h.db, { migrationsFolder: MIGRATIONS_FOLDER });
+  migrate(h.db, { migrationsFolder: resolveMigrationsFolder() });
 }
 
 /** Opens an in-memory database and migrates it. */

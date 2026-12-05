@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
@@ -20,3 +20,6 @@ await build({
   sourcemap: true,
   logLevel: 'info',
 });
+
+// The bundle resolves migrations next to itself as well as in the package.
+cpSync('drizzle', 'dist/drizzle', { recursive: true });

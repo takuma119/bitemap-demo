@@ -1,8 +1,14 @@
+import {
+  SESSION_EXTEND_MIN_INTERVAL_MS,
+  SESSION_TOKEN_BYTES,
+  SESSION_TTL_MS,
+  type Clock,
+  type IdFactory,
+} from '@bitemap/shared';
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { Clock } from '@bitemap/shared';
-
 import type { DbHandle } from '../db';
+import { createRuntimeIds } from '../ids';
 
 /** The session cookie's name (`rules.md` §1). */
 export const SESSION_COOKIE = 'bm_sid';
@@ -32,33 +38,12 @@ export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-/** In-memory store keyed by `sha256(token)`; raw tokens are never stored or logged. */
-export class MemorySessionStore implements SessionStore {
-  private readonly sessions = new Map<string, { userId: string }>();
-
-  create(userId: string, meta?: { userAgent?: string | null }): string {
-    void meta;
-    const token = randomBytes(32).toString('base64url');
-    this.sessions.set(hashSessionToken(token), { userId });
-    return token;
-  }
-
-  lookup(token: string): SessionLookup | null {
-    const tokenHash = hashSessionToken(token);
-    const record = this.sessions.get(tokenHash);
-    return record
-      ? {
-          userId: record.userId,
-          sessionId: tokenHash,
-          expiresAt: Number.MAX_SAFE_INTEGER,
-          refreshed: false,
-        }
-      : null;
-  }
-
-  delete(token: string): void {
-    this.sessions.delete(hashSessionToken(token));
-  }
+interface SessionRow {
+  id: string;
+  user_id: string;
+  last_seen_at: number;
+  expires_at: number;
+  status: string;
 }
 
 /**
@@ -69,26 +54,67 @@ export class MemorySessionStore implements SessionStore {
 export class DbSessionStore implements SessionStore {
   private readonly h: DbHandle;
   private readonly clock: Clock;
+  private readonly ids: IdFactory;
 
   constructor(h: DbHandle, clock: Clock) {
     this.h = h;
     this.clock = clock;
+    this.ids = createRuntimeIds(clock);
   }
 
   create(userId: string, meta?: { userAgent?: string | null }): string {
-    void userId;
-    void meta;
-    throw new Error('not implemented');
+    const now = this.clock.now();
+    const token = randomBytes(SESSION_TOKEN_BYTES).toString('base64url');
+    this.h.sqlite
+      .prepare(
+        `INSERT INTO sessions
+          (id, user_id, token_hash, user_agent, created_at, last_seen_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        this.ids.next(),
+        userId,
+        hashSessionToken(token),
+        meta?.userAgent ?? null,
+        now,
+        now,
+        now + SESSION_TTL_MS,
+      );
+    return token;
   }
 
   lookup(token: string): SessionLookup | null {
-    void token;
-    throw new Error('not implemented');
+    const now = this.clock.now();
+    const row = this.h.sqlite
+      .prepare(
+        `SELECT s.id, s.user_id, s.last_seen_at, s.expires_at, u.status
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = ?`,
+      )
+      .get(hashSessionToken(token)) as SessionRow | undefined;
+
+    if (row === undefined) return null;
+    if (row.status !== 'active') return null;
+    if (now >= row.expires_at) return null;
+
+    const refreshed = now - row.last_seen_at >= SESSION_EXTEND_MIN_INTERVAL_MS;
+    if (refreshed) {
+      this.h.sqlite
+        .prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
+        .run(now, now + SESSION_TTL_MS, row.id);
+    }
+
+    return {
+      userId: row.user_id,
+      sessionId: row.id,
+      expiresAt: refreshed ? now + SESSION_TTL_MS : row.expires_at,
+      refreshed,
+    };
   }
 
   delete(token: string): void {
-    void token;
-    throw new Error('not implemented');
+    this.h.sqlite.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashSessionToken(token));
   }
 }
 

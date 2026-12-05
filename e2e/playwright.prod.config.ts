@@ -1,10 +1,15 @@
 import { defineConfig } from '@playwright/test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
 
 import { chromiumFlags } from './chromium-flags';
 
 const port = process.env.PORT ?? '5182';
 const baseURL = `http://127.0.0.1:${port}`;
+
+/** A throwaway DB per port; `db:reset` (re)creates it before the server starts. */
+const e2eDbPath = join(tmpdir(), `bitemap-e2e-${port}.db`);
 
 function envWith(extra: Record<string, string>): Record<string, string> {
   const inherited = Object.entries(process.env).filter(
@@ -39,13 +44,19 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm build && node apps/server/dist/index.js',
+    command: 'pnpm db:reset && pnpm build && node apps/server/dist/index.js',
     cwd: '..',
     url: `${baseURL}/healthz`,
     reuseExistingServer: false,
     timeout: 240_000,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: envWith({ NODE_ENV: 'test', DEV_AUTH: '1', HOST: '127.0.0.1', PORT: port }),
+    env: envWith({
+      NODE_ENV: 'test',
+      DEV_AUTH: '1',
+      HOST: '127.0.0.1',
+      PORT: port,
+      DB_PATH: e2eDbPath,
+    }),
   },
 });

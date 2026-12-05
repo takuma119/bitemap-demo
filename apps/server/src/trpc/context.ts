@@ -1,8 +1,17 @@
+// Loads @fastify/cookie's FastifyReply augmentation for every consumer of the router types.
+import type {} from '@fastify/cookie';
 import type { Clock } from '@bitemap/shared';
 import type { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { readCookie, SESSION_COOKIE, type SessionStore } from '../auth/session';
+import { GUEST_COOKIE, resolveGuest } from '../auth/guest';
+import {
+  readCookie,
+  SESSION_COOKIE,
+  sessionCookieOptions,
+  type SessionStore,
+} from '../auth/session';
+import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
 import type { EventHub } from '../realtime/hub';
 
@@ -19,6 +28,12 @@ export interface Context {
   hub: EventHub;
   h: DbHandle;
   clock: Clock;
+  /** Auth wiring; absent only in hand-built test contexts. */
+  sms?: SmsAdapter;
+  sessions?: SessionStore;
+  otpPepper?: string;
+  otpFixedCode?: string | null;
+  cookieSecure?: boolean;
 }
 
 export interface CreateContextDeps {
@@ -26,6 +41,10 @@ export interface CreateContextDeps {
   hub: EventHub;
   h: DbHandle;
   clock: Clock;
+  sms: SmsAdapter;
+  otpPepper: string;
+  otpFixedCode: string | null;
+  cookieSecure: boolean;
 }
 
 /** Builds the Fastify adapter's `createContext` for a session store and hub. */
@@ -33,15 +52,28 @@ export function createContextFactory(deps: CreateContextDeps) {
   return ({ req, res }: CreateFastifyContextOptions): Context => {
     const token = readCookie(req.headers.cookie, SESSION_COOKIE);
     const session = token ? deps.sessionStore.lookup(token) : null;
+    if (token !== undefined && session?.refreshed === true) {
+      res.setCookie(SESSION_COOKIE, token, sessionCookieOptions(deps.cookieSecure));
+    }
+
+    const guestToken = readCookie(req.headers.cookie, GUEST_COOKIE);
+    const guest =
+      guestToken === undefined ? null : resolveGuest(deps.h, guestToken, deps.clock.now());
+
     return {
       userId: session?.userId ?? null,
-      guest: null,
+      guest,
       ip: req.ip,
       req,
       res,
       hub: deps.hub,
       h: deps.h,
       clock: deps.clock,
+      sms: deps.sms,
+      sessions: deps.sessionStore,
+      otpPepper: deps.otpPepper,
+      otpFixedCode: deps.otpFixedCode,
+      cookieSecure: deps.cookieSecure,
     };
   };
 }

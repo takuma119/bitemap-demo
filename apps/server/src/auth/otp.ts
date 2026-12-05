@@ -1,8 +1,31 @@
-import type { Clock } from '@bitemap/shared';
+import {
+  DAY_MS,
+  HOUR_MS,
+  OTP_CODE_DIGITS,
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_MS,
+  OTP_SENDS_PER_IP_PER_HOUR,
+  OTP_SENDS_PER_PHONE_PER_DAY,
+  OTP_SENDS_PER_PHONE_PER_HOUR,
+  OTP_TTL_MS,
+  normalizePhone,
+  type Clock,
+} from '@bitemap/shared';
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
 import type { DbHandle } from '../db';
+import { createRuntimeIds } from '../ids';
 import type { SessionStore } from './session';
 import type { SmsAdapter } from './sms';
+
+/** The dev/test default pepper; production must supply `OTP_PEPPER`. */
+export const DEV_OTP_PEPPER = 'bitemap-dev-only-otp-pepper';
+
+/** Lowercase base32 alphabet for generated handles. */
+const HANDLE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
+
+/** Handle length after the leading `u`. */
+const HANDLE_RANDOM_CHARS = 10;
 
 /** Every failure the OTP endpoints can report to the client. */
 export type AuthErrorCode =
@@ -53,20 +76,238 @@ export interface OtpDeps {
   generateCode?: () => string;
 }
 
-export function requestOtp(
+export async function requestOtp(
   deps: OtpDeps,
   input: { phone: string; ip: string },
 ): Promise<{ phoneE164: string; resendAt: number; expiresAt: number }> {
-  void deps;
-  void input;
-  return Promise.reject(new Error('not implemented'));
+  const phoneE164 = normalizePhone(input.phone);
+  if (phoneE164 === null) throw new AuthError('INVALID_PHONE');
+
+  const now = deps.clock.now();
+  const ids = createRuntimeIds(deps.clock);
+  const resendAt = now + OTP_RESEND_MS;
+  const expiresAt = now + OTP_TTL_MS;
+  const code = deps.generateCode ? deps.generateCode() : (deps.fixedCode ?? generateOtpCode());
+  const sentAt = now;
+
+  const otpId = deps.h.sqlite.transaction(() => {
+    enforceResendWindow(deps.h, phoneE164, now);
+    enforceRateLimits(deps.h, phoneE164, hashOtpInput(deps.pepper, input.ip), now);
+
+    const id = ids.next();
+    deps.h.sqlite
+      .prepare(
+        `INSERT INTO otp_codes
+          (id, phone_e164, code_hash, sent_at, expires_at, attempts, consumed_at, ip_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+      )
+      .run(
+        id,
+        phoneE164,
+        hashOtpInput(deps.pepper, `${phoneE164}:${code}`),
+        sentAt,
+        expiresAt,
+        hashOtpInput(deps.pepper, input.ip),
+        now,
+      );
+    return id;
+  })();
+
+  try {
+    await deps.sms.sendOtp(phoneE164, code);
+  } catch {
+    deps.h.sqlite.prepare('DELETE FROM otp_codes WHERE id = ?').run(otpId);
+    throw new AuthError('SMS_FAILED');
+  }
+
+  return { phoneE164, resendAt, expiresAt };
 }
 
-export function verifyOtp(
+/** The result of the verify transaction; errors are thrown after it commits. */
+type VerifyOutcome =
+  { ok: true; userId: string; isNew: boolean; token: string } | { ok: false; error: AuthError };
+
+export async function verifyOtp(
   deps: OtpDeps,
   input: { phone: string; code: string; userAgent?: string | null },
 ): Promise<{ userId: string; isNew: boolean; token: string }> {
-  void deps;
-  void input;
-  return Promise.reject(new Error('not implemented'));
+  const phoneE164 = normalizePhone(input.phone);
+  if (phoneE164 === null) throw new AuthError('INVALID_PHONE');
+
+  const now = deps.clock.now();
+  const ids = createRuntimeIds(deps.clock);
+  const consume = deps.h.sqlite.transaction((): VerifyOutcome => {
+    const row = deps.h.sqlite
+      .prepare(
+        `SELECT id, code_hash, expires_at, attempts
+           FROM otp_codes
+          WHERE phone_e164 = ? AND consumed_at IS NULL
+          ORDER BY sent_at DESC, rowid DESC
+          LIMIT 1`,
+      )
+      .get(phoneE164) as
+      { id: string; code_hash: string; expires_at: number; attempts: number } | undefined;
+
+    if (row === undefined) return { ok: false, error: new AuthError('NO_ACTIVE_CODE') };
+    if (now >= row.expires_at) return { ok: false, error: new AuthError('CODE_EXPIRED') };
+    if (row.attempts >= OTP_MAX_ATTEMPTS) {
+      return { ok: false, error: new AuthError('TOO_MANY_ATTEMPTS') };
+    }
+
+    const expected = hashOtpInput(deps.pepper, `${phoneE164}:${input.code}`);
+    if (!constantTimeEqual(row.code_hash, expected)) {
+      const attempts = row.attempts + 1;
+      deps.h.sqlite.prepare('UPDATE otp_codes SET attempts = ? WHERE id = ?').run(attempts, row.id);
+      return {
+        ok: false,
+        error: new AuthError('CODE_WRONG', {
+          attemptsLeft: Math.max(0, OTP_MAX_ATTEMPTS - attempts),
+        }),
+      };
+    }
+
+    deps.h.sqlite
+      .prepare('UPDATE otp_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL')
+      .run(now, row.id);
+
+    const existing = deps.h.sqlite
+      .prepare('SELECT id, status, deleted_at FROM users WHERE phone_e164 = ?')
+      .get(phoneE164) as { id: string; status: string; deleted_at: number | null } | undefined;
+
+    let userId: string;
+    let isNew = false;
+    if (existing !== undefined) {
+      if (existing.status !== 'active' || existing.deleted_at !== null) {
+        return { ok: false, error: new AuthError('ACCOUNT_DISABLED') };
+      }
+      userId = existing.id;
+    } else {
+      userId = createUserWithProfile(deps.h, phoneE164, now, ids.next());
+      isNew = true;
+    }
+
+    const token = deps.sessions.create(userId, { userAgent: input.userAgent ?? null });
+    return { ok: true, userId, isNew, token };
+  });
+
+  const outcome = await Promise.resolve().then(consume);
+  if (!outcome.ok) throw outcome.error;
+  return { userId: outcome.userId, isNew: outcome.isNew, token: outcome.token };
+}
+
+/** `crypto.randomInt` zero-padded to `OTP_CODE_DIGITS`. */
+function generateOtpCode(): string {
+  return String(randomInt(0, 10 ** OTP_CODE_DIGITS)).padStart(OTP_CODE_DIGITS, '0');
+}
+
+/** HMAC-SHA256(pepper, value) as lowercase hex. */
+function hashOtpInput(pepper: string, value: string): string {
+  return createHmac('sha256', pepper).update(value).digest('hex');
+}
+
+/** Constant-time hash comparison; lengths always match for SHA-256 hex. */
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left, 'hex');
+  const b = Buffer.from(right, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Throws RESEND_TOO_SOON when the last code was sent under a minute ago. */
+function enforceResendWindow(h: DbHandle, phoneE164: string, now: number): void {
+  const row = h.sqlite
+    .prepare(
+      'SELECT sent_at FROM otp_codes WHERE phone_e164 = ? ORDER BY sent_at DESC, rowid DESC LIMIT 1',
+    )
+    .get(phoneE164) as { sent_at: number } | undefined;
+  if (row !== undefined && now - row.sent_at < OTP_RESEND_MS) {
+    throw new AuthError('RESEND_TOO_SOON', { retryAt: row.sent_at + OTP_RESEND_MS });
+  }
+}
+
+/** Hourly/daily per-phone caps and the hourly per-IP cap. */
+function enforceRateLimits(h: DbHandle, phoneE164: string, ipHash: string, now: number): void {
+  const phoneHour = countSends(h, 'phone_e164', phoneE164, now - HOUR_MS);
+  if (phoneHour.count >= OTP_SENDS_PER_PHONE_PER_HOUR) {
+    throw new AuthError('RATE_LIMITED', {
+      scope: 'phone_hour',
+      retryAt: (phoneHour.first ?? now) + HOUR_MS,
+    });
+  }
+
+  const phoneDay = countSends(h, 'phone_e164', phoneE164, now - DAY_MS);
+  if (phoneDay.count >= OTP_SENDS_PER_PHONE_PER_DAY) {
+    throw new AuthError('RATE_LIMITED', {
+      scope: 'phone_day',
+      retryAt: (phoneDay.first ?? now) + DAY_MS,
+    });
+  }
+
+  const ipHour = countSends(h, 'ip_hash', ipHash, now - HOUR_MS);
+  if (ipHour.count >= OTP_SENDS_PER_IP_PER_HOUR) {
+    throw new AuthError('RATE_LIMITED', {
+      scope: 'ip_hour',
+      retryAt: (ipHour.first ?? now) + HOUR_MS,
+    });
+  }
+}
+
+function countSends(
+  h: DbHandle,
+  column: 'phone_e164' | 'ip_hash',
+  value: string,
+  after: number,
+): { count: number; first: number | null } {
+  const row = h.sqlite
+    .prepare(
+      `SELECT COUNT(*) AS n, MIN(sent_at) AS first
+         FROM otp_codes
+        WHERE ${column} = ? AND sent_at > ?`,
+    )
+    .get(value, after) as { n: number; first: number | null };
+  return { count: row.n, first: row.first };
+}
+
+/** Inserts a new user plus the profile stub required by onboarding (WP1.2). */
+function createUserWithProfile(
+  h: DbHandle,
+  phoneE164: string,
+  now: number,
+  userId: string,
+): string {
+  h.sqlite
+    .prepare(
+      `INSERT INTO users
+        (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)
+       VALUES (?, ?, 'user', 'active', 0, ?, ?, NULL)`,
+    )
+    .run(userId, phoneE164, now, now);
+
+  const insert = h.sqlite.prepare(
+    `INSERT INTO profiles
+      (user_id, display_name, handle, species, colour, budget_band, visibility, title_key, updated_at, created_at)
+     VALUES (?, '新朋友', ?, 'pig', 'orig', 'any', 'anon', 'newbie', ?, ?)`,
+  );
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      insert.run(userId, randomHandle(), now, now);
+      return userId;
+    } catch (error) {
+      if (!isUniqueConstraint(error)) throw error;
+    }
+  }
+  throw new Error('could not allocate a unique profile handle');
+}
+
+function randomHandle(): string {
+  let suffix = '';
+  for (let index = 0; index < HANDLE_RANDOM_CHARS; index += 1) {
+    suffix += HANDLE_ALPHABET.charAt(randomInt(0, HANDLE_ALPHABET.length));
+  }
+  return `u${suffix}`;
+}
+
+function isUniqueConstraint(error: unknown): boolean {
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT');
 }

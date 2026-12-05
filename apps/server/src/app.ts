@@ -1,22 +1,28 @@
 import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import {
+  AUTH_IP_BURST_MAX,
+  AUTH_IP_BURST_WINDOW_MS,
+  normalizePhone,
+  type Clock,
+} from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+import { DEV_OTP_PEPPER } from './auth/otp';
 import {
   DbSessionStore,
-  MemorySessionStore,
   readCookie,
   SESSION_COOKIE,
   sessionCookieOptions,
   type SessionStore,
 } from './auth/session';
-import type { SmsAdapter } from './auth/sms';
+import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { realClock } from './clock';
-import type { Clock } from '@bitemap/shared';
 import { createTestDb, type DbHandle } from './db';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
@@ -44,6 +50,8 @@ export interface BuildAppOptions {
   otpFixedCode?: string | null;
   /** Coarse per-IP backstop on the auth endpoints. */
   authRateLimit?: { max: number; timeWindowMs: number };
+  /** Trust `X-Forwarded-For`; off by default (TRUST_PROXY). */
+  trustProxy?: boolean;
 }
 
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
@@ -59,29 +67,54 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   if (ownDb && nodeEnv === 'production') {
     throw new Error('buildApp needs an explicit db in production');
   }
+  if (nodeEnv === 'production' && opts.otpPepper === undefined) {
+    throw new Error('OTP_PEPPER is required when NODE_ENV=production');
+  }
   const h = opts.db ?? createTestDb();
-  // Existing route tests build an app without a DB; keep them on the in-memory
-  // store until the DB-backed auth wiring lands. With `db`, use the real store.
-  const sessionStore =
-    opts.sessionStore ?? (opts.db ? new DbSessionStore(opts.db, clock) : new MemorySessionStore());
+  const sessionStore = opts.sessionStore ?? new DbSessionStore(h, clock);
   const hub = new EventHub({ clock });
+  const sms = opts.sms ?? new DevSmsAdapter({ clock });
+  const otpPepper = opts.otpPepper ?? DEV_OTP_PEPPER;
+  const otpFixedCode = opts.otpFixedCode ?? null;
+  const authRateLimit = opts.authRateLimit ?? {
+    max: AUTH_IP_BURST_MAX,
+    timeWindowMs: AUTH_IP_BURST_WINDOW_MS,
+  };
 
-  const app = Fastify({ logger: opts.logger ?? false });
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false });
   if (ownDb) {
     app.addHook('onClose', () => {
       h.close();
     });
   }
+  if (otpFixedCode !== null) {
+    app.log.warn('OTP_FIXED_CODE is set: every OTP uses the fixed demo code');
+  }
 
   void app.register(cookie);
+
+  // The per-IP backstop applies only to the two OTP mutations; every other
+  // route (including every other tRPC procedure) is skipped.
+  void app.register(rateLimit, {
+    global: true,
+    max: authRateLimit.max,
+    timeWindow: authRateLimit.timeWindowMs,
+    keyGenerator: (req) => req.ip,
+    allowList: (req) => !isOtpMutation(req.method, req.url),
+    errorResponseBuilder: () => ({
+      statusCode: 429,
+      error: 'Too Many Requests',
+      message: 'Too many auth requests',
+    }),
+  });
 
   app.addHook('onRequest', async (req, reply) => {
     const path = (req.url.split('?')[0] ?? '').trim();
 
-    // Mutations from another origin are rejected even before tRPC sees them.
+    // Mutations must carry a same-origin Origin; missing is as bad as wrong.
     if (req.method === 'POST' && path.startsWith('/api/trpc')) {
       const origin = req.headers.origin;
-      if (origin !== undefined && !sameOrigin(origin, req.headers.host)) {
+      if (origin === undefined || !sameOrigin(origin, req.headers.host)) {
         return reply
           .code(403)
           .send({ statusCode: 403, error: 'Forbidden', message: 'Cross-origin request rejected' });
@@ -104,14 +137,23 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.get('/healthz', () => ({ ok: true }));
 
   if (devAuth) {
-    registerDevRoutes(app, { hub, sessionStore, cookieSecure });
+    registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms });
   }
 
   void app.register(fastifyTRPCPlugin, {
     prefix: '/api/trpc',
     trpcOptions: {
       router: appRouter,
-      createContext: createContextFactory({ sessionStore, hub, h, clock }),
+      createContext: createContextFactory({
+        sessionStore,
+        hub,
+        h,
+        clock,
+        sms,
+        otpPepper,
+        otpFixedCode,
+        cookieSecure,
+      }),
     },
   });
 
@@ -135,7 +177,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         .send({ statusCode: 400, error: 'Bad Request', message: 'Invalid request body' });
       return;
     }
-    void reply.send(error);
+    const statusCode = (error as { statusCode?: number }).statusCode ?? 500;
+    void reply.code(statusCode).send(error);
   });
 
   return app;
@@ -145,13 +188,38 @@ interface DevRouteDeps {
   hub: EventHub;
   sessionStore: SessionStore;
   cookieSecure: boolean;
+  h: DbHandle;
+  clock: Clock;
+  sms: SmsAdapter;
 }
 
 function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   const userIdBody = z.object({ userId: z.string().min(1) });
 
+  // The phone number is in the query string; keep it out of the access log.
+  app.get('/api/dev/otp', { logLevel: 'warn' }, (req, reply) => {
+    const { phone } = z.object({ phone: z.string() }).parse(req.query);
+    if (!(deps.sms instanceof DevSmsAdapter)) {
+      return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'No dev SMS' });
+    }
+    const phoneE164 = normalizePhone(phone);
+    const code = phoneE164 === null ? null : deps.sms.lastCodeFor(phoneE164);
+    if (code === null) {
+      return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'No OTP sent' });
+    }
+    return { code };
+  });
+
   app.post('/api/dev/session', (req, reply) => {
     const { userId } = userIdBody.parse(req.body);
+    const now = deps.clock.now();
+    deps.h.sqlite
+      .prepare(
+        `INSERT OR IGNORE INTO users
+          (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)
+         VALUES (?, NULL, 'user', 'active', 0, ?, ?, NULL)`,
+      )
+      .run(userId, now, now);
     const token = deps.sessionStore.create(userId);
     void reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(deps.cookieSecure));
     return { ok: true };
@@ -211,4 +279,16 @@ function sameOrigin(origin: string, host: string | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** True for POSTs whose tRPC path list contains one of the OTP mutations. */
+function isOtpMutation(method: string, url: string): boolean {
+  if (method !== 'POST') return false;
+  const path = (url.split('?')[0] ?? '').trim();
+  const prefix = '/api/trpc/';
+  if (!path.startsWith(prefix)) return false;
+  return path
+    .slice(prefix.length)
+    .split(',')
+    .some((name) => name === 'auth.requestOtp' || name === 'auth.verifyOtp');
 }

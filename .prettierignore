@@ -7,3 +7,5 @@ pnpm-lock.yaml
 e2e/test-results/
 e2e/playwright-report/
 .ds-worktrees/
+# No Prettier parser exists for env files (documentation only, checked by hand).
+.env.example

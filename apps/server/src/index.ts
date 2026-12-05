@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildApp } from './app';
+import { DevSmsAdapter } from './auth/sms';
 import { realClock } from './clock';
+import { migrateDb, openDb } from './db';
+import { resolveDbPath } from './db/paths';
 import { parseEnv } from './env';
 
 const env = parseEnv();
@@ -14,6 +17,14 @@ if (env.DEV_AUTH && env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
+const db = openDb(resolveDbPath());
+migrateDb(db);
+
+const sms = new DevSmsAdapter({
+  clock: realClock,
+  log: (line) => process.stdout.write(`${line}\n`),
+});
+
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
   clock: realClock,
@@ -21,11 +32,21 @@ const app = buildApp({
   nodeEnv: env.NODE_ENV,
   cookieSecure: env.COOKIE_SECURE,
   webDist: env.WEB_DIST ?? defaultWebDist(),
+  db,
+  sms,
+  otpPepper: env.OTP_PEPPER,
+  otpFixedCode: env.OTP_FIXED_CODE,
+  trustProxy: env.TRUST_PROXY,
 });
 
+let closing = false;
+
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (closing) return;
+  closing = true;
   app.log.info({ signal }, 'shutting down');
   await app.close();
+  db.close();
   process.exit(0);
 }
 
@@ -40,6 +61,8 @@ try {
   app.log.info({ app: APP_NAME, address, mode: env.NODE_ENV }, 'server listening');
 } catch (error) {
   app.log.error(error);
+  await app.close();
+  db.close();
   process.exit(1);
 }
 

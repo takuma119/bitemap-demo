@@ -1,20 +1,61 @@
 import { z } from 'zod';
 
-const envSchema = z
-  .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    HOST: z.string().min(1).default('127.0.0.1'),
-    PORT: z.coerce.number().int().min(1).max(65535).default(5181),
-    LOG_LEVEL: z
-      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
-      .default('info'),
-    DEV_AUTH: z.enum(['0', '1']).default('0'),
-    /** Optional override; defaults to true iff NODE_ENV is production. */
-    COOKIE_SECURE: z.enum(['0', '1']).optional(),
-    /** Built SPA directory; defaults to `apps/web/dist` when it exists. */
-    WEB_DIST: z.string().min(1).optional(),
-  })
-  .transform((value) => ({
+import { DEV_OTP_PEPPER } from './auth/otp';
+
+/** An env value that treats an empty string (an unset `.env` line) as absent. */
+function optionalString(min = 1) {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(min).optional(),
+  );
+}
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(5181),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  DEV_AUTH: z.enum(['0', '1']).default('0'),
+  /** Optional override; defaults to true iff NODE_ENV is production. */
+  COOKIE_SECURE: z.enum(['0', '1']).optional(),
+  /** Built SPA directory; defaults to `apps/web/dist` when it exists. */
+  WEB_DIST: optionalString(),
+  /** HMAC key for OTP hashes; required in production, dev/test default below. */
+  OTP_PEPPER: optionalString(),
+  /** D4 demo builds: every OTP equals this 6-digit code. */
+  OTP_FIXED_CODE: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .regex(/^\d{6}$/, 'OTP_FIXED_CODE must be exactly 6 digits')
+      .optional(),
+  ),
+  /** SMS provider; only `dev` is implemented in v1. */
+  SMS_PROVIDER: z.enum(['dev']).default('dev'),
+  /** `1` makes Fastify trust X-Forwarded-For (behind a reverse proxy). */
+  TRUST_PROXY: z.enum(['0', '1']).default('0'),
+});
+
+export interface Env {
+  NODE_ENV: 'development' | 'test' | 'production';
+  HOST: string;
+  PORT: number;
+  LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+  DEV_AUTH: boolean;
+  COOKIE_SECURE: boolean;
+  WEB_DIST?: string;
+  OTP_PEPPER: string;
+  OTP_FIXED_CODE: string | null;
+  SMS_PROVIDER: 'dev';
+  TRUST_PROXY: boolean;
+}
+
+export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const value = envSchema.parse(source);
+  if (value.NODE_ENV === 'production' && value.OTP_PEPPER === undefined) {
+    throw new Error('OTP_PEPPER is required when NODE_ENV=production');
+  }
+  return {
     NODE_ENV: value.NODE_ENV,
     HOST: value.HOST,
     PORT: value.PORT,
@@ -25,10 +66,9 @@ const envSchema = z
         ? value.NODE_ENV === 'production'
         : value.COOKIE_SECURE === '1',
     WEB_DIST: value.WEB_DIST,
-  }));
-
-export type Env = z.infer<typeof envSchema>;
-
-export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  return envSchema.parse(source);
+    OTP_PEPPER: value.OTP_PEPPER ?? DEV_OTP_PEPPER,
+    OTP_FIXED_CODE: value.OTP_FIXED_CODE ?? null,
+    SMS_PROVIDER: value.SMS_PROVIDER,
+    TRUST_PROXY: value.TRUST_PROXY === '1',
+  };
 }

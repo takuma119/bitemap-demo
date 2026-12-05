@@ -1,6 +1,9 @@
-import { tracked } from '@trpc/server';
+import { TRPCError, tracked } from '@trpc/server';
 import { z } from 'zod';
 
+import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } from '../auth/otp';
+import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
+import type { Context } from './context';
 import { publicProcedure, router, userProcedure } from './init';
 
 const streamInput = z
@@ -9,9 +12,49 @@ const streamInput = z
   })
   .nullish();
 
-/** Placeholder resolver: WP1.1's implementing worker replaces the auth bodies. */
-function notImplemented(): never {
-  throw new Error('not implemented');
+/** Maps each domain failure onto the HTTP-facing tRPC code. */
+const AUTH_TRPC_CODES = {
+  INVALID_PHONE: 'BAD_REQUEST',
+  RESEND_TOO_SOON: 'TOO_MANY_REQUESTS',
+  RATE_LIMITED: 'TOO_MANY_REQUESTS',
+  NO_ACTIVE_CODE: 'BAD_REQUEST',
+  CODE_EXPIRED: 'BAD_REQUEST',
+  CODE_WRONG: 'BAD_REQUEST',
+  TOO_MANY_ATTEMPTS: 'BAD_REQUEST',
+  ACCOUNT_DISABLED: 'FORBIDDEN',
+  SMS_FAILED: 'INTERNAL_SERVER_ERROR',
+} as const satisfies Record<AuthErrorCode, string>;
+
+/** Builds the OTP dependencies from the request context. */
+function otpDepsFrom(ctx: Context): OtpDeps {
+  if (ctx.sms === undefined || ctx.sessions === undefined || ctx.otpPepper === undefined) {
+    throw new Error('auth procedures need the auth context wiring');
+  }
+  return {
+    h: ctx.h,
+    clock: ctx.clock,
+    sms: ctx.sms,
+    sessions: ctx.sessions,
+    pepper: ctx.otpPepper,
+    fixedCode: ctx.otpFixedCode ?? null,
+  };
+}
+
+/** Converts a domain AuthError into a TRPCError that carries `data.auth`. */
+function rethrowAuthError(error: unknown): never {
+  if (error instanceof AuthError) {
+    throw new TRPCError({
+      code: AUTH_TRPC_CODES[error.code],
+      message: error.code,
+      cause: error,
+    });
+  }
+  throw error;
+}
+
+interface SessionRow {
+  role: 'user' | 'admin';
+  onboarding_done_at: number | null;
 }
 
 export const appRouter = router({
@@ -19,12 +62,64 @@ export const appRouter = router({
     ping: publicProcedure.query(() => ({ ok: true as const })),
   }),
   auth: router({
-    requestOtp: publicProcedure.input(z.object({ phone: z.string() })).mutation(notImplemented),
+    requestOtp: publicProcedure
+      .input(z.object({ phone: z.string() }))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          const result = await requestOtp(otpDepsFrom(ctx), {
+            phone: input.phone,
+            ip: ctx.ip,
+          });
+          return { resendAt: result.resendAt, expiresAt: result.expiresAt };
+        } catch (error) {
+          rethrowAuthError(error);
+        }
+      }),
     verifyOtp: publicProcedure
       .input(z.object({ phone: z.string(), code: z.string() }))
-      .mutation(notImplemented),
-    session: publicProcedure.query(notImplemented),
-    logout: userProcedure.mutation(notImplemented),
+      .mutation(async ({ ctx, input }) => {
+        try {
+          const result = await verifyOtp(otpDepsFrom(ctx), {
+            phone: input.phone,
+            code: input.code,
+            userAgent: ctx.req.headers['user-agent'] ?? null,
+          });
+          ctx.res.setCookie(
+            SESSION_COOKIE,
+            result.token,
+            sessionCookieOptions(ctx.cookieSecure ?? false),
+          );
+          return { isNew: result.isNew };
+        } catch (error) {
+          rethrowAuthError(error);
+        }
+      }),
+    session: publicProcedure.query(({ ctx }) => {
+      if (ctx.userId === null) return null;
+      const row = ctx.h.sqlite
+        .prepare(
+          `SELECT u.role AS role, p.onboarding_done_at AS onboarding_done_at
+             FROM users u
+             LEFT JOIN profiles p ON p.user_id = u.id
+            WHERE u.id = ?`,
+        )
+        .get(ctx.userId) as SessionRow | undefined;
+      if (row === undefined) return null;
+      return {
+        userId: ctx.userId,
+        role: row.role,
+        onboardingDone: row.onboarding_done_at !== null,
+      };
+    }),
+    logout: userProcedure.mutation(({ ctx }) => {
+      const token = readCookie(ctx.req.headers.cookie, SESSION_COOKIE);
+      if (token !== undefined) ctx.sessions?.delete(token);
+      ctx.res.setCookie(SESSION_COOKIE, '', {
+        ...sessionCookieOptions(ctx.cookieSecure ?? false),
+        maxAge: 0,
+      });
+      return { ok: true };
+    }),
   }),
   me: router({
     whoami: publicProcedure.query(({ ctx }) =>

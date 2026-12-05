@@ -22,6 +22,8 @@ export const OTP_SENDS_PER_PHONE_PER_DAY = 10;
 export const OTP_SENDS_PER_IP_PER_HOUR = 20;
 /** Wrong-code attempts before a code is burned. */
 export const OTP_MAX_ATTEMPTS = 5;
+/** Records the dev SMS adapter keeps in memory (it must not grow forever). */
+export const DEV_SMS_MAX_RECORDS = 200;
 /** Coarse per-IP backstop for the auth endpoints: requests per window. */
 export const AUTH_IP_BURST_MAX = 30;
 /** The auth backstop window. */
