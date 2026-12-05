@@ -1,0 +1,1386 @@
+{
+  "phone": {
+    "w": 394,
+    "h": 853
+  },
+  "bg": {
+    "town-day": {
+      "light": "bg/town-day-light.jpg",
+      "dark": "bg/town-day-dark.jpg",
+      "anchors": {
+        "stalls": [
+          {
+            "id": "p1",
+            "name": "拉麵職人",
+            "cat": "拉麵",
+            "x": 197.0,
+            "y": 339.7
+          },
+          {
+            "id": "p2",
+            "name": "阿嬤便當",
+            "cat": "便當",
+            "x": 103.4,
+            "y": 409.2
+          },
+          {
+            "id": "p3",
+            "name": "實踐路牛肉麵",
+            "cat": "麵食",
+            "x": 290.6,
+            "y": 409.2
+          },
+          {
+            "id": "p4",
+            "name": "夜市豆花",
+            "cat": "甜點",
+            "x": 197.0,
+            "y": 482.2
+          },
+          {
+            "id": "p5",
+            "name": "早安蛋餅屋",
+            "cat": "早餐",
+            "x": 272.4,
+            "y": 222.4
+          },
+          {
+            "id": "p6",
+            "name": "巷口咖哩",
+            "cat": "日式",
+            "x": 121.6,
+            "y": 222.4
+          },
+          {
+            "id": "p7",
+            "name": "珍奶研究所",
+            "cat": "飲料",
+            "x": 238.8,
+            "y": 610.3
+          },
+          {
+            "id": "campus",
+            "name": "中原大學",
+            "cat": "校園",
+            "x": 32.2,
+            "y": 173.4
+          }
+        ],
+        "player": {
+          "x": 197.0,
+          "y": 425.5
+        },
+        "friend": {
+          "x": 351.9,
+          "y": 425.5
+        },
+        "spots": [
+          {
+            "x": 109.6,
+            "y": 112.4,
+            "zone": ""
+          },
+          {
+            "x": 258.8,
+            "y": 678.9,
+            "zone": ""
+          },
+          {
+            "x": 345.8,
+            "y": 311.9,
+            "zone": ""
+          },
+          {
+            "x": 35.5,
+            "y": 549.0,
+            "zone": ""
+          },
+          {
+            "x": 77.1,
+            "y": 333.9,
+            "zone": ""
+          },
+          {
+            "x": 292.2,
+            "y": 498.4,
+            "zone": ""
+          },
+          {
+            "x": 284.4,
+            "y": 112.4,
+            "zone": ""
+          },
+          {
+            "x": 165.8,
+            "y": 449.4,
+            "zone": ""
+          },
+          {
+            "x": 135.2,
+            "y": 678.9,
+            "zone": ""
+          },
+          {
+            "x": 355.6,
+            "y": 597.0,
+            "zone": ""
+          },
+          {
+            "x": 258.0,
+            "y": 378.9,
+            "zone": ""
+          },
+          {
+            "x": 192.3,
+            "y": 170.1,
+            "zone": ""
+          },
+          {
+            "x": 85.4,
+            "y": 251.3,
+            "zone": ""
+          },
+          {
+            "x": 70.1,
+            "y": 623.8,
+            "zone": ""
+          },
+          {
+            "x": 101.8,
+            "y": 498.4,
+            "zone": ""
+          },
+          {
+            "x": 136.0,
+            "y": 378.9,
+            "zone": ""
+          },
+          {
+            "x": 308.6,
+            "y": 251.3,
+            "zone": ""
+          },
+          {
+            "x": 228.2,
+            "y": 449.4,
+            "zone": ""
+          }
+        ]
+      }
+    },
+    "street": {
+      "light": "bg/street-light.jpg",
+      "dark": "bg/street-dark.jpg",
+      "anchors": {
+        "stall": {
+          "name": "拉麵職人",
+          "x": 197.0,
+          "y": 411.6
+        },
+        "player": {
+          "x": 197.0,
+          "y": 533.8
+        }
+      }
+    },
+    "nav": {
+      "light": "bg/nav-light.jpg",
+      "dark": "bg/nav-dark.jpg",
+      "anchors": {
+        "player": {
+          "x": 197.0,
+          "y": 634.0
+        },
+        "route": [
+          {
+            "x": 210.4,
+            "y": 594.1
+          },
+          {
+            "x": 206.4,
+            "y": 560.6
+          },
+          {
+            "x": 216.1,
+            "y": 553.5
+          },
+          {
+            "x": 210.6,
+            "y": 521.1
+          },
+          {
+            "x": 222.4,
+            "y": 489.6
+          },
+          {
+            "x": 222.5,
+            "y": 465.3
+          },
+          {
+            "x": 211.1,
+            "y": 435.3
+          },
+          {
+            "x": 216.4,
+            "y": 406.1
+          },
+          {
+            "x": 207.3,
+            "y": 400.0
+          },
+          {
+            "x": 211.1,
+            "y": 371.6
+          }
+        ],
+        "dest": {
+          "name": "拉麵職人",
+          "x": 197.0,
+          "y": 332.6
+        }
+      }
+    },
+    "arrive": {
+      "light": "bg/arrive-light.jpg",
+      "dark": "bg/arrive-dark.jpg",
+      "anchors": {
+        "stall": {
+          "name": "巷口咖哩",
+          "x": 197.0,
+          "y": 411.6
+        },
+        "player": {
+          "x": 197.0,
+          "y": 770.0
+        }
+      }
+    },
+    "night": {
+      "light": "bg/night-light.jpg",
+      "dark": "bg/night-dark.jpg",
+      "anchors": {
+        "stalls": [
+          {
+            "id": "p1",
+            "name": "拉麵職人",
+            "cat": "拉麵",
+            "x": 197.0,
+            "y": 339.7
+          },
+          {
+            "id": "p2",
+            "name": "阿嬤便當",
+            "cat": "便當",
+            "x": 103.4,
+            "y": 409.2
+          },
+          {
+            "id": "p3",
+            "name": "實踐路牛肉麵",
+            "cat": "麵食",
+            "x": 290.6,
+            "y": 409.2
+          },
+          {
+            "id": "p4",
+            "name": "夜市豆花",
+            "cat": "甜點",
+            "x": 197.0,
+            "y": 482.2
+          },
+          {
+            "id": "p5",
+            "name": "早安蛋餅屋",
+            "cat": "早餐",
+            "x": 272.4,
+            "y": 222.4
+          },
+          {
+            "id": "p6",
+            "name": "巷口咖哩",
+            "cat": "日式",
+            "x": 121.6,
+            "y": 222.4
+          },
+          {
+            "id": "p7",
+            "name": "珍奶研究所",
+            "cat": "飲料",
+            "x": 238.8,
+            "y": 610.3
+          }
+        ],
+        "player": {
+          "x": 197.0,
+          "y": 425.5
+        },
+        "spots": [
+          {
+            "x": 109.6,
+            "y": 112.4,
+            "zone": ""
+          },
+          {
+            "x": 258.8,
+            "y": 678.9,
+            "zone": ""
+          },
+          {
+            "x": 345.8,
+            "y": 311.9,
+            "zone": ""
+          },
+          {
+            "x": 35.5,
+            "y": 549.0,
+            "zone": ""
+          },
+          {
+            "x": 77.1,
+            "y": 333.9,
+            "zone": "校門口一帶"
+          },
+          {
+            "x": 292.2,
+            "y": 498.4,
+            "zone": "夜市一帶"
+          },
+          {
+            "x": 284.4,
+            "y": 112.4,
+            "zone": ""
+          },
+          {
+            "x": 165.8,
+            "y": 449.4,
+            "zone": ""
+          },
+          {
+            "x": 135.2,
+            "y": 678.9,
+            "zone": ""
+          },
+          {
+            "x": 355.6,
+            "y": 597.0,
+            "zone": ""
+          },
+          {
+            "x": 258.0,
+            "y": 378.9,
+            "zone": "實踐路一帶"
+          },
+          {
+            "x": 192.3,
+            "y": 170.1,
+            "zone": ""
+          },
+          {
+            "x": 85.4,
+            "y": 251.3,
+            "zone": ""
+          },
+          {
+            "x": 70.1,
+            "y": 623.8,
+            "zone": ""
+          },
+          {
+            "x": 101.8,
+            "y": 498.4,
+            "zone": ""
+          },
+          {
+            "x": 136.0,
+            "y": 378.9,
+            "zone": ""
+          },
+          {
+            "x": 308.6,
+            "y": 251.3,
+            "zone": ""
+          },
+          {
+            "x": 228.2,
+            "y": 449.4,
+            "zone": "實踐路一帶"
+          }
+        ]
+      }
+    },
+    "away": {
+      "light": "bg/away-light.jpg",
+      "dark": "bg/away-dark.jpg",
+      "anchors": {
+        "player": {
+          "x": 197.0,
+          "y": 425.9
+        },
+        "campus": {
+          "x": 122.6,
+          "y": 351.6
+        }
+      }
+    }
+  },
+  "creatures": {
+    "species": [
+      {
+        "id": "pig",
+        "zh": "小火豬"
+      },
+      {
+        "id": "taro",
+        "zh": "芋頭"
+      },
+      {
+        "id": "corn",
+        "zh": "玉米"
+      },
+      {
+        "id": "tomato",
+        "zh": "番茄"
+      },
+      {
+        "id": "bun",
+        "zh": "包子"
+      },
+      {
+        "id": "pudding",
+        "zh": "布丁"
+      }
+    ],
+    "colours": [
+      {
+        "id": "orig",
+        "zh": "原味",
+        "hex": "#f28a70"
+      },
+      {
+        "id": "taro",
+        "zh": "芋頭",
+        "hex": "#b98edf"
+      },
+      {
+        "id": "matcha",
+        "zh": "抹茶",
+        "hex": "#a7cc8e"
+      },
+      {
+        "id": "boba",
+        "zh": "珍奶",
+        "hex": "#d8a877"
+      },
+      {
+        "id": "douhua",
+        "zh": "豆花",
+        "hex": "#f4eee3"
+      },
+      {
+        "id": "mango",
+        "zh": "芒果",
+        "hex": "#f7c35c"
+      }
+    ],
+    "hats": [
+      {
+        "id": "ramen",
+        "zh": "拉麵碗帽"
+      },
+      {
+        "id": "bento",
+        "zh": "便當盒帽"
+      },
+      {
+        "id": "chicken",
+        "zh": "雞排帽"
+      },
+      {
+        "id": "danbing",
+        "zh": "蛋餅帽"
+      },
+      {
+        "id": "douhua",
+        "zh": "豆花碗帽"
+      },
+      {
+        "id": "boba",
+        "zh": "珍奶杯帽"
+      }
+    ],
+    "accs": [
+      {
+        "id": "chopsticks",
+        "zh": "筷子髮夾"
+      },
+      {
+        "id": "backpack",
+        "zh": "美食背包"
+      },
+      {
+        "id": "lantern",
+        "zh": "夜市燈籠"
+      },
+      {
+        "id": "spoon",
+        "zh": "金湯匙"
+      },
+      {
+        "id": "napkin",
+        "zh": "餐巾領巾"
+      },
+      {
+        "id": "tote",
+        "zh": "外帶提袋"
+      },
+      {
+        "id": "camera",
+        "zh": "美食相機"
+      },
+      {
+        "id": "bracelet",
+        "zh": "友情手環"
+      },
+      {
+        "id": "flag",
+        "zh": "揪團小旗"
+      },
+      {
+        "id": "polaroid",
+        "zh": "拍立得"
+      },
+      {
+        "id": "table",
+        "zh": "大圓桌徽章"
+      }
+    ],
+    "states": [
+      "idle",
+      "walk",
+      "eat",
+      "sleep",
+      "anon"
+    ],
+    "ext": "svg",
+    "files": [
+      {
+        "file": "creatures/pig-orig-idle.svg",
+        "species": "pig",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-taro-idle.svg",
+        "species": "pig",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-matcha-idle.svg",
+        "species": "pig",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-boba-idle.svg",
+        "species": "pig",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-douhua-idle.svg",
+        "species": "pig",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-mango-idle.svg",
+        "species": "pig",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-walk.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-eat.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-sleep.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-anon.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-orig-idle.svg",
+        "species": "taro",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-taro-idle.svg",
+        "species": "taro",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-matcha-idle.svg",
+        "species": "taro",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-boba-idle.svg",
+        "species": "taro",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-douhua-idle.svg",
+        "species": "taro",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-mango-idle.svg",
+        "species": "taro",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-base-walk.svg",
+        "species": "taro",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-base-eat.svg",
+        "species": "taro",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-base-sleep.svg",
+        "species": "taro",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/taro-base-anon.svg",
+        "species": "taro",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-orig-idle.svg",
+        "species": "corn",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-taro-idle.svg",
+        "species": "corn",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-matcha-idle.svg",
+        "species": "corn",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-boba-idle.svg",
+        "species": "corn",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-douhua-idle.svg",
+        "species": "corn",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-mango-idle.svg",
+        "species": "corn",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-base-walk.svg",
+        "species": "corn",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-base-eat.svg",
+        "species": "corn",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-base-sleep.svg",
+        "species": "corn",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/corn-base-anon.svg",
+        "species": "corn",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-orig-idle.svg",
+        "species": "tomato",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-taro-idle.svg",
+        "species": "tomato",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-matcha-idle.svg",
+        "species": "tomato",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-boba-idle.svg",
+        "species": "tomato",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-douhua-idle.svg",
+        "species": "tomato",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-mango-idle.svg",
+        "species": "tomato",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-base-walk.svg",
+        "species": "tomato",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-base-eat.svg",
+        "species": "tomato",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-base-sleep.svg",
+        "species": "tomato",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/tomato-base-anon.svg",
+        "species": "tomato",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-orig-idle.svg",
+        "species": "bun",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-taro-idle.svg",
+        "species": "bun",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-matcha-idle.svg",
+        "species": "bun",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-boba-idle.svg",
+        "species": "bun",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-douhua-idle.svg",
+        "species": "bun",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-mango-idle.svg",
+        "species": "bun",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-base-walk.svg",
+        "species": "bun",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-base-eat.svg",
+        "species": "bun",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-base-sleep.svg",
+        "species": "bun",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/bun-base-anon.svg",
+        "species": "bun",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-orig-idle.svg",
+        "species": "pudding",
+        "colour": "orig",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-taro-idle.svg",
+        "species": "pudding",
+        "colour": "taro",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-matcha-idle.svg",
+        "species": "pudding",
+        "colour": "matcha",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-boba-idle.svg",
+        "species": "pudding",
+        "colour": "boba",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-douhua-idle.svg",
+        "species": "pudding",
+        "colour": "douhua",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-mango-idle.svg",
+        "species": "pudding",
+        "colour": "mango",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-base-walk.svg",
+        "species": "pudding",
+        "colour": "base",
+        "state": "walk",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-base-eat.svg",
+        "species": "pudding",
+        "colour": "base",
+        "state": "eat",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-base-sleep.svg",
+        "species": "pudding",
+        "colour": "base",
+        "state": "sleep",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pudding-base-anon.svg",
+        "species": "pudding",
+        "colour": "base",
+        "state": "anon",
+        "hat": null,
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-ramen.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "ramen",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-bento.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "bento",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-chicken.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "chicken",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-danbing.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "danbing",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-douhua.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "douhua",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-hat-boba.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": "boba",
+        "acc": null,
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-chopsticks.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "chopsticks",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-backpack.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "backpack",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-lantern.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "lantern",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-spoon.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "spoon",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-napkin.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "napkin",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-tote.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "tote",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-camera.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "camera",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-bracelet.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "bracelet",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-flag.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "flag",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-polaroid.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "polaroid",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-acc-table.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": "table",
+        "steam": null
+      },
+      {
+        "file": "creatures/pig-base-idle-steam-1.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": 1
+      },
+      {
+        "file": "creatures/pig-base-idle-steam-2.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": 2
+      },
+      {
+        "file": "creatures/pig-base-idle-steam-3.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": 3
+      },
+      {
+        "file": "creatures/pig-base-idle-steam-4.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": 4
+      },
+      {
+        "file": "creatures/pig-base-idle-steam-5.svg",
+        "species": "pig",
+        "colour": "base",
+        "state": "idle",
+        "hat": null,
+        "acc": null,
+        "steam": 5
+      }
+    ]
+  },
+  "icons": [
+    {
+      "id": "open",
+      "zh": "營業中",
+      "file": "icons/open.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "breakfast",
+      "zh": "早餐",
+      "file": "icons/breakfast.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "bento",
+      "zh": "便當",
+      "file": "icons/bento.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "noodles",
+      "zh": "麵食",
+      "file": "icons/noodles.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "snack",
+      "zh": "小吃",
+      "file": "icons/snack.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "hotpot",
+      "zh": "火鍋",
+      "file": "icons/hotpot.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "japanese",
+      "zh": "日式",
+      "file": "icons/japanese.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "korean",
+      "zh": "韓式",
+      "file": "icons/korean.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "drink",
+      "zh": "飲料",
+      "file": "icons/drink.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "dessert",
+      "zh": "甜點",
+      "file": "icons/dessert.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "coffee",
+      "zh": "咖啡",
+      "file": "icons/coffee.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "latenight",
+      "zh": "宵夜",
+      "file": "icons/latenight.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    },
+    {
+      "id": "ramen",
+      "zh": "拉麵",
+      "file": "icons/ramen.svg",
+      "source": "direction-v2-2026-11-20/site/js/proto.js, direction-v3-2026-11-20/site/js/proto.js (ICONS, identical)"
+    }
+  ]
+}

@@ -1,0 +1,455 @@
+{
+"pages": {
+"bites": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"chengju": {
+"verdict": "redo",
+"note": "just use v2 exactly",
+"pins": [
+{
+"x": 0.5393,
+"y": 0.5897,
+"kind": "change",
+"note": "it uses chinese exclaimation mark, so it looks slightly off centered, fix it"
+}
+],
+"refs": [
+{
+"side": "v2",
+"route": "chengju"
+}
+]
+},
+"choose": {
+"verdict": "redo",
+"note": "ui should be intuitive, should show the user that it works by swiping, instead of using buttons, also the card iutself doesn't even look centered. information should be presented better, overall functrionality is ok, just work on the uiux part",
+"pins": []
+},
+"deck-strip": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.3261,
+"y": 0.2087,
+"kind": "change",
+"note": "add a 。。。 to the end of the text"
+}
+]
+},
+"deck-win": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"dm": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.585,
+"y": 0.1055,
+"kind": "change",
+"note": "move 剛認識 to the top of the name, but keep the name and its character centered on the title bar"
+}
+]
+},
+"friends": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"ghost-card": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"ghost-eat": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"guest": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"intent": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.8135,
+"y": 0.4162,
+"kind": "change",
+"note": "colour kinda look awkward here, it kinds of blends into the background, should it be a card iwth outlines or something else? decide what is best for yourself in the best uiux perspective, otherwise the functionality in this menu is perfect"
+},
+{
+"x": 0.7297,
+"y": 0.8558,
+"kind": "change",
+"note": "move this part to the top “地圖上會這樣顯示\""
+}
+]
+},
+"levelup": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"map-arrive": {
+"verdict": "redo",
+"note": "follow v3 design exactly but the stamp should be automatically stamped after the user has been there for few minutes (3 or more), it should allow the user to stamp (enable button press), but only after 3 minutes it will actually stamp. ”\n",
+"pins": [],
+"refs": [
+{
+"side": "v3",
+"route": "map-arrive"
+}
+]
+},
+"map-away": {
+"verdict": "tweak",
+"note": "keep same as v3",
+"pins": [],
+"refs": [
+{
+"side": "v3",
+"route": "map-away"
+}
+]
+},
+"map-dice": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.2728,
+"y": 0.6647,
+"kind": "change",
+"note": "lower the opacity of the background behind the icon"
+}
+]
+},
+"map-half": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.519,
+"y": 0.4584,
+"kind": "change",
+"note": "add back the horizontal cards from v2, for the 精日精選 to work"
+},
+{
+"x": 0.5038,
+"y": 0.9004,
+"kind": "change",
+"note": "fix this empty whitespace"
+}
+],
+"refs": [
+{
+"side": "v2",
+"route": "map-half"
+}
+]
+},
+"map-home": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"map-nav": {
+"verdict": "redo",
+"note": "follow v2 exactly, the v2 is perfect.",
+"pins": [],
+"refs": [
+{
+"side": "v2",
+"route": "map-nav"
+}
+]
+},
+"map-night": {
+"verdict": "tweak",
+"note": "go with v3 colours, otherwise its perfect",
+"pins": [],
+"refs": [
+{
+"side": "v3",
+"route": "map-night"
+}
+]
+},
+"map-place": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.0266,
+"y": 0.5135,
+"kind": "change",
+"note": "fix the margins, otherwise it's perfect"
+},
+{
+"x": 0.8972,
+"y": 0.6553,
+"kind": "change",
+"note": "add underline to this text"
+}
+]
+},
+"map-search": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.5013,
+"y": 0.7116,
+"kind": "change",
+"note": "add the line like in v2 and v3 between sections"
+},
+{
+"x": 0.4835,
+"y": 0.4162,
+"kind": "change",
+"note": "add the line like in v2 and v3 between sections"
+},
+{
+"x": 0.8769,
+"y": 0.4174,
+"kind": "remove",
+"note": "remove this text here"
+}
+],
+"refs": [
+{
+"side": "v2",
+"route": "map-search"
+}
+]
+},
+"map-street": {
+"verdict": "tweak",
+"note": "should also show other stall bubbles like in v2 and v3",
+"pins": [],
+"refs": [
+{
+"side": "v2",
+"route": "map-street"
+}
+]
+},
+"me": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.4987,
+"y": 0.2626,
+"kind": "change",
+"note": "center the character in the circle"
+}
+]
+},
+"meal-chat": {
+"verdict": "tweak",
+"note": "overall ui looks good except for colours maybe could be imprroved, especially the green part, it lacks contrast as a card and almost blends into the title \"一起吃拉麵職人“",
+"pins": []
+},
+"meal-new": {
+"verdict": "tweak",
+"note": "functionaly and ux is perfect, ui maybe can be improved (the colours maybe?)",
+"pins": []
+},
+"meal": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.0444,
+"y": 0.3716,
+"kind": "change",
+"note": "add back the red outline from v3"
+},
+{
+"x": 0.6231,
+"y": 0.388,
+"kind": "change",
+"note": "use black instead of green like in v3"
+}
+],
+"refs": [
+{
+"side": "v3",
+"route": "meal"
+}
+]
+},
+"meals-home": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.8845,
+"y": 0.6319,
+"kind": "change",
+"note": "unread notification count should be on the right and same row of 滑選中"
+}
+]
+},
+"onboard-code": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"onboard-creature": {
+"verdict": "ok",
+"note": "",
+"pins": [
+{
+"x": 0.5241,
+"y": 0.7773,
+"kind": "remove",
+"note": "remove this birth year"
+}
+]
+},
+"onboard-phone": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.6561,
+"y": 0.5018,
+"kind": "change",
+"note": "the text kinda look awkard here，try to write something or design it in a way it looks pleasing or nice"
+}
+]
+},
+"onboard-taste": {
+"verdict": "tweak",
+"note": "title is good but make it more relevant",
+"pins": []
+},
+"onboard-visible": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"passport": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"precise": {
+"verdict": "redo",
+"note": "follow v2 exactrly except for colours",
+"pins": [],
+"refs": [
+{
+"side": "v2",
+"route": "precise"
+}
+]
+},
+"rank": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"roulette": {
+"verdict": "tweak",
+"note": "looks perfect, but the animation could use a little more work, and also it should show that a tiebreaker animation is about to start. currently it just looks static and the user dont know what to expect next. it should be intuitive.",
+"pins": []
+},
+"safety": {
+"verdict": "redo",
+"note": "follow v3 exactly",
+"pins": [],
+"refs": [
+{
+"side": "v3",
+"route": "safety"
+}
+]
+},
+"settings": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.4835,
+"y": 0.8722,
+"kind": "change",
+"note": "add a logout button"
+}
+]
+},
+"stamp-dry": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.5444,
+"y": 0.7737,
+"kind": "change",
+"note": "same here, since it has chines exclaimation mark, it looks slightly off centered, fix it"
+}
+]
+},
+"stamp": {
+"verdict": "tweak",
+"note": "",
+"pins": [
+{
+"x": 0.6447,
+"y": 0.7491,
+"kind": "remove",
+"note": "remove the count down time here"
+},
+{
+"x": 0.5609,
+"y": 0.6729,
+"kind": "change",
+"note": "since it has a chinese exclaimation mark, it looks slightly off centered, fix it and decide what's best, by either removing the exclaimation mark or something else"
+}
+]
+},
+"table": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"visibility": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"wardrobe": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"wave": {
+"verdict": "ok",
+"note": "",
+"pins": []
+},
+"bitecard": {
+"verdict": null,
+"note": "",
+"pins": []
+},
+"colours": {
+"verdict": null,
+"note": "when I say ok, it means it's okay and no changes are needed, tweak and redo means follow the instructions. the colours overall is not satisfactory, as a profesional ui ux designer, you should choose the correct colours to use, and designs. overall functionality is great, just slightly lacking in the ui colours. currently some part looks bland, and the cards blend to each other and look bad, it's not all about contrast but to give meaning behind the design.",
+"pins": [],
+"isGeneral": true
+}
+}
+}

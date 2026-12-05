@@ -1,0 +1,54 @@
+# BiteMap: worker house rules
+
+You are building BiteMap, a real app made from the approved v5 prototype, **from scratch**. Read the spec section your brief points to under `.claude/spec/` (`rules.md` for any logic, `design.md` for any UI). The brief wins over this file; this file wins over habits.
+
+## This machine is shared: safety first
+
+- **Never kill a process you didn't start.** Never match processes by name (`pkill`, `killall`, `ps … | grep … | kill`, or a script that walks `/proc` or `psutil`). Stop only PIDs you launched yourself, recorded when you launched them. Other agents, a game server and Hermes run here.
+- **At most 2 browsers at once** (Playwright workers ≤ 2). Close them when done.
+- Stay inside this repo and your worktree. Don't touch `~/BiteMap*`, `~/reze`, `~/agy`, `~/crew`, `~/.config` (except reading `~/.config/bitemap/env` if the brief says so) or system files. No `sudo`.
+- Disk is tight (≈ 6.5 GB free): no large downloads, no map tiles, no Docker. Playwright Chromium only.
+- Ports: web 5180, server 5181 (worktrees: the brief gives ports). Check `ss -ltn` before binding; never stop whatever already holds a port. Override with `WEB_PORT=… PORT=… pnpm dev` / `pnpm e2e` (Vite, the server and `e2e/playwright.config.ts` all read them).
+- Prefer letting Playwright's `webServer` start and stop the app. If you start `pnpm dev` yourself, launch it as `setsid pnpm dev > log 2>&1 &`, find its session id from the port holder (`ss -ltnp` → pid → `ps -o sid= -p <pid>`), and stop every PID in that session (`kill $(ps -o pid= -s <sid>)`). pnpm 12 spreads its children over several process groups, so killing `$!` or one group leaves servers running.
+- Playwright is pinned to `1.63.0` to match the cached Chromium build 1243. Don't bump it or run `playwright install`.
+- No network calls in tests: record fixtures. Live calls to Overpass, OSRM and tiles only in scripts the brief names, with a generic User-Agent (`BiteMap-dev`), never personal details. No Google APIs.
+- Never commit or push. Never write secrets into files; read keys from env.
+
+## Design source
+
+- The v5 prototype is in `design/v5-prototype/` (read-only; WP0.4 may add `harness.html`, nothing else). Run it: `python3 -m http.server 8790 --bind 127.0.0.1 -d design/v5-prototype`.
+- Find a screen with `grep -n 'V5.screen("<id>"' design/v5-prototype/js/*.js`: `body()` = markup and copy, `mount()` = behaviour. Tokens and component styles: `css/phone.css`.
+- Keep v5's class names; classes you add take the `bm-` prefix. Tokens only, never raw hex in components.
+- UI copy is Traditional Chinese, taken from the prototype with real values substituted. Code and comments are English.
+- `design/v5-prototype/shots/` are v2–v4 screenshots, **not** v5. v5 reference shots are `design/v5-shots/` (after WP0.4).
+
+## Conventions
+
+- TypeScript strict; zod validates every API input. Shared schemas, catalogs and **every tunable number** live in `packages/shared` (`constants.ts`); don't inline magic numbers.
+- Time: `Asia/Taipei` for days, the night window, caps and aliases. Every time-dependent function takes an injectable clock. No `Date.now()` in domain code.
+- Privacy: never log coordinates, phone numbers, OTP codes or tokens. Strangers never receive raw coordinates or user ids (`rules.md` §3).
+- Every timer, interval, rAF, listener and subscription is cleaned up on unmount.
+- DB changes go through a migration; never edit an applied migration.
+
+## Data is mock (`rules.md` §20–21)
+
+- Places and people are fictional, at real coordinates. Don't add real restaurant data or real people. The only live Overpass call is WP2.1's one-off street-line script; its output is committed.
+- Every mock row carries `is_mock = 1`, and every list, map, search, rank and count query must respect 示範資料 (per user) and `MOCK_WORLD` (global). Places are the exception: they always show.
+- The mock driver acts only through the same domain services real users call, never by writing tables directly. It uses its own seeded RNG and the injectable clock.
+- Seeds are deterministic: the same seed gives identical rows.
+- Photos: re-encode with `sharp` and never call `withMetadata`/`keepExif`; a test must prove EXIF GPS is gone. Never store or serve the original upload.
+
+## Tests
+
+- Test risky behaviour as **invariants or against a brute-force reference implementation** (or a library oracle), never with hand-derived expected arrays. Cover boundaries (±1 unit around every threshold in `rules.md`), every axis and sign, and race orders for async code.
+- Test-first packages: the acceptance tests are already committed. Make them pass without editing them; your verify checks that.
+- E2E: Playwright with Chromium flags `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`; GPS via `context.setGeolocation`; time via `page.clock`; multi-user journeys use separate browser contexts. For WebGL pixels use `page.screenshot({ clip })`, not `locator.screenshot`.
+- Parity: compare with `design/v5-shots/` through the shared helper; mask the map, inputs and time-varying regions.
+
+## Known pitfalls (from the v5 work)
+
+- Centred titles ending in a full-width ！/？ get `transform: translateX(.21em)` (the Bang rule), never a negative margin.
+- Children of column flexboxes that hold horizontal-scroll rows need `flex-shrink: 0`.
+- Outlined tags use an inset box-shadow, not a border (keeps the size identical to filled tags).
+- Coral: fill `--c-coral` (#C9452D) under white text; `--c-coral-hi` (#EF6448) only for dots, rings, edges and pins.
+- three.js r155 and later dropped legacy lighting: if you add a three.js layer, port light intensities ×π.

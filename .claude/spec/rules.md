@@ -1,0 +1,490 @@
+# Domain rules and algorithms
+
+Every number here lives in one `packages/shared/src/constants.ts`. Rules marked **[test-first]** are risky: a test worker writes the listed tests from this file before the implementation exists (`plan.md`). Write tests as invariants and against brute-force reference implementations; never as hand-computed expected arrays. Time is `Asia/Taipei` throughout (UTC+8, no DST, but use real TZ functions).
+
+## 1. Auth and OTP [test-first]
+
+- Phone: accept `09xxxxxxxx`, `9xxxxxxxx`, `+8869xxxxxxxx`, with spaces or dashes → store E.164 `+8869XXXXXXXX`. v1 accepts Taiwan mobiles only.
+- Code: 6 random digits (crypto), stored as a peppered hash, valid **5 min**, single use. Resend after **60 s**. Limits: 5 sends/phone/hour, 10/phone/day, 20/IP/hour. Verify: 5 attempts per code, then the code is burned. Constant-time compare.
+- Verify success: an existing user gets a new session (old sessions stay); a new phone creates user + profile stub with `adult_confirmed_at = now` (the consent line) and returns `isNew`.
+- Session: 32 random bytes base64url in the httpOnly cookie `bm_sid`; 30-day rolling expiry (extend at most hourly); logout deletes it; banned or deleted users are rejected.
+- **Tests:** expiry at 4:59 ok / 5:01 rejected; 5 wrong attempts then the correct code is still rejected; resend at 59 s rejected / 60 s ok; each rate limit at its boundary; consumed code rejected; normalisation table (10 inputs incl. invalid); logout invalidates; banned user can't verify.
+
+## 2. Time, opening hours, walking time [test-first: hours]
+
+- Helpers: `taipeiDay(t)`, `taipeiMinute(t)` (0–1439), weekday Mon = 0. Night window = **[23:00, 07:00)**.
+- Opening hours are normalised to weekly intervals `(weekday, open_min, close_min)`, where `close_min` may exceed 1440 for past-midnight. Sources: OSM `opening_hours` (evaluate with the `opening_hours` npm library over a sample week, then compress), Google periods, or user corrections.
+  - `isOpenAt(t)`: today's intervals, plus yesterday's intervals whose `close_min > 1440` (they cover today 0 to close−1440). Unknown hours → `null` (no dot, not dimmed; the place card says 「營業時間未知」).
+  - `closesAt(t)`: end of the current interval, formatted `HH:MM` (1440 shows as 24:00, as in v5's 「至 24:00」); `opensNext(t)` likewise.
+- Walking minutes: route-based `ceil(durationS/60)` when a route is known, else `max(1, ceil(haversine_m × 1.25 / 75))` (75 m/min with a 1.25 detour factor).
+- **Tests:** 18:00–02:00 on Fri covers Sat 01:30; 24/7; closed day; split day (11:00–14:00, 17:00–21:00) at 15:00 → closed, opens 17:00; unknown → null. Oracle: 500 random interval sets × 200 random instants vs a minute-by-minute reference.
+
+## 3. Privacy engine (presence) [test-first]
+
+A pure function: viewer, subject, now, the subject's recent fixes, relations and settings → the view the viewer may have, or nothing.
+
+| Constant | Value |
+|---|---|
+| Stranger delay | 10 min |
+| Cell | H3 resolution 9 (cells ≈ 400 m across, matching 「約 400 公尺」) |
+| Jitter | ≤ 80 m, deterministic per subject per Taipei day, independent of the fix |
+| Home zone | 300 m radius |
+| Night | 23:00–07:00 |
+| Nearby radius | 1.5 km |
+| Presence TTL | 15 min after the last fix |
+| Max fix accuracy for presence | 100 m |
+
+### 3.1 Modes
+
+- **anon (匿名食靈):** strangers see an anonymous ghost; friends see you named.
+- **count (只算人數, onboarding label 只有好友):** strangers only count you; friends see you named.
+- **hidden (隱身):** nobody sees or counts you.
+
+Blocked pairs (either direction) never see or count each other.
+
+### 3.2 Stranger view (subject mode anon)
+
+1. Hidden at night.
+2. Take the newest fix with `at ≤ now − 10 min`. If none, or it is older than `now − 15 min`, hidden.
+3. Hidden if that fix lies within 300 m of the subject's home zone.
+4. `cell = latLngToCell(fix, 9)`; display point = cell centre moved by the subject-day jitter (bearing and distance from `HMAC(secret, subjectId|day)`).
+5. Payload: ghostId, display lat/lng, alias, species, colour, hat (**no accessory**), state (`eat` if the subject had a dwelling or counted visit at `now − 10 min`, else `idle`), title, taste tags, reliability, sameSchool, and the intent if it is active with audience `nearby`. Never a user id, never raw coordinates.
+
+### 3.3 Count only
+
+Count-mode subjects never appear as ghosts; they're counted like anon subjects (§3.5). Friends still see them (§3.4).
+
+### 3.4 Friend view (subject mode anon or count; not night; not in home zone)
+
+- At a place now (dwelling or counted visit): the pin sits on the place with name, e.g. 「阿哲 在 拉麵職人」 on the label.
+- Otherwise: the cell centre (res 9) of the **latest** fix (no delay) plus jitter, with name and creature (with accessory).
+
+### 3.5 「附近 N 人」
+
+The count of distinct subjects other than me, not blocked, in mode anon or count, not night, with a delayed fix outside their home zone, whose delayed cell centre is within 1.5 km of my current fix. Friends are included.
+
+### 3.6 Zones and away view
+
+Per town zone, count subjects as in §3.5 whose delayed cell centre is inside the zone radius; publish a zone only when the count is ≥ 3. The aggregated intent bubble shows the most common active `nearby` intent food in the town, its earliest until-time and its seats. It never carries identities.
+
+### 3.7 Precise share
+
+- Only share targets see it, while `now < ends_at` and the share isn't stopped. Coordinates are rounded to 4 decimals (≈ 11 m). Pushed on each fix, throttled to 10 s. After the sharer closes the app, targets see the last point with 「{n} 分鐘前」.
+- Inside the home zone, targets see 「在隱私區域」 with no coordinates. Night does **not** pause explicit shares (D15). 立刻隱身 and switching to hidden stop all shares.
+- Start rules: friendship ≥ 24 h with every target; at most 10 targets; durations 15 m / 1 h / meal (until the meal is done, expired or cancelled, max meet_at + 3 h) / 8 h; consent flag required.
+
+### 3.8 Tests
+
+1. Property, 10k random fixes: two fixes in the same res-9 cell give identical stranger output for the same subject and day.
+2. Property: distance(display, true fix) ≤ 450 m.
+3. Delay: only fixes at now−9:59 → hidden; add one at now−10:01 → shown at that fix's cell.
+4. Night: 22:59:59 visible, 23:00:00 hidden, 06:59:59 hidden, 07:00:00 visible.
+5. Home zone: 299 m hidden, 301 m visible (stranger and friend views).
+6. Mode matrix: anon / count / hidden × stranger / friend / blocked → shown and counted exactly as §3.1–3.5 (9 cases).
+7. Blocked either way: not shown, not counted, `people.ghost` → 404.
+8. Ghost id stable within a day, different the next day, unrelated to the user id; yesterday's id → 404.
+9. Precise: a non-target gets nothing; a target gets coordinates rounded to 1e-4; nothing after `ends_at` or `stop()`; < 24 h friend → rejected; 11 targets → rejected; `goInvisible` stops shares.
+10. Log capture during `presence.update`: no coordinate digits appear in logs.
+
+## 4. Daily alias and ghost id [test-first]
+
+- `alias = ADJ[a mod |ADJ|] + NOUN[b mod |NOUN|]`, with `a, b` from `HMAC(ALIAS_SECRET, userId|taipeiDay)`. ≥ 40 adjectives (害羞的, 想睡的, 剛下課的, 肚子餓的, 慢吞吞的 …) × ≥ 40 food nouns (蛋餅, 珍奶, 番茄, 布丁, 包子, 鍋貼, 飯糰, 豆花 …). Claude reviews the lists for awkward combinations.
+- `ghostId = base64url(HMAC(GHOST_SECRET, userId|day))[:16]`; the server resolves it by scanning current presence.
+- **Tests:** stable within a day; ≥ 95% of 1,000 users get a different alias the next day; rough uniformity (chi-square); ids never collide across 10k users in a day.
+
+## 5. Blocks and reports [test-first: block matrix]
+
+- Blocking hides both ways everywhere: map (ghosts, friend pins, counts), search, friend lists (friendship removed), message requests (pending ones deleted), DMs (hidden for both, sends rejected), invites and join requests (rejected), 餐客榜. Existing shared meals stay but no new ones can link the pair. The blocked person isn't told.
+- Reports: reason plus note; any ⋯ menu. Shadow restriction: ≥ 3 open reports from distinct reporters within 7 days hides that user's ghost and disables their message requests until an admin reviews.
+- **Tests:** a block matrix across every feature above; the restriction threshold at 2 vs 3 reporters.
+
+## 6. Message requests and friends [test-first: limits, consent]
+
+- A message request can be sent only to a ghost whose active intent is visible to the sender (v5: 「對方沒開想約飯，現在不能邀請」). Body 1–80 chars. 10 sends/day/sender; one pending per pair; after the recipient deletes one, the same sender can't request again for 7 days.
+- The recipient sees the sender's alias at send time, the food and the text. Accept → DM; real names and creatures become visible to both from then on. Delete → silent. The sender never learns whether it was read (no field exposes it).
+- Friends: request via handle or phone search, or a QR code (signed 24 h token); accept creates the friendship. Suggestions = co-arrivers of 成局 meals in the last 7 days who aren't friends or blocked. 「一起吃過 N 次」 = done meals where both arrived. 「剛認識」 = connection younger than 7 days.
+- **Tests:** each limit at its boundary; the payload before acceptance contains no real name; cooldown; suggestion rules.
+
+## 7. Intents
+
+- One active per user. `foodKey` ∈ cuisines ∪ {any}. `untilAt` from the next quarter hour (≥ now + 15 min) up to 22:45 today. Seats 1–3. Audience `nearby` (strangers and friends) or `friends`.
+- It ends at `untilAt`, at 23:00, on `end()`, on 立刻隱身 and when visibility becomes hidden.
+- Strangers see it on the ghost only when the subject is anon and the audience is `nearby`; friends see it in 可加入 and on the friend pin.
+
+## 8. Meals [test-first: decide, roulette, deck, state machine]
+
+### 8.1 Membership
+
+- Host plus members plus guests. Join paths: invite → accept; open table → request (approval) or direct; link → guest, or a signed-in user joins directly.
+- Capacity counts joined members including the host (default 5, max 10).
+- Leaving is always allowed. A host who leaves before the decision passes the host role to the earliest joined member; with nobody left, the meal is cancelled.
+
+### 8.2 State machine
+
+- Create: mode `swipe` → `choosing`; mode `fixed` → `decided` (kind `fixed`).
+- `choosing` → `decided` when (a) every joined member has finished swiping and there are ≥ 2 joined members, (b) the host taps 現在決定, or (c) the deadline job fires at `meet_at`.
+- `decided` → `done` the first time 成局 fires (§11.2). `decided` → `expired` at `meet_at + 90 min` without 成局. Any state except `done` → `cancelled` by the host.
+- Every change bumps `version` and emits `meal.changed`; decisions also emit `meal.decided`. A transition happens in one transaction with a state check, so concurrent triggers produce exactly one decision.
+
+### 8.3 Deck generation (6 cards, frozen per round)
+
+- Pool: active places within 800 m walking estimate of the meet point, open at `meet_at` (unknown hours allowed but ranked lower), matching the food filters (none = all), `price_min ≤ budget_max` when a budget is set (unknown price allowed, ranked lower), not used in earlier rounds.
+- `score = 0.45·R + 0.20·G + 0.15·F + 0.10·T − 0.10·W`, where:
+  - R = Bayesian revisit score (§13), 0–1.
+  - G = rating / 5 (0.6 when unknown; mock places carry a mock rating, user-added places none).
+  - F = 1 if any member has a counted visit there in 60 days.
+  - T = share of members whose taste tags include the cuisine.
+  - W = walk minutes / 10.
+  - Ties → place id.
+- Diversity: walk the scores in order and take at most 2 per cuisine (unless the filter names one cuisine); stop at 6.
+- Too few: widen to 1,200 m, then drop the diversity cap. With fewer than 3, deal what exists and show 「附近符合的店不多」.
+- **Tests:** every constraint holds on synthetic pools; diversity cap; same inputs → same deck; widening order.
+
+### 8.4 Why line
+
+The latest unreported stamp comment at the place. Otherwise a true template: 「${price_max} 內吃飽」, 「步行 {n} 分」 or 「營業到 {close}」. Otherwise none.
+
+### 8.5 Decision: pure `decide(input)`
+
+- Input: joined members (with finished flags), the 6 candidates, swipes, trigger (`all_finished` | `host_now` | `deadline`), scores, mealId, decidedAt, round, secret.
+- `likes(c)` = members (finished or not) who liked c.
+- If the trigger is `all_finished` and some candidate was liked by **every** member → winner = the best score among them (tie → lower position); kind `unanimous`.
+- Else if the most likes = 0:
+  - trigger `all_finished` and round < 3 → kind `redeal`: no decision, new round, swipes reset, UI 「這幾家都沒人想吃，再發一組」.
+  - Otherwise → best score; kind `fallback`.
+- Else T = the most-liked set. |T| = 1 → kind `most`. |T| ≥ 2 → kind `roulette` with T ordered by position, `winnerIndex = uint32(HMAC(secret, mealId|decidedAt|round)) mod |T|`.
+- A decided meal is final: a second call returns the stored decision.
+- **Tests:**
+  - 20k random cases (1–6 members, random finished flags and swipes, all triggers) vs a straightforward reference implementation.
+  - Determinism.
+  - Fairness: for |T| = 2…6 over 60k seeds, each index wins within ±1.5% of 1/|T|.
+  - The redeal cap.
+  - Concurrency: the last swipe and 現在決定 together → exactly one decision row.
+
+### 8.6 Roulette sync
+
+- `spin_start_at = decidedAt + 3,000 ms` (the countdown); spin 3,600 ms easeOutQuart; result 700 ms later.
+- Clients estimate their clock offset from the server `now` in responses and render the phase from server time.
+- The strip has 18 items cycling through T, and **item 15 must be the winner**: `strip[i] = T[(i + k) mod |T|]` with k chosen so that `strip[15]` is the winner. v5 geometry: W = 140, GAP = 10, landing index 15.
+- **Tests:** `strip[15] = winner` for every |T| and winner; two clients with 400 ms skew show the same winner and finish within the skew; a client opening after the spin lands on the result phase.
+
+### 8.7 Open tables and guests
+
+- 可加入 lists open meals in `choosing`/`decided`, meeting within 24 h, meet point ≤ 1.5 km away, not full, viewer eligible (women-only → viewer gender 女; same-school → same verified school), no block with any member. Strangers see the host's alias, creature, title and reliability, never names.
+- Joining needs the 見面之前 acknowledgement once; with approval required the status is `requested` until the host decides (notification both ways). New members and existing members see each other's names from joining on.
+- Guest links: a 24-byte random token (stored hashed), expiring at `meet_at + 3 h`. A guest is `g:<id>` with a nickname; guests swipe, chat and claim arrival manually; they can't create meals or see the map.
+
+### 8.8 Invites
+
+Only friends can be invited by user id (by the host or joined members). Pending until accepted, declined or `meet_at` (expired). 「還剩 N 小時」 counts to `meet_at`.
+
+## 9. Visits and stamps (arrival engine) [test-first]
+
+| Constant | Value |
+|---|---|
+| Enter radius | 50 m from the place point |
+| Exit radius | 100 m |
+| Max accuracy for position evidence | 60 m |
+| Fixes to enter | ≥ 2 accurate fixes in radius spanning ≥ 30 s and all within 25 m of each other (lingering, so walking past a food street never triggers); for the **navigation destination**, 2 fixes in radius ≥ 5 s apart |
+| Dwell | 180 s (×16 in demo clock mode → 11.25 s) |
+| Gap limit | 120 s without any fix → void |
+| Out limit | > 60 s continuously outside the exit radius → void |
+| Counted per day | 1 per (user, place, Taipei day) |
+| Bites-earning stamps | first 4 counted per Taipei day (later ones still count for the passport) |
+
+- The engine is a pure `step(state, event, now) → (state, effects)`, with events fix / tick / press / skip. Per-user state: `none` → `candidate(place, firstAt, n)` → `dwelling(visit, place, arrivedAt, lastInAt, lastFixAt, pressedAt?)`.
+- Place choice: the nearest active place within the enter radius; when navigating, the destination wins if it is within the radius. Shops sit metres apart, so the arrival UI offers 「不是這家？」 → places within 60 m of my recent fixes → `stamps.switchPlace` moves the visit (keeps `arrived_at`).
+- On entry, the visit is created with `arrived_at` = the first in-radius fix → `visit` event (arrival UI).
+- Ticks run on every fix and every 5 s for dwelling visits.
+  - At `arrivedAt + dwell`, with neither void rule tripped and no skip, the visit is **counted at exactly `arrivedAt + dwell`**: method `manual` if pressed earlier, else `auto`; rewards (§12); events.
+  - Press never counts early. Skip ends the visit with no stamp.
+  - Fixes worse than 60 m accuracy only keep the session alive (they update `lastFixAt`); they're never position evidence.
+- **Tests** (positions in metres from the place, fake clock):
+  1. Stationary fixes ≤ 20 m (t = 0, 15, 30 s) → dwelling from t = 30 s with `arrivedAt = 0`; then every 15 s at ≤ 30 m → counted at t = 180 s, auto.
+  2. As 1 with a press at 30 s → counted at 180 s (not earlier), manual.
+  3. At 150 m from 100 s to 170 s → voided at 160 s.
+  4. One spike at 150 m at 90 s, then back → counted at 180 s.
+  5. Fixes stop at 50 s → voided at 170 s.
+  6. Only 80 m-accuracy fixes → never enters.
+  7. Second visit the same day after a counted one → never counted again.
+  8. Demo ×16 → counted at 11.25 s.
+  9. Skip at 20 s → no stamp at 180 s.
+  10. Two places 30 m apart → the nearest wins; the navigation target wins when both are in radius.
+  11. The 5th counted stamp of the day → passport counts it, Bites 0 (ledger `capped`).
+  12. Walking straight past the place at 1.4 m/s with fixes every 5 s (not navigating) → never enters.
+  13. Navigating to the place: in-radius fixes at t = 0 and 5 s while walking → enters at 5 s.
+  14. `switchPlace` to a shop 40 m away keeps `arrivedAt`; to one 90 m away → rejected.
+
+## 10. Routing and directions
+
+- `route(from, to)` via the provider (OSRM foot) → line, distance, duration, steps (maneuver type, modifier, street name, distance).
+- zh-TW text templates: turn left/right 「左轉 / 右轉 {street}」; slight 「靠左 / 靠右」; straight 「直走 {street}」; U-turn 「迴轉」; depart 「出發」; arrive 「抵達 {place}」; roundabout 「進入圓環」. Omit the street when unnamed.
+- Turn card = the next maneuver ahead of my position; distance to it along the line; ETA = now + remaining duration.
+- Off route: > 40 m from the line for 15 s → reroute (at most once per 20 s). Cache by (from rounded to 1e-4, place) for 10 min.
+- Provider failure → straight line, estimated time (§2), 「往{place}方向走」.
+- **Tests:** template table; remaining distance and ETA on a fixture line; off-route detector on synthetic fixes; fallback.
+
+## 11. ETAs, 成局, reliability [test-first: 成局]
+
+### 11.1 ETA
+
+While a member navigates to the meal's place (or the meet spot before meeting), the server derives `eta_min` (rounded up) from the remaining route. Displayed 「{n} 分」; older than 3 min → 「路上」; arrived → 「已到 ✓」. Only minutes are shared, never positions.
+
+### 11.2 成局
+
+- Window W = [meet_at − 30 min, meet_at + 90 min] at the decided place P.
+- A member counts as arrived with a visit at P whose `arrived_at` is in W (dwelling or counted), or a manual claim in W. A user's manual claim needs their latest fix within 150 m of P; a guest's needs nothing.
+- The first time arrivals reach **2**: emit `meal.chengju`, set state `done`, credit +40 Bites to each arrived user. Later arrivals inside W join the list and get +40. Idempotent.
+
+### 11.3 Reliability 「赴約 a/b」
+
+Over the user's last 20 meals that reached `decided` while they were joined: b = that count, a = the ones they arrived at (§11.2). Hidden when b = 0.
+
+**Tests:** window edges; threshold 1 vs 2; idempotent credits; guest manual claim; reliability arithmetic.
+
+## 12. Rewards [test-first: ledger, caps, purchases, unlocks]
+
+### 12.1 Ledger
+
+Append-only, idempotent (unique user, currency, reason, ref). `bites_balance` and `total_xp` caches are updated in the same transaction; a nightly job asserts cache = sum.
+
+### 12.2 Earn table
+
+| Event | Bites | XP |
+|---|---|---|
+| Stamp counted | 30 (first 4 per day) | 30 |
+| First visit to this place ever | 20 | 20 |
+| Stamp comment (once per visit) | 5 | 5 |
+| 成局 (each arrived user) | 40 | 40 |
+| Daily check-in | 10 (streak day 7: 50) | 10 |
+| Someone else's first counted stamp at a place you added (§21.1) | 20 | 20 |
+| Level up | 100 (outside the cap) | — |
+| Welcome gift, once at the end of onboarding (§20.2) | 500 (outside the cap) | — |
+
+### 12.3 Daily cap
+
+100 Bites per Taipei day across stamps, first visits, comments, 成局, check-in and contribution rewards. A credit that would exceed the cap credits the remainder (possibly 0) with `capped = 1`. 「今天已賺 {e} / 100」 = today's capped-eligible credits.
+
+### 12.4 Check-in
+
+Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in, else 1; after 7 it cycles to 1.
+
+### 12.5 XP, levels, titles
+
+- `xpToNext(L) = 50·L + 450` (Lv.12 → 1,050, matching v5's 820/1,050). Level up → +100 Bites, level items (§12.6), `rewards.levelUp` event.
+- Titles over the last 60 days of counted stamps; the first match wins:
+  1. 宵夜魂: ≥ 5 stamps arriving 21:00–02:00.
+  2. 夜市常客: ≥ 5 in the night-market zone.
+  3. 早餐控: ≥ 5 breakfast-place stamps or arrivals 05:00–10:30.
+  4. A cuisine title (拉麵派 / 麵食派 / 甜點胃 / 咖啡因 / 便當派 / 小吃控 / 手搖控 / 咖哩派): ≥ 5 in that cuisine.
+  5. 巷口常客: ≥ 20 counted stamps total.
+  6. 覓食新手 (default).
+
+### 12.6 Wardrobe catalog (our design; the user delegated Bites rules)
+
+| Kind | Items (from `assets/manifest.json`) | How to get |
+|---|---|---|
+| Species | pig 小火豬, taro 芋頭, corn 玉米, tomato 番茄, bun 包子, pudding 布丁 | Onboarding pick free; others 600; bun = 「成局 5 次」 unlock-only (unless picked at onboarding) |
+| Colours | the 6 manifest colours | Onboarding pick free; others 300; 豆花色 = 「吃 5 家甜點」 (5 distinct dessert places) unlock-only |
+| Hats | ramen 拉麵碗帽, bento 便當盒帽, chicken 雞排帽, danbing 蛋餅帽, douhua 豆花帽, boba 珍奶帽 | Free via passport gear: 3 counted stamps of the matching cuisine (ramen, bento, snack, breakfast, dessert, drink); or 450 Bites |
+| Accessories | the 11 manifest accessories | 250 (chopsticks, spoon, napkin, flag) or 400 (others); 夜市燈籠 = Lv.13 reward (replaces v5's 「手持道具欄位」 copy) |
+
+- The accessory slot unlocks at Lv.5 (our call; v5's slot-unlock copy appears at Lv.13 in a demo).
+- **Tests:** 10 parallel buys with a balance for 3 → exactly 3 succeed and the balance is never negative; unlock-only items can't be bought; the 3rd ramen stamp grants the hat once and emits the event; equip only owned items; the stranger payload omits the accessory.
+
+## 13. Revisit rate and rankings [test-first: math, thresholds]
+
+- Window 180 days of counted visits (mock history included while the mock world is on, §20). `visitors` = distinct users; `returners` = users with counted visits on ≥ 2 distinct Taipei days. `revisit_rate = returners / visitors`, shown as 「再訪 {%}（{visitors} 人）」 only when visitors ≥ 10.
+- `score = (returners + 10·p0) / (visitors + 10)`, where p0 = the town-wide ratio (0.5 with no data).
+- 店家榜: eligible when returners ≥ 10 (「至少 10 人回訪才上榜」). Filters:
+  - hot: by 7-day stamps, min 3.
+  - solo: solo_share ≥ 0.5; solo = visits not linked to a meal.
+  - under150: price_max ≤ 150.
+  - late: open ≥ 60 min past 22:00 on ≥ 3 weekdays.
+- Cold start (fewer than 5 eligible places in the town): rank by `rating × log10(1 + rating_count)` with 「BiteMap 資料累積中 · 先參考評分」.
+- 餐客榜: me plus friends by distinct places counted this Taipei month; ties → earlier last stamp.
+- The stats job runs nightly at 04:00 plus an incremental update for the place on each counted visit.
+
+## 14. Search [test-first: matcher]
+
+- Per-place index:
+  - `search_name`: NFKC, lowercased, full-width → half-width.
+  - `search_initials`: one 注音 symbol per Han character (the initial if any, else the first medial/final), via pinyin-pro and a pinyin→注音 table.
+  - Cuisine and dish keywords (e.g. noodles: 牛肉麵 麵 湯麵 乾麵; dessert: 豆花 甜點 冰; drink: 珍奶 手搖 茶).
+  - Street names; zone and spot names.
+- Classification:
+  - A query made only of 注音 (U+3105–U+312F, tone marks stripped) must equal a contiguous run of `search_initials`; a prefix run ranks higher.
+  - Otherwise: exact > prefix > substring > keyword > fuzzy (edit distance 1 for queries ≥ 3 chars). Simplified input is converted to Traditional first.
+- Sections: 店家 ≤ 5 (match class, then distance), 料理 ≤ 3 with town counts, 地點 ≤ 3 with open counts.
+- **Tests** on a 30-name fixture: ㄋㄖㄇ → 牛肉麵 places first; ㄌㄇ → 拉麵職人; 拉麵 → ramen places plus the 料理 group; 拉面 → 拉麵; an empty query → recent searches.
+
+## 15. Today's picks (今日精選)
+
+- Slot by Taipei time: 早餐 05:00–10:29, 午餐 10:30–13:59, 下午 14:00–16:59, 晚餐 17:00–20:59, 宵夜 21:00–04:59.
+- Places within 1.2 km open during the rest of the slot, ranked by `0.6·R + 0.25·G − 0.15·W`, distinct cuisines, top 4.
+- Hint: today's meal time there (friends' meals or open tables) or 「今天」/「今晚」. Header 「依再訪率」, or 「依評分」 in cold start.
+
+## 16. Map label decluttering
+
+Priority: selected > has bubble > open with high score > open > closed. Greedy screen-space placement; skip a label overlapping a placed label or bubble by > 20%. Recompute on `moveend` only; at most 40 labels. Creatures are never hidden by labels.
+
+## 17. Dice
+
+Pool: open now (unknown hours excluded), ≤ 10 min walk from me (or the viewport centre), chips applied, minus this session's picks. Weight = `0.2 + score` (§15). Crypto RNG (seeded in tests). Empty → 「附近現在沒有開著的店」 with an option to widen to 20 min. **Tests:** exclusions; frequencies proportional to weights (chi-square, 50k draws); empty pool.
+
+## 18. Demo location and clock [test-first]
+
+For trying BiteMap away from 中原, where the mock world lives. Available to every user while `MOCK_WORLD=on`.
+
+- **示範位置:** pick a town spot; the client swaps its GPS for that position and sends fixes flagged `spoofed`.
+  - **搖桿移動:** an on-map joystick moves the position at walking speed (1.4 m/s), or 5 m/s when the knob is pushed to the rim; the map follows as with real GPS. The server rejects a spoofed fix implying more than 6 m/s since the previous one, except the jump made by `demo.setLocation`.
+  - Offered on map-away and at the onboarding location step when you're far from every town (「用示範位置逛{short}」).
+- **計時加快 ×1 / ×16:** scales only this user's dwell timer (§9: 11.25 s) and the mock driver's delays for interactions involving this user (§20.3). Meal times, intents and expiries stay real.
+- Spoofed fixes behave like real ones everywhere (presence, arrival, stamps); visits made with them are flagged `spoofed`. The server accepts spoofed fixes only from users who have 示範位置 on.
+- **Tests:** spoofed fixes rejected when the setting is off; ×16 dwell = 11.25 s for that user while another user's stays 180 s; joystick fixes never move faster than the allowed speed between fixes.
+
+## 19. Notifications (in-app always; push when the app isn't visible)
+
+| Trigger | Recipient | Copy |
+|---|---|---|
+| Meal invite | invitee | 「{name} 邀你 {HH:MM} 吃飯」 |
+| Join request | host | 「有人想加入你的開放飯局」 |
+| Request approved | requester | 「你加入了 {HH:MM} 的飯局」 |
+| Decision | members | 「就吃 {place}！{HH:MM} {spot}集合」 |
+| 30 min before meeting | members | 「{HH:MM} 要集合囉 · {spot}」 |
+| Message request | recipient | 「有人傳訊息給你」 (no alias, no text) |
+| DM / meal message | members not muted | 「{name}：{first 30 chars}」 |
+| Stamp counted (乾了叫我) | user | 「印章乾了！{place} +{n} Bites」 |
+| Friend request / accepted | target | 「{name} 想加你好友」 / 「{name} 接受了」 |
+| Precise share started | targets | 「{name} 開始跟你分享位置（{duration}）」 |
+| First visitor at a place you added | creator | 「有人去了你新增的{place}！+20 Bites」 |
+| Your place, photo or comment was hidden after reports | contributor | 「你新增的內容被檢舉隱藏，等待審核」 |
+
+Push payloads never contain coordinates.
+
+## 20. Mock world [test-first: seed stats, starter pack, driver, switches]
+
+The app runs on **mock data on the real map** (user, 2026-12-05): fictional places and people, at real coordinates around 中原大學, with real GPS, real walking routes and real users alongside. `MOCK_WORLD=on` by default.
+
+### 20.1 Seeded content (`seed:mock`, deterministic RNG seed)
+
+- Town 中原大學 with real coordinates for its centre, spots and zones (looked up once on OpenStreetMap; sources recorded in the seed).
+- **Places: 140 fictional places** (v5's passport says 「…/140」). Every cuisine has ≥ 8, about 10 open late, and the 7 v5 places carry their v5 fields (cuisine, price, closing time, rating, address).
+  - **Positions:** shop fronts on real streets. A one-off script fetches the town's street lines from Overpass and places points 8–15 m off the centreline, denser on 實踐路, 中北路 and around 中原夜市. Its output is committed; nothing fetches at runtime or in tests.
+  - **Hours** follow cuisine patterns: breakfast 06:00–13:30; lunch 11:00–14:00 plus dinner 17:00–20:30; night market 17:00–24:00; drinks 10:00–22:00; a few open 24 h; some closed one weekday.
+  - **Prices** by cuisine band. **Ratings** 3.6–4.8 with counts 50–2,000 (`rating_source = mock`; the UI omits the word "Google").
+- **Personas** (users with `is_mock = 1`, no phone, can't sign in):
+  - 4 friends for everyone: 阿哲 (taro, 宵夜魂), 小美 (pudding, 早餐控), Mia (corn, 覓食新手), 凱文 (tomato, 巷口常客).
+  - 30 map strangers with varied species, colours, hats, titles, taste tags and reliability; they appear as ghosts in the daytime.
+  - 300 history personas who never appear; they only carry visit history.
+- **History:** 180 days of counted visits by personas.
+  - The 7 v5 places reproduce v5's numbers within ±1 point and with exact visitor counts: 拉麵職人 86% / 52, 阿嬤便當 91% / 38, 實踐路牛肉麵 78% / 64, 巷口咖哩 73% / 29, 早安蛋餅屋 84% / 96, 夜市豆花 88% / 41, 珍奶研究所 81% / 47.
+  - ≥ 25 places have ≥ 10 returners, so 店家榜 has content.
+  - Mock stamp comments (≤ 30 chars, e.g. 「香料味重，加飯免費」) feed the why lines and comment lists.
+  - Mock 成局 history gives personas reliability (e.g. 害羞的蛋餅 赴約 5/5).
+
+### 20.2 Starter pack (created once, when a real user finishes onboarding)
+
+T = the next lunch or dinner slot at :00 or :30 that is ≥ 45 min away.
+
+- Friendships with 阿哲, 小美, Mia and 凱文 (source `mock`).
+- A meal invite from 想睡的珍奶 for T at 拉麵職人: 「我也想吃拉麵」.
+- A message request from 剛下課的番茄: 「嗨！我也想吃拉麵，{T} 前一起嗎？」.
+- An open table near 校門口 by 害羞的蛋餅 at T: 3/5, 需要我同意, 見面再決定.
+- A DM with 小美 holding a decided 2-person plan at 拉麵職人 for T, with v5's lines.
+- 「{午餐|晚餐}四人組」: the user plus 小美, Mia and 阿哲, swipe mode, meeting at T at 校門口. Three of the four have finished (阿哲 at 5/6); it's the user's turn. Chat: 小美「我想吃咖哩」.
+- Welcome gift 500 Bites (ledger `welcome`, outside the daily cap). Everything else starts at zero: Lv.1, empty passport.
+
+All starter content is `is_mock` and disappears for that user when 示範資料 is off.
+
+### 20.3 Mock driver (in-process server module)
+
+- **Movement (07:00–23:00):** map strangers walk along the committed street points inside the town (≈ 1 m/s) and pause at places for 5–30 min. Their positions enter the presence store like real fixes, so they pass through the same privacy engine (delay, cells, night).
+- **Activity:** in the daytime 4–8 strangers hold active intents (food weighted by time of day, until 45–120 min ahead, seats 1–3). Strangers host 1–2 open tables per meal slot.
+- **Reactions** (delays at ×1; divided by 16 when the real user's clock speed is ×16):
+  - Invited persona → joins 5–20 s later. A request to join a persona's open table → approved 10–30 s later.
+  - Persona in a deck → finishes 15–60 s after the deck opens. It likes places matching its taste tags or scoring in the top half, at least one like, never all of them.
+  - Meal chat → one canned reply (v5 lines) to the user's first message, then quiet.
+  - DM to a mock friend → one reply from a small pool after 5–20 s.
+  - A wave to a mock stranger → accepted after 30–90 s, plus one reply, then at most one more line.
+  - Friend request to a persona → accepted after 10–30 s (strangers only once a DM exists).
+  - Decided meal → each joined persona "walks" (its ETA falls realistically from its position) and arrives between meet −10 and +10 min (about 2 min under ×16), so 成局 fires with the real user.
+- **Nightly upkeep:** add the day's visits for history personas and mock friends (per-persona habits) so 本週熱門, 餐客榜 and 再訪率 stay alive.
+- Personas are shared: everyone sees the same strangers and open tables, and a persona can be in any number of meals.
+
+### 20.4 Switches
+
+- Per user: 設定 → 示範資料 (default on). Off → that user stops seeing personas (ghosts, friends, requests, invites, meals, open tables, rank rows) and their starter content. Mock **places** always stay, because they're the map's data.
+- Global: `MOCK_WORLD=off` stops the driver and hides every `is_mock` row except places. `pnpm mock:wipe` deletes persona data (places only with `--places`).
+- Real users always see and interact with each other under the normal privacy rules.
+
+### 20.5 Tests
+
+- Seeding twice with the same seed gives identical rows; every place is inside the town radius; each cuisine has ≥ 8.
+- The 7 v5 places' stats after seeding match §20.1.
+- The starter pack is created exactly once per user, with times relative to the frozen clock.
+- 示範資料 off hides exactly the mock rows for that user; `MOCK_WORLD=off` hides all persona rows and stops the driver.
+- Each reaction fires within its delay window under a seeded RNG and fake clock, at ×1 and ×16.
+- No persona ghost appears 23:00–07:00.
+
+## 21. User contributions [test-first: duplicates, limits, edits, moderation, photo metadata]
+
+Users add to and correct the map (user, 2026-12-05). Contributions go live immediately; quality comes from duplicate checks, limits, history, crowd reports and admin tools. Creators and commenters appear by name to friends and as 「BiteMap 使用者」 / their daily alias to everyone else.
+
+### 21.1 Add a place (`places.create`)
+
+- **Fields:**
+  - name, 1–30 chars, required
+  - cuisine, required
+  - position, required; inside a town's radius × 1.5 in v1
+  - price range, optional
+  - weekly hours, optional (「不確定」 allowed)
+  - a note of ≤ 30 chars, optional; it becomes the why line
+- **Duplicates:** an active place within 80 m whose normalised name is equal, contains or is contained, or within edit distance 2 → return those candidates instead of creating. The client asks 「是這家嗎？」; the user opens one or re-sends with `force`.
+- **Limits:** 10 new places per user per Taipei day; 3 for accounts younger than 24 h.
+- The place is `source = user` with `created_by`, live for everyone, searchable immediately, and labelled 「由{name}新增」 on its card.
+- **Reward:** +20 Bites (reason `contribution`, capped) to the creator the first time **someone else** gets a counted stamp there.
+
+### 21.2 Edit a place (`places.edit`)
+
+- Editable: name, cuisine, position (≤ 50 m per edit), price range, hours, status. Marking a place closed (歇業) takes 2 distinct users.
+- Edits apply immediately and are logged in `place_edits` (field, old, new, user, time). Anyone sees the latest 20 changes. The place's creator and admins can revert any edit.
+- 「營業時間正確」 confirms the hours (logged, no change) and resets 「{n} 天前確認」; editing hours resets it too.
+- **Limits:** 30 edits and 30 confirmations per user per day. Edits by shadow-restricted users (§5) are held until an admin reviews them. Mock places are editable like any other.
+
+### 21.3 Crowd tags
+
+- Six tags: 一個人吃 OK, 不用排隊, 可以久坐, 有插座, 適合聚餐, 學生價. One toggleable vote per user per tag per place. A tag shows on the card at ≥ 3 votes (「一個人吃 OK · 12 人」).
+- Search quick filters use them: 一個人吃 = tag ≥ 3 votes or solo_share ≥ 0.5; 不用排隊 = tag ≥ 3 votes.
+
+### 21.4 Comments
+
+- Only users with a counted stamp at the place can comment: the stamp's 寫一句留言, ≤ 30 chars, one per visit.
+- The card shows the latest 3 with creature and name (or alias), plus 「看全部」.
+- 3 distinct reporters hide a comment; admins restore or delete it.
+
+### 21.5 Photos
+
+- **Who:** the place's creator, or anyone with a counted stamp there.
+- **Limits:** 10 photos per user per day, 100 per user in total, 1 GB of storage overall (uploads are refused beyond that).
+- **Processing:** the client resizes to ≤ 1600 px and re-encodes. The server accepts JPEG/WebP/PNG ≤ 2 MB, re-encodes to WebP with **all metadata stripped** (EXIF GPS must never survive), stores the file under the data dir and serves it with long cache headers.
+- **On the card:** the 3 newest visible photos (mock places keep v5's placeholder tiles until someone adds real ones). Tap → viewer with 檢舉.
+- 3 distinct reports hide a photo; the uploader or an admin can delete it.
+
+### 21.6 Reports and admin
+
+- Report kinds now cover places (不存在, 重複, 位置不對, 不當內容), comments and photos.
+- A place reported 不存在 or 不當內容 by 3 distinct users is hidden pending review.
+- 重複 reports surface merge candidates; `admin.places.merge` moves visits, favourites, photos, tags and comments onto the kept place.
+
+### 21.7 Tests
+
+- Duplicates: name variants (full/half width, simplified/traditional, spaces) within 80 m are flagged; the same name 120 m away isn't; `force` creates.
+- Each limit at its boundary (10/day, 3 for new accounts, 30 edits).
+- An edit then a revert restores the exact previous value; history order is correct; a position edit > 50 m is rejected.
+- Closed status needs 2 distinct users.
+- Tags: 2 votes hidden, 3 shown; voting twice removes the vote.
+- Comment and photo permissions (no stamp → rejected; the creator may add photos).
+- An uploaded JPEG carrying EXIF GPS comes back with no metadata at all.
+- Auto-hide at 3 distinct reporters; the same reporter twice counts once.
+- The contribution reward fires once, only for another user's first counted stamp.

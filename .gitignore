@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+e2e/test-results/
+e2e/playwright-report/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+.ds-worktrees/
+.claude/settings.local.json
+.claude/channel/

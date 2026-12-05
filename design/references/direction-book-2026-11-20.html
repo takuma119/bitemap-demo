@@ -1,0 +1,1417 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>BiteMap Direction Book</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Huninn&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: one long reading column (max 760px) that widens to 1180px for galleries; sticky chip nav on top. */
+:root {
+  --bg: #f6f4ee; --panel: #ffffff; --panel-2: #eeebe3; --ink: #142b32; --ink-2: #56686c;
+  --line: #dcdbd2; --coral: #f26b4f; --coral-ink: #b6432b; --coral-soft: #fde4dc;
+  --leaf: #3d8f5a; --leaf-soft: #dff0e3; --butter: #f2c24b; --butter-soft: #fbf0cf; --teal: #4ea397;
+  --frame: #10171a; --shadow: 0 1px 2px rgba(20,43,50,.06), 0 10px 28px rgba(20,43,50,.08);
+  --f-display: "Huninn", "Noto Sans TC", "Geist", sans-serif;
+  --f-body: "Geist", "Noto Sans TC", system-ui, sans-serif;
+  --r-s: 10px; --r-m: 16px; --r-l: 24px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11171a; --panel: #192125; --panel-2: #212b30; --ink: #ecf0ed; --ink-2: #9eb0b2;
+  --line: #2c383d; --coral: #ff7b5e; --coral-ink: #ff9b84; --coral-soft: #3a2420;
+  --leaf: #6cc38a; --leaf-soft: #1d3326; --butter: #f5cd62; --butter-soft: #3a3220; --teal: #69c2b4;
+  --frame: #050809; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.35); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #11171a; --panel: #192125; --panel-2: #212b30; --ink: #ecf0ed; --ink-2: #9eb0b2;
+  --line: #2c383d; --coral: #ff7b5e; --coral-ink: #ff9b84; --coral-soft: #3a2420;
+  --leaf: #6cc38a; --leaf-soft: #1d3326; --butter: #f5cd62; --butter-soft: #3a3220; --teal: #69c2b4;
+  --frame: #050809; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.35); color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px)); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+body { background: var(--bg); color: var(--ink); font: 16px/1.7 var(--f-body); -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.gut { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1180px; margin: 0 auto; }
+.col { max-width: 760px; }
+a { color: var(--coral-ink); }
+:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; border-radius: 6px; }
+h1, h2, h3 { font-family: var(--f-display); font-weight: 400; line-height: 1.25; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 5.4vw, 3.4rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.6rem, 3.6vw, 2.25rem); }
+h3 { font-size: 1.22rem; }
+p { margin: 0; }
+.lede { font-size: 1.12rem; color: var(--ink-2); max-width: 64ch; }
+.eyebrow { font: 600 .74rem/1 var(--f-body); letter-spacing: .14em; text-transform: uppercase; color: var(--coral-ink); }
+.muted { color: var(--ink-2); }
+.small { font-size: .88rem; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.stack-l { display: flex; flex-direction: column; gap: 22px; }
+
+/* sticky nav */
+.nav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.nav-in { display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; padding-block: 10px; }
+.nav-in::-webkit-scrollbar { display: none; }
+.nav b { font-family: var(--f-display); font-weight: 400; font-size: 1.05rem; margin-right: 8px; white-space: nowrap; }
+.nav a { flex: none; text-decoration: none; color: var(--ink-2); font-size: .86rem; padding: 6px 12px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+.nav a:hover { color: var(--ink); border-color: var(--line); background: var(--panel); }
+.nav .go { color: var(--panel); background: var(--ink); }
+.nav .go:hover { color: var(--panel); background: var(--ink); opacity: .9; }
+
+section { padding-block: 64px; border-top: 1px solid var(--line); }
+section:first-of-type { border-top: 0; }
+.sec-h { display: flex; flex-direction: column; gap: 12px; margin-bottom: 30px; }
+
+/* hero */
+.hero { padding-block: 56px 40px; display: grid; gap: 36px; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); align-items: center; }
+.hero-txt { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.hero h1 em { font-style: normal; color: var(--coral-ink); white-space: nowrap; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; padding: 4px 10px; border-radius: 999px; background: var(--panel-2); color: var(--ink-2); }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font: 600 .95rem/1 var(--f-body); padding: 13px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+.btn.pri { background: var(--coral); border-color: var(--coral); color: #fff; box-shadow: 0 2px 0 var(--coral-ink); }
+.btn:active { transform: translateY(1px); }
+.hero-art { display: flex; justify-content: center; min-width: 0; }
+.morning { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-l); padding: 22px; box-shadow: var(--shadow); }
+.morning ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+
+/* summary */
+.sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.sum > div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; }
+.sum h3 { font-size: 1.06rem; }
+.sum .wide { grid-column: 1 / -1; background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.sum .wide p { color: color-mix(in srgb, var(--bg) 80%, var(--ink)); }
+@media (max-width: 700px) { .sum { grid-template-columns: 1fr; } }
+
+/* layers + evidence */
+.layers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.layer { border-radius: var(--r-m); padding: 16px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.layer .k { font: 600 .72rem/1 var(--f-body); letter-spacing: .12em; text-transform: uppercase; }
+.layer.find .k { color: var(--teal); } .layer.dec .k { color: var(--coral-ink); } .layer.play .k { color: #b8860b; } .layer.trip .k { color: var(--ink-2); }
+.layer.trip { background: transparent; border-style: dashed; }
+.layer ul { margin: 0; padding-left: 18px; font-size: .9rem; color: var(--ink-2); }
+@media (max-width: 900px) { .layers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .layers { grid-template-columns: 1fr; } }
+.shots { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 10px; scroll-snap-type: x mandatory; }
+.shot { flex: none; width: 190px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 8px; }
+.shot img { width: 190px; height: auto; border-radius: 18px; border: 1px solid var(--line); display: block; background: var(--panel-2); }
+.shot p { font-size: .82rem; color: var(--ink-2); line-height: 1.5; }
+.shot b { color: var(--ink); font-weight: 600; }
+.diag { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; margin-top: 26px; }
+.diag div { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.diag .n { flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--coral-soft); color: var(--coral-ink); display: grid; place-items: center; font: 700 .8rem/1 var(--f-body); }
+.diag p { font-size: .95rem; }
+@media (max-width: 760px) { .diag { grid-template-columns: 1fr; } }
+
+/* people */
+.people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.person { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.person header { display: flex; gap: 12px; align-items: center; }
+.pav { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-family: var(--f-display); font-size: 1.3rem; color: #fff; flex: none; }
+.person h3 { font-size: 1.1rem; }
+.person p { font-size: .9rem; color: var(--ink-2); }
+.person .need { font-size: .86rem; color: var(--ink); background: var(--panel-2); border-radius: 10px; padding: 8px 10px; }
+@media (max-width: 860px) { .people { grid-template-columns: 1fr; } }
+.jobs { margin-top: 22px; display: grid; gap: 8px; }
+.job { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.job .f { font-size: .78rem; font-weight: 600; color: var(--ink-2); }
+.job .w { font-size: .8rem; padding: 3px 9px; border-radius: 999px; background: var(--leaf-soft); color: var(--leaf); white-space: nowrap; }
+.job .w.weak { background: var(--panel-2); color: var(--ink-2); }
+@media (max-width: 620px) { .job { grid-template-columns: 1fr; gap: 4px; } }
+
+/* market table */
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--panel); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: .92rem; }
+th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 .75rem/1.2 var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); background: var(--panel-2); }
+tr:last-child td { border-bottom: 0; }
+td b { font-weight: 600; }
+.callout { margin-top: 18px; padding: 16px 18px; border-radius: var(--r-m); background: var(--coral-soft); color: var(--ink); }
+
+/* principles */
+.princ { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; counter-reset: p; }
+.pr { padding: 18px 20px; border-radius: var(--r-m); background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.pr h3 { font-size: 1.1rem; }
+.pr p { font-size: .92rem; color: var(--ink-2); }
+.pr .zh { font-family: var(--f-display); color: var(--coral-ink); font-size: .95rem; }
+@media (max-width: 700px) { .princ { grid-template-columns: 1fr; } }
+
+/* loop diagram */
+.loop-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 30px; align-items: center; }
+.loop svg { width: 100%; height: auto; max-width: 460px; display: block; margin: 0 auto; }
+.loop .node { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+.loop .node.hot { fill: var(--coral-soft); stroke: var(--coral); }
+.loop .lbl { fill: var(--ink); font: 400 15px var(--f-display); }
+.loop .sub { fill: var(--ink-2); font: 500 10.5px var(--f-body); }
+.loop .arc { fill: none; stroke: var(--ink-2); stroke-width: 1.4; stroke-dasharray: 3 5; }
+.loop .ctr { fill: var(--ink); font: 400 17px var(--f-display); }
+.loop .ctr2 { fill: var(--ink-2); font: 500 11px var(--f-body); }
+.loops-txt { display: flex; flex-direction: column; gap: 14px; }
+.loops-txt div { padding-left: 14px; border-left: 3px solid var(--line); }
+.loops-txt div.k1 { border-color: var(--teal); } .loops-txt div.k2 { border-color: var(--coral); } .loops-txt div.k3 { border-color: var(--butter); }
+@media (max-width: 820px) { .loop-wrap { grid-template-columns: 1fr; } }
+
+/* IA */
+.ia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.ia-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ia-card.rec { border-color: var(--coral); box-shadow: 0 0 0 3px var(--coral-soft); }
+.tabbar-demo { display: grid; border-radius: 14px; background: var(--panel-2); padding: 8px 4px; }
+.tabbar-demo span { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: .74rem; color: var(--ink-2); }
+.tabbar-demo span.on { color: var(--ink); font-weight: 600; }
+.tabbar-demo svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar-demo span.on svg { stroke: var(--coral); }
+.ia-move { margin-top: 18px; }
+@media (max-width: 760px) { .ia { grid-template-columns: 1fr; } }
+
+/* features */
+.feat-groups { display: flex; flex-direction: column; gap: 26px; }
+.fg h3 { margin-bottom: 10px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.fg h3 small { font: 500 .85rem var(--f-body); color: var(--ink-2); }
+.feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ft { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ft-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ft-h b { font-weight: 600; font-size: .98rem; margin-right: auto; }
+.ft p { font-size: .88rem; color: var(--ink-2); line-height: 1.6; }
+.pill { font: 600 .7rem/1 var(--f-body); padding: 4px 8px; border-radius: 999px; letter-spacing: .02em; white-space: nowrap; }
+.p-now { background: var(--coral); color: #fff; }
+.p-next { background: var(--ink); color: var(--bg); }
+.p-later { background: var(--panel-2); color: var(--ink-2); }
+.p-sz { background: transparent; border: 1px solid var(--line); color: var(--ink-2); }
+.p-fr { background: var(--butter-soft); color: #8a6a12; }
+:root[data-theme="dark"] .p-fr { color: var(--butter); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .p-fr { color: var(--butter); } }
+@media (max-width: 760px) { .feats { grid-template-columns: 1fr; } }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: .84rem; color: var(--ink-2); margin-bottom: 22px; align-items: center; }
+
+/* design direction */
+.look { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.look > div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sw { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sw div { border-radius: 12px; padding: 10px; min-height: 76px; display: flex; flex-direction: column; justify-content: flex-end; font-size: .72rem; line-height: 1.35; border: 1px solid rgba(0,0,0,.06); }
+.sw b { font-size: .8rem; }
+.type-spec .big { font-family: var(--f-display); font-size: 2.1rem; line-height: 1.15; }
+.type-spec .mid { font-family: "Noto Sans TC", var(--f-body); font-size: 1rem; }
+.type-spec .num { font-family: var(--f-display); font-size: 1.6rem; }
+.comp-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.dos ul { margin: 0; padding-left: 18px; font-size: .9rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
+.dos h3 { font-size: 1rem; margin-bottom: 6px; }
+@media (max-width: 820px) { .look, .dos { grid-template-columns: 1fr; } .sw { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* gallery */
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 24px; }
+.g-item { display: flex; flex-direction: column; gap: 14px; align-items: center; min-width: 0; }
+.g-note { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 6px; }
+.g-note h3 { font-size: 1.08rem; }
+.g-note ul { margin: 0; padding-left: 18px; font-size: .86rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 3px; line-height: 1.55; }
+@media (max-width: 1080px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .gallery { grid-template-columns: 1fr; } }
+
+/* roadmap */
+.phases { display: grid; gap: 12px; }
+.phase { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px 20px; }
+.phase .ph-k { display: flex; flex-direction: column; gap: 6px; }
+.phase .ph-k b { font-family: var(--f-display); font-weight: 400; font-size: 1.25rem; }
+.phase ul { margin: 0; padding-left: 18px; font-size: .9rem; color: var(--ink-2); display: flex; flex-direction: column; gap: 3px; }
+.phase .exit { margin-top: 8px; font-size: .86rem; padding: 8px 10px; border-radius: 10px; background: var(--leaf-soft); color: var(--ink); }
+.phase.later { background: transparent; border-style: dashed; }
+@media (max-width: 680px) { .phase { grid-template-columns: 1fr; gap: 8px; } }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+.metric { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+.metric.ns { grid-column: 1 / -1; border-color: var(--coral); }
+.metric ul { margin: 0; padding-left: 18px; font-size: .88rem; color: var(--ink-2); }
+@media (max-width: 760px) { .metrics { grid-template-columns: 1fr; } }
+.risks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.risk { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.risk b { font-weight: 600; }
+.risk p { font-size: .88rem; color: var(--ink-2); }
+.sev { font: 600 .7rem/1 var(--f-body); padding: 3px 7px; border-radius: 6px; align-self: flex-start; }
+.sev.h { background: var(--coral-soft); color: var(--coral-ink); } .sev.m { background: var(--butter-soft); color: #8a6a12; } .sev.l { background: var(--panel-2); color: var(--ink-2); }
+@media (max-width: 760px) { .risks { grid-template-columns: 1fr; } }
+
+/* decisions */
+.dec-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.save-state { font-size: .86rem; color: var(--ink-2); display: inline-flex; align-items: center; gap: 8px; }
+.save-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: inline-block; }
+.save-state.cloud i { background: var(--leaf); }
+.save-state.local i { background: var(--butter); }
+.decs { display: grid; gap: 14px; }
+.dec { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-m); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.dec.done { border-color: color-mix(in srgb, var(--leaf) 60%, var(--line)); }
+.dec-h { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.dec-h h3 { font-size: 1.12rem; }
+.dec-h .st { font-size: .78rem; color: var(--ink-2); }
+.dec .why { font-size: .9rem; color: var(--ink-2); }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.opt { position: relative; display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); cursor: pointer; background: var(--bg); min-width: 0; }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink-2); margin-top: 2px; display: grid; place-items: center; }
+.opt input:checked + .dot { border-color: var(--coral); }
+.opt input:checked + .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); }
+.opt:has(input:checked) { border-color: var(--coral); background: var(--coral-soft); }
+.opt:has(input:focus-visible) { outline: 3px solid var(--coral); outline-offset: 2px; }
+.opt .t { display: flex; flex-direction: column; gap: 3px; font-size: .9rem; min-width: 0; }
+.opt .t b { font-weight: 600; }
+.opt .t span { color: var(--ink-2); font-size: .84rem; line-height: 1.5; }
+.opt .rec { font: 600 .66rem/1 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--leaf); }
+.dec textarea { width: 100%; min-height: 44px; resize: vertical; font: inherit; font-size: .9rem; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.dec-foot { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; align-items: center; }
+#copyOut { width: 100%; min-height: 120px; font: .82rem/1.5 ui-monospace, Menlo, monospace; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.sources { font-size: .84rem; color: var(--ink-2); }
+.sources ul { padding-left: 18px; margin: 8px 0 0; }
+footer.end { padding-block: 40px 70px; border-top: 1px solid var(--line); }
+
+/* ============ PHONE MOCKS (BiteMap proposed UI) ============ */
+.phone {
+  --m-bg: #f6f4ee; --m-surface: #ffffff; --m-ink: #142b32; --m-ink2: #63737a; --m-line: #e8e4da;
+  --m-coral: #f26b4f; --m-coral-d: #c94e34; --m-leaf: #3c9a5c; --m-butter: #f6c445; --m-chip: #f0ede5;
+  --m-glass: rgba(255,255,255,.92); --m-shadow: 0 2px 10px rgba(20,43,50,.12);
+  flex: none; width: 300px; height: 650px; border-radius: 46px; padding: 8px; background: var(--frame);
+  box-shadow: var(--shadow), inset 0 0 0 1.5px rgba(255,255,255,.08); position: relative;
+}
+.phone.night {
+  --m-bg: #141b20; --m-surface: #1f282e; --m-ink: #eef2f0; --m-ink2: #9fb1b4; --m-line: #2e3b41;
+  --m-coral: #ff7b5e; --m-coral-d: #ff9b84; --m-chip: #28333a; --m-glass: rgba(31,40,46,.9); --m-shadow: 0 2px 12px rgba(0,0,0,.45);
+}
+.scr { position: relative; width: 284px; height: 634px; border-radius: 38px; overflow: hidden; background: var(--m-bg); color: var(--m-ink); font: 11.5px/1.4 "Noto Sans TC", "Geist", sans-serif; }
+.scr * { box-sizing: border-box; }
+.scr .hn { font-family: var(--f-display); font-weight: 400; }
+.scr svg.town { position: absolute; inset: 0; width: 284px; height: 634px; display: block; }
+.sb { position: absolute; top: 0; left: 0; right: 0; height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px 0 26px; font: 600 11px/1 "Geist", sans-serif; z-index: 8; color: var(--m-ink); }
+.sb .isl { position: absolute; left: 50%; top: 8px; width: 74px; height: 21px; border-radius: 12px; background: #000; transform: translateX(-50%); }
+.sb .r { display: flex; gap: 4px; align-items: center; }
+.sb .bat { width: 20px; height: 9px; border-radius: 3px; border: 1.2px solid currentColor; position: relative; }
+.sb .bat::after { content: ""; position: absolute; inset: 1.2px; right: 4px; background: currentColor; border-radius: 1px; }
+.ic { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hdr { position: absolute; top: 34px; left: 10px; right: 10px; display: flex; gap: 7px; align-items: center; z-index: 4; }
+.me { display: flex; align-items: center; gap: 6px; background: var(--m-glass); border-radius: 18px; padding: 4px 9px 4px 4px; box-shadow: var(--m-shadow); }
+.me-av { width: 32px; height: 32px; border-radius: 12px; background: linear-gradient(160deg, #ffe1cf, #ffc7aa); display: grid; place-items: center; overflow: hidden; }
+.me small { display: block; font-size: 8.5px; color: var(--m-ink2); line-height: 1.2; }
+.me b { display: block; font-size: 10px; line-height: 1.25; }
+.srch { flex: 1; min-width: 0; height: 40px; border-radius: 14px; background: var(--m-glass); box-shadow: var(--m-shadow); display: flex; align-items: center; gap: 6px; padding: 0 11px; color: var(--m-ink2); font-size: 10.5px; white-space: nowrap; overflow: hidden; }
+.rbtn { width: 40px; height: 40px; border-radius: 14px; background: var(--m-glass); box-shadow: var(--m-shadow); display: grid; place-items: center; position: relative; color: var(--m-ink); flex: none; }
+.rbtn .badge { position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--m-coral); border: 1.5px solid var(--m-surface); }
+.chiprow { position: absolute; top: 82px; left: 10px; right: 10px; display: flex; gap: 6px; z-index: 4; }
+.mchip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--m-glass); box-shadow: var(--m-shadow); font-size: 9.5px; font-weight: 500; white-space: nowrap; }
+.mchip .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--m-leaf); box-shadow: 0 0 0 0 rgba(60,154,92,.5); animation: pulse 2s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(60,154,92,.5); } 70% { box-shadow: 0 0 0 7px rgba(60,154,92,0); } 100% { box-shadow: 0 0 0 0 rgba(60,154,92,0); } }
+.fabs { position: absolute; right: 10px; display: flex; flex-direction: column; gap: 7px; z-index: 4; }
+.fab { width: 38px; height: 38px; border-radius: 13px; background: var(--m-glass); box-shadow: var(--m-shadow); display: grid; place-items: center; color: var(--m-ink); }
+.bub { position: absolute; transform: translate(-50%, -100%); width: 116px; background: var(--m-surface); border-radius: 13px; padding: 6px 7px 6px; box-shadow: 0 4px 14px rgba(20,43,50,.18); z-index: 3; font-size: 8.8px; }
+.bub::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; background: var(--m-surface); transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
+.bub-in { display: flex; gap: 6px; align-items: center; }
+.bub-ic { width: 24px; height: 24px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; flex: none; }
+.bub b { display: block; font-family: var(--f-display); font-weight: 400; font-size: 11px; line-height: 1.2; }
+.bub small { display: block; color: var(--m-ink2); font-size: 8.3px; line-height: 1.3; }
+.bub-row { display: flex; align-items: center; gap: 3px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--m-line); color: var(--m-ink2); font-size: 8.3px; }
+.av { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 7.5px; font-weight: 700; color: #fff; background: var(--c, #7aa6c2); border: 1.5px solid var(--m-surface); flex: none; }
+.av + .av { margin-left: -6px; }
+.av.l { width: 24px; height: 24px; font-size: 10px; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--m-surface); border-radius: 24px 24px 0 0; box-shadow: 0 -4px 18px rgba(20,43,50,.14); z-index: 5; padding: 6px 12px 0; display: flex; flex-direction: column; gap: 8px; }
+.grab { width: 36px; height: 4px; border-radius: 2px; background: var(--m-line); align-self: center; flex: none; }
+.cats { display: flex; gap: 6px; overflow: hidden; flex: none; }
+.cat { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 42px; padding: 5px 0 4px; border-radius: 12px; font-size: 8.5px; color: var(--m-ink2); background: var(--m-chip); }
+.cat i { font-style: normal; font-size: 16px; line-height: 1; }
+.cat.on { background: var(--m-ink); color: var(--m-surface); }
+.sh-h { display: flex; justify-content: space-between; align-items: baseline; flex: none; }
+.sh-h b { font-size: 12.5px; }
+.sh-h span { font-size: 9px; color: var(--m-ink2); }
+.cards { display: flex; gap: 8px; overflow: hidden; flex: none; }
+.mcard { flex: none; width: 168px; display: flex; gap: 8px; padding: 7px; border-radius: 14px; border: 1px solid var(--m-line); background: var(--m-surface); align-items: center; }
+.thumb { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; flex: none; position: relative; }
+.mcard b { display: block; font-family: var(--f-display); font-weight: 400; font-size: 11.5px; }
+.mcard small { display: block; font-size: 8.6px; color: var(--m-ink2); line-height: 1.35; }
+.rv { color: var(--m-leaf); font-weight: 700; }
+.open { color: var(--m-leaf); font-weight: 600; }
+.tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 66px; background: var(--m-surface); border-top: 1px solid var(--m-line); display: grid; grid-template-columns: repeat(4, 1fr); padding: 7px 6px 0; z-index: 6; }
+.tabs span { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9px; color: var(--m-ink2); position: relative; }
+.tabs span .ic { width: 19px; height: 19px; }
+.tabs span.on { color: var(--m-ink); font-weight: 700; }
+.tabs span.on .ic { stroke: var(--m-coral); }
+.tabs span.on::before { content: ""; position: absolute; top: -7px; width: 18px; height: 3px; border-radius: 0 0 3px 3px; background: var(--m-coral); }
+.tabs::after { content: ""; position: absolute; bottom: 7px; left: 50%; width: 96px; height: 4px; border-radius: 2px; background: var(--m-ink); opacity: .85; transform: translateX(-50%); }
+.mbtn { height: 38px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 0 12px; border: 0; font-family: inherit; cursor: pointer; }
+.mbtn.pri { background: var(--m-coral); color: #fff; box-shadow: 0 2px 0 var(--m-coral-d); }
+.mbtn.sec { background: var(--m-surface); color: var(--m-ink); border: 1.5px solid var(--m-ink); }
+.mbtn.ghost { background: var(--m-chip); color: var(--m-ink); }
+.mbtn .ic { width: 14px; height: 14px; }
+.top { position: absolute; top: 30px; left: 0; right: 0; padding: 8px 14px; display: flex; align-items: center; gap: 8px; z-index: 4; }
+.top h4 { margin: 0; font-family: var(--f-display); font-weight: 400; font-size: 17px; flex: 1; }
+.body { position: absolute; top: 76px; left: 0; right: 0; bottom: 66px; overflow: hidden; padding: 0 14px; display: flex; flex-direction: column; gap: 12px; }
+.lbl { font-size: 9.5px; font-weight: 700; color: var(--m-ink2); letter-spacing: .04em; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ch { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--m-chip); font-size: 10px; white-space: nowrap; }
+.ch.on { background: var(--m-ink); color: var(--m-surface); }
+.ch.ok { background: color-mix(in srgb, var(--m-leaf) 16%, var(--m-surface)); color: var(--m-leaf); font-weight: 600; }
+.row { display: flex; align-items: center; gap: 9px; }
+.lst { display: flex; flex-direction: column; }
+.lst > div { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid var(--m-line); }
+.lst > div:last-child { border-bottom: 0; }
+.lst .grow { flex: 1; min-width: 0; }
+.lst b { font-weight: 600; font-size: 11px; display: block; }
+.lst small { display: block; font-size: 9px; color: var(--m-ink2); }
+.box { background: var(--m-surface); border-radius: 16px; border: 1px solid var(--m-line); padding: 10px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.grid4 > div { aspect-ratio: 1; border-radius: 12px; background: var(--m-chip); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 9px; }
+.grid4 i { font-style: normal; font-size: 18px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--m-chip); border-radius: 11px; padding: 3px; font-size: 10.5px; }
+.seg span { text-align: center; padding: 5px 0; border-radius: 8px; color: var(--m-ink2); }
+.seg span.on { background: var(--m-surface); color: var(--m-ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.stat3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.stat3 > div { background: var(--m-chip); border-radius: 11px; padding: 6px 7px; }
+.stat3 b { display: block; font-family: var(--f-display); font-weight: 400; font-size: 15px; line-height: 1.15; }
+.stat3 small { display: block; font-size: 8.3px; color: var(--m-ink2); }
+.dim { position: absolute; inset: 0; background: rgba(15,22,25,.38); z-index: 5; }
+.dim.blur { backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.modal { position: absolute; left: 14px; right: 14px; z-index: 7; background: var(--m-surface); border-radius: 24px; padding: 16px 14px 14px; box-shadow: 0 10px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.stamp { width: 104px; height: 104px; border-radius: 50%; align-self: center; display: grid; place-items: center; position: relative; color: #b5651d; border: 3px dashed currentColor; animation: stampin .6s cubic-bezier(.2,1.6,.4,1) both; }
+.stamp::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid currentColor; opacity: .7; }
+.stamp div { text-align: center; line-height: 1.1; transform: rotate(-8deg); }
+.stamp i { font-style: normal; font-size: 28px; display: block; }
+.stamp b { font-family: var(--f-display); font-weight: 400; font-size: 12px; display: block; margin-top: 2px; }
+.stamp small { font-size: 8px; font-weight: 700; letter-spacing: .08em; }
+@keyframes stampin { 0% { transform: scale(1.8) rotate(-20deg); opacity: 0; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+.coin { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: #fdf0c4; color: #7a5a00; font-weight: 700; font-size: 10.5px; align-self: center; }
+.rv3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rv3 span { text-align: center; padding: 8px 0; border-radius: 11px; background: var(--m-chip); font-size: 10.5px; font-weight: 600; }
+.rv3 span.on { background: var(--m-leaf); color: #fff; }
+.inp { height: 36px; border-radius: 11px; border: 1.5px solid var(--m-line); display: flex; align-items: center; padding: 0 10px; font-size: 10.5px; color: var(--m-ink); background: var(--m-bg); }
+.inp.focus { border-color: var(--m-ink); }
+.caret { display: inline-block; width: 1.5px; height: 13px; background: var(--m-coral); margin-left: 1px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.vote { position: relative; border-radius: 14px; border: 1.5px solid var(--m-line); padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; background: var(--m-surface); transition: border-color .2s, transform .15s; }
+.vote.mine { border-color: var(--m-coral); }
+.vote.spin { border-color: var(--m-butter); transform: scale(1.02); box-shadow: 0 0 0 3px rgba(246,196,69,.35); }
+.vote.win { border-color: var(--m-leaf); box-shadow: 0 0 0 3px rgba(60,154,92,.25); }
+.vote .bar { height: 6px; border-radius: 3px; background: var(--m-chip); overflow: hidden; }
+.vote .bar i { display: block; height: 100%; width: 0; background: var(--m-coral); border-radius: 3px; transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.vote.win .bar i { background: var(--m-leaf); }
+.vote .vt { display: flex; align-items: center; gap: 8px; }
+.vote .vt .grow { flex: 1; min-width: 0; }
+.vote b { font-family: var(--f-display); font-weight: 400; font-size: 12.5px; display: block; }
+.vote small { font-size: 8.8px; color: var(--m-ink2); display: block; }
+.vote .cnt { font-family: var(--f-display); font-size: 15px; }
+.winner { display: none; position: absolute; left: 14px; right: 14px; top: 160px; z-index: 8; background: var(--m-surface); border-radius: 22px; box-shadow: 0 12px 40px rgba(0,0,0,.28); padding: 16px; text-align: center; flex-direction: column; gap: 8px; align-items: center; }
+.winner.show { display: flex; animation: stampin .5s cubic-bezier(.2,1.5,.4,1) both; }
+.conf { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 22px; }
+.conf i { position: absolute; width: 6px; height: 9px; border-radius: 2px; top: -10px; animation: fall 1.6s ease-in forwards; }
+@keyframes fall { to { transform: translateY(260px) rotate(540deg); opacity: 0; } }
+.rank { display: flex; gap: 9px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--m-line); }
+.rank .no { width: 22px; font-family: var(--f-display); font-size: 15px; text-align: center; color: var(--m-ink2); flex: none; }
+.rank .mv { font-size: 8.5px; font-weight: 700; flex: none; width: 26px; text-align: right; }
+.up { color: var(--m-leaf); } .dn { color: var(--m-coral); }
+.first { border-radius: 18px; padding: 11px; background: linear-gradient(160deg, #fff6dc, #ffe9c9); color: #3b2a12; display: flex; flex-direction: column; gap: 7px; }
+.night .first { background: linear-gradient(160deg, #3a3020, #33281a); color: #f7ead0; }
+.medal { width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(160deg, #ffd25e, #f0a92a); display: grid; place-items: center; font-family: var(--f-display); color: #5a3d00; font-size: 13px; flex: none; }
+.why-box { font-size: 9px; background: rgba(255,255,255,.65); border-radius: 10px; padding: 6px 8px; line-height: 1.45; }
+.prog { height: 7px; border-radius: 4px; background: var(--m-chip); overflow: hidden; }
+.prog i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--m-butter), #f2a33a); }
+.stamps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.stamps > span { aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font-size: 15px; border: 2px solid var(--c, var(--m-line)); background: color-mix(in srgb, var(--c, transparent) 14%, var(--m-surface)); position: relative; }
+.stamps > span.empty { border-style: dashed; color: var(--m-ink2); font-size: 10px; font-weight: 700; background: transparent; }
+.badges { display: flex; gap: 6px; }
+.badges > div { flex: 1; border-radius: 12px; background: var(--m-chip); padding: 7px 4px; text-align: center; font-size: 8.5px; }
+.badges i { font-style: normal; font-size: 17px; display: block; }
+.ptabs { display: flex; gap: 14px; border-bottom: 1px solid var(--m-line); font-size: 10.5px; color: var(--m-ink2); padding-bottom: 6px; }
+.ptabs .on { color: var(--m-ink); font-weight: 700; position: relative; }
+.ptabs .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 2.5px; border-radius: 2px; background: var(--m-coral); }
+.flex { position: relative; width: 100%; max-width: 300px; border-radius: 18px; overflow: hidden; background: #fff; color: #111; box-shadow: var(--shadow); border: 1px solid var(--line); font: 12px/1.45 "Noto Sans TC", sans-serif; }
+.flex .fl-hd { height: 86px; background: linear-gradient(135deg, #ffe3d3, #ffd0b5); display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 30px; }
+.flex .fl-bd { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.flex .fl-bd b { font-size: 14px; }
+.flex .fl-btn { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px 14px; }
+.flex .fl-btn span { text-align: center; padding: 9px 0; border-radius: 10px; background: #06c755; color: #fff; font-weight: 700; }
+.flex .fl-btn span + span { background: #eef1f0; color: #111; }
+.linechat { background: #8cabd9; border-radius: 18px; padding: 12px; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; }
+.linechat .who { font-size: 11px; color: #f4f8ff; }
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c0-3 2.5-5.5 5.5-5.5s5.5 2.5 5.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c2.5.2 4.2 2.2 4.2 4.8"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5A3.5 3.5 0 0 1 16.5 11"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c0-4.1 3.4-7.5 7.5-7.5s7.5 3.4 7.5 7.5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-chats" viewBox="0 0 24 24"><path d="M5 18.5l-1.5 3 4-1.5c1.3.6 2.9 1 4.5 1 5 0 8.5-3.4 8.5-7.5S17 6 12 6 3.5 9.4 3.5 13.5c0 1.9.6 3.6 1.5 5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+  <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2.5-6 2.5 2.5V21M9 11l2-3.5 3.5 1.5 2 3.5M11 7.5l-1.5 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 15h.01M15 9h.01M9 15h.01" stroke-width="3"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21c4 0 6.5-2.6 6.5-6.3 0-3.6-2.6-5.6-3.6-8.7-.6 2-1.6 3.1-2.9 3.6.3-2.6-.7-5.4-3-6.6.3 3.3-3.5 5.4-3.5 10.2C5.5 18.4 8 21 12 21z"/></symbol>
+  <symbol id="pigface" viewBox="0 0 48 48">
+    <path d="M24 3c3 3.5 4 6 2.6 9 2.6-1.2 4.2.6 3.4 3.4H18c-.8-2.6.6-4.6 3.2-3.6C20 9 21 6.5 24 3z" fill="#ffa42e" stroke="none"/>
+    <path d="M24 8c1.6 2 2 3.6 1 5.6h-2.4c-.8-1.6-.4-3.4 1.4-5.6z" fill="#ffe08a" stroke="none"/>
+    <path d="M9 18l4-7 4.5 5.5zM39 18l-4-7-4.5 5.5z" fill="#ff8a65" stroke="none"/>
+    <ellipse cx="24" cy="28.5" rx="16" ry="14" fill="#ff9d7a" stroke="none"/>
+    <ellipse cx="24" cy="32.5" rx="6.5" ry="4.6" fill="#ffc3a9" stroke="none"/>
+    <circle cx="21.6" cy="32.5" r="1.2" fill="#8a3f2c" stroke="none"/><circle cx="26.4" cy="32.5" r="1.2" fill="#8a3f2c" stroke="none"/>
+    <circle cx="17.5" cy="25.5" r="2.2" fill="#2b1d1a" stroke="none"/><circle cx="30.5" cy="25.5" r="2.2" fill="#2b1d1a" stroke="none"/>
+    <circle cx="18.2" cy="24.8" r=".8" fill="#fff" stroke="none"/><circle cx="31.2" cy="24.8" r=".8" fill="#fff" stroke="none"/>
+    <ellipse cx="13.5" cy="31.5" rx="2.6" ry="1.6" fill="#ff6f61" opacity=".45" stroke="none"/><ellipse cx="34.5" cy="31.5" rx="2.6" ry="1.6" fill="#ff6f61" opacity=".45" stroke="none"/>
+  </symbol>
+</svg>
+
+<nav class="nav gut" aria-label="Sections"><div class="wrap nav-in">
+  <b>BiteMap</b>
+  <a href="#summary">Summary</a><a href="#read">What it is</a><a href="#people">People</a><a href="#market">Market</a>
+  <a href="#principles">Principles</a><a href="#loop">Core loop</a><a href="#ia">Navigation</a><a href="#features">Features</a>
+  <a href="#look">Look</a><a href="#drafts">UI drafts</a><a href="#plan">Plan</a><a href="#risks">Risks</a><a href="#decide" class="go">Decide</a>
+</div></nav>
+
+<main class="gut">
+<div class="wrap">
+
+<header class="hero">
+  <div class="hero-txt">
+    <span class="eyebrow">Direction proposal · 20 Nov 2026</span>
+    <h1>Answer <em>「今天吃什麼？」</em> in under a minute, and eat it with friends.</h1>
+    <p class="lede">I went through the product docs, your Fu sketch, the 3D overhaul decisions and every screen of the live build. This page is my read of what BiteMap is trying to be, what to add, how it should look and why. It ends with twelve decisions only you can make.</p>
+    <div class="hero-meta">
+      <span class="tag">Sources: PRODUCT · FUNCTIONAL_REQUIREMENTS · DESIGN · overhaul notes · live app · Fu sketch</span>
+      <span class="tag">UI drafts are hand-built mockups, not code in the repo</span>
+    </div>
+    <div class="morning">
+      <h3>Your morning, in four steps</h3>
+      <ol class="small">
+        <li>Read the summary below (2 minutes).</li>
+        <li>Flip through the nine UI drafts. The vote room is clickable.</li>
+        <li>Make the calls in <a href="#decide">Decide</a>. Each pick saves as you click.</li>
+        <li>Tell me in Claude Code which phase to start. I'll read your picks and brief the workers.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="hero-art">
+    <div class="phone"><div class="scr" data-screen="home"></div></div>
+  </div>
+</header>
+
+<section id="summary">
+  <div class="sec-h col"><span class="eyebrow">If you read one screen</span><h2>The short version</h2></div>
+  <div class="sum">
+    <div class="wide">
+      <h3>BiteMap is three products sharing a tab bar. The best version is one loop.</h3>
+      <p>There is a food map (find), a meal-up tool (decide together) and a game (the town, the fire pig, Bites). Today they sit in separate tabs and talk to each other through forms. The strongest product joins them: open the town, see what's good nearby, pick alone or put it to a vote, walk there, check in, and your town and everyone's signals get better.</p>
+    </div>
+    <div><h3>The wedge: 約飯 plus 再訪率</h3><p class="muted small">Nobody in Taiwan owns the group decision. It happens in LINE and stalls at 「都可以」. BiteMap's existing rules (three candidates, one vote each, random tie-break, "would you go back" instead of stars) are already the right bones. They're hidden behind forms.</p></div>
+    <div><h3>The look: toy town, calm chrome</h3><p class="muted small">The town can be as playful as your sketch. The UI around it gets quieter: one coral action per screen, rounded Huninn headings, clay food icons, a real dark mode for the Night Market map.</p></div>
+    <div><h3>Build first: a map that's alive</h3><p class="muted small">A diorama camera, stall name signs, a "nearby now" sheet that replaces the Explore form, and a proper place card. Then meal-ups that spread through LINE. Then check-ins and the food passport.</p></div>
+    <div><h3>Hold for now</h3><p class="muted small">BiteCard as real money (stored value needs a licence in Taiwan), public "nearby people" (safety), more AI travel features. Each has a safer first version below.</p></div>
+    <div class="wide" style="background:var(--coral-soft);color:var(--ink);border-color:var(--coral-soft)">
+      <h3>The biggest risk isn't UI</h3>
+      <p style="color:var(--ink)">There are 3 published restaurants in the local database. No layout fixes an empty map, so supply (campus-first, around 中原大學) is part of the design and runs alongside the first phase.</p>
+    </div>
+  </div>
+</section>
+
+<section id="read">
+  <div class="sec-h col"><span class="eyebrow">What BiteMap is trying to be</span><h2>Four layers, pulling in different directions</h2>
+    <p class="lede">From the docs, the overhaul decisions and your sketch, BiteMap wants to be all of these at once:</p></div>
+  <div class="layers">
+    <div class="layer find"><span class="k">Find</span><h3>A trustworthy food map</h3><ul><li>Only admin-published places</li><li>Explainable ranking: 再訪率 30%, distance 25%, Google 15%, credibility 15%, price 15%</li><li>Google data kept separate from BiteMap's own</li></ul></div>
+    <div class="layer dec"><span class="k">Decide together</span><h3>約飯 and friends</h3><ul><li>Up to 3 candidates, one vote each, random tie-break</li><li>Public meal-ups with a join deadline; private ones with approval</li><li>Meal chat, friends, follows, taste tags</li></ul></div>
+    <div class="layer play"><span class="k">Play</span><h3>A tiny town you walk</h3><ul><li>Warm Toy Town / Night Market basemaps</li><li>Fire pig moved by GPS, every eatery a stall</li><li>Sketch adds Lv., Bites, BiteCard, Nearby People, 排行榜</li></ul></div>
+    <div class="layer trip"><span class="k">Also</span><h3>A travel planner</h3><ul><li>Tourism bureau data (hotels, sights)</li><li>AI trip planner, itinerary page</li><li>Serves tourists, not the daily eater</li></ul></div>
+  </div>
+
+  <h3 style="margin:34px 0 14px">What the live build shows today</h3>
+  <div class="shots">
+    <figure class="shot" style="margin:0"><img src="img/sketch.jpg" alt="Your Fu sketch: isometric town, food characters, bubbles, category rail" loading="lazy"><p><b>Your Fu sketch.</b> Warm, busy, social. The target mood.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-map.png" alt="Live map at zoom 19 in 3D" loading="lazy"><p><b>Map, 3D, zoom 19.</b> One campus building fills the screen. No names, no list, nothing to pick.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-filter.png" alt="Live map filter panel" loading="lazy"><p><b>Filter.</b> City and district dropdowns on a map that already knows where you are.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-explore.png" alt="Live explore page" loading="lazy"><p><b>Explore.</b> A search form with three selects and a 開始探索 button.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-place.png" alt="Live restaurant page" loading="lazy"><p><b>Place page.</b> Solid facts, but 營業資訊尚未提供 and no 再訪率 up top.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-meals.png" alt="Live meals page" loading="lazy"><p><b>約飯.</b> The best-shaped screen. Good card, clear status.</p></figure>
+    <figure class="shot" style="margin:0"><img src="img/now-profile.png" alt="Live profile page" loading="lazy"><p><b>Profile.</b> Leads with 店家申請 (coming soon) instead of you.</p></figure>
+  </div>
+
+  <div class="diag">
+    <div><span class="n">1</span><p><b>Two products in one shell.</b> The map is turning into a game; every other screen is still a form with dropdowns and a submit button.</p></div>
+    <div><span class="n">2</span><p><b>The home screen can't answer "what's good near me now".</b> No names, open status or list on the map itself.</p></div>
+    <div><span class="n">3</span><p><b>Coral is everywhere</b> (back links, chips, icons, CTAs), so nothing stands out. DESIGN.md's own One Coral Rule says otherwise.</p></div>
+    <div><span class="n">4</span><p><b>Empty states dominate</b> because supply is tiny: 3 published places locally, plus 3,689 tourism eateries spread over all of Taiwan.</p></div>
+    <div><span class="n">5</span><p><b>Two navigation models exist:</b> PRODUCT.md's five tabs and your sketch's four (地圖 · 約飯 · 排行榜 · 個人介面).</p></div>
+    <div><span class="n">6</span><p><b>DESIGN.md still forbids 3D pitch and buildings.</b> It predates the overhaul and needs a rewrite once you choose a direction.</p></div>
+  </div>
+</section>
+
+<section id="people">
+  <div class="sec-h col"><span class="eyebrow">Who it's for</span><h2>Campus first, then the lunch crowd</h2>
+    <p class="lede">The local data sits around 中原大學 and the default city is 中壢. Students eat out daily, decide in groups, love cute things and spread apps by word of mouth. Beli grew the same way: campus beta testers, then about 80% of growth from referrals.</p></div>
+  <div class="people">
+    <article class="person"><header><span class="pav" style="background:#f08a5d">安</span><div><h3>小安, 20</h3><p>中原大學 student</p></div></header>
+      <p>Eats out about ten times a week on NT$80–200. Decides on the walk out of class. Group plans die in LINE at 「都可以」. Plays Pikmin Bloom.</p>
+      <p class="need">Needs: open now, close, cheap, what friends liked, a fast group vote.</p></article>
+    <article class="person"><header><span class="pav" style="background:#4ea397">哲</span><div><h3>阿哲, 27</h3><p>Engineer in 中壢</p></div></header>
+      <p>Lunch with four coworkers every weekday, rotating the same three places. Hates being the one who has to pick.</p>
+      <p class="need">Needs: a fair vote in 2 taps, walkable radius, fast service, a random pick when nobody cares.</p></article>
+    <article class="person"><header><span class="pav" style="background:#8a6bbf">M</span><div><h3>Mia, 31</h3><p>Weekend food trips</p></div></header>
+      <p>Travels for food: 台南 breakfast, 夜市 crawls. Trusts locals over influencers.</p>
+      <p class="need">Needs: honest local picks, a saved list that becomes a route.</p></article>
+  </div>
+  <div class="jobs">
+    <div class="job"><span class="f">Daily</span><span>Pick a place right now, alone.</span><span class="w weak">Today: Explore form</span></div>
+    <div class="job"><span class="f">Several a week</span><span>Pick a place as a group, fairly and fast.</span><span class="w">Today: 約飯 vote (strong rules)</span></div>
+    <div class="job"><span class="f">Weekly</span><span>Find people to eat with (hot pot needs four).</span><span class="w">Today: public 約飯</span></div>
+    <div class="job"><span class="f">Ongoing</span><span>Remember, rank and share the places I love.</span><span class="w weak">Today: favourites, food map TBD</span></div>
+    <div class="job"><span class="f">Monthly</span><span>Plan a food trip.</span><span class="w weak">Today: AI planner, separate area</span></div>
+  </div>
+</section>
+
+<section id="market">
+  <div class="sec-h col"><span class="eyebrow">Landscape</span><h2>Where BiteMap can win</h2></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Product</th><th>Great at</th><th>Gap BiteMap can take</th></tr></thead>
+    <tbody>
+      <tr><td><b>Google Maps</b></td><td>Coverage, hours, navigation</td><td>Inflated, gamed stars; no group decision; a utility with no warmth</td></tr>
+      <tr><td><b>愛食記 iFoodie</b></td><td>Blogger curation, weekly and monthly rankings, coupons</td><td>Editorial, not social; no live map; no "who's coming"</td></tr>
+      <tr><td><b>Instagram · Threads · 小紅書</b></td><td>Inspiration and trends</td><td>No way to decide, vote or plan</td></tr>
+      <tr><td><b>LINE groups</b></td><td>Where groups already are</td><td>Polls are clumsy, no place info, decisions stall</td></tr>
+      <tr><td><b>Beli (US)</b></td><td>Ranking by comparison ("liked it more or less than X?"), friends, streaks, campus-led growth</td><td>Not in Taiwan, no group decisions, no map play, no messaging</td></tr>
+      <tr><td><b>Swarm · Pikmin Bloom · Pokémon GO</b></td><td>Check-ins, collecting, walking</td><td>Not about choosing food</td></tr>
+    </tbody>
+  </table></div>
+  <p class="callout"><b>The white space:</b> decide with friends, an honest "would you go back" signal and a playful map, in one zh-Hant product that starts local. Each competitor has one of these. None has all three.</p>
+</section>
+
+<section id="principles">
+  <div class="sec-h col"><span class="eyebrow">Product principles</span><h2>Seven rules to judge every screen against</h2></div>
+  <div class="princ">
+    <div class="pr"><span class="zh">一分鐘決定</span><h3>One question, one minute</h3><p>Every screen helps answer 今天吃什麼. Solo: open to "go" in under 60 seconds. Group: create to decision in under 20 minutes.</p></div>
+    <div class="pr"><span class="zh">地圖就是菜單</span><h3>The map is the menu</h3><p>Discovery happens on the map. The list is the map's other face, in a sheet under it, not a separate Explore form.</p></div>
+    <div class="pr"><span class="zh">一起決定</span><h3>Decide together</h3><p>Every place has a 約 action. Voting is first-class and travels through LINE, where groups already are.</p></div>
+    <div class="pr"><span class="zh">只給真實訊號</span><h3>Honest signals only</h3><p>再訪率 over stars, verified visits over anonymous reviews, a stall illustration over fake photos. Google data stays labelled and separate.</p></div>
+    <div class="pr"><span class="zh">玩，是為了真的去吃</span><h3>Play rewards real behaviour</h3><p>Bites and levels come only from things that help others: verified visits, honest reviews, finished meal-ups, places you added. No grind, no streak guilt.</p></div>
+    <div class="pr"><span class="zh">世界熱鬧，介面安靜</span><h3>Joyful world, calm chrome</h3><p>The town is playful. The UI around it stays quiet and legible: one coral action per screen, status in words, not only colour.</p></div>
+    <div class="pr" style="grid-column:1/-1"><span class="zh">預設保護隱私</span><h3>Private by default</h3><p>Strangers never see where you are. They see counts at places ("3 人想約飯"). Friends see you only if you share, for a time you choose.</p></div>
+  </div>
+</section>
+
+<section id="loop">
+  <div class="sec-h col"><span class="eyebrow">Core loop</span><h2>One loop joins find, decide and play</h2></div>
+  <div class="loop-wrap">
+    <div class="loop">
+      <svg viewBox="0 0 460 460" role="img" aria-label="Loop: open the town, pick a place, ask friends, go, check in, rate; ratings feed back into picks">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink-2)"/></marker></defs>
+        <circle cx="230" cy="230" r="160" class="arc"/>
+        <g>
+          <circle cx="230" cy="70" r="46" class="node"/><text x="230" y="66" text-anchor="middle" class="lbl">打開</text><text x="230" y="84" text-anchor="middle" class="sub">nearby now</text>
+          <circle cx="368.6" cy="150" r="46" class="node"/><text x="368.6" y="146" text-anchor="middle" class="lbl">挑一家</text><text x="368.6" y="164" text-anchor="middle" class="sub">再訪率 · friends</text>
+          <circle cx="368.6" cy="310" r="46" class="node hot"/><text x="368.6" y="306" text-anchor="middle" class="lbl">揪人</text><text x="368.6" y="324" text-anchor="middle" class="sub">vote in LINE</text>
+          <circle cx="230" cy="390" r="46" class="node"/><text x="230" y="386" text-anchor="middle" class="lbl">出發</text><text x="230" y="404" text-anchor="middle" class="sub">walk there</text>
+          <circle cx="91.4" cy="310" r="46" class="node hot"/><text x="91.4" y="306" text-anchor="middle" class="lbl">打卡</text><text x="91.4" y="324" text-anchor="middle" class="sub">stamp · Bites</text>
+          <circle cx="91.4" cy="150" r="46" class="node"/><text x="91.4" y="146" text-anchor="middle" class="lbl">會再來嗎</text><text x="91.4" y="164" text-anchor="middle" class="sub">verified review</text>
+        </g>
+        <text x="230" y="224" text-anchor="middle" class="ctr">Every visit</text>
+        <text x="230" y="246" text-anchor="middle" class="ctr2">makes the next pick better</text>
+        <text x="230" y="264" text-anchor="middle" class="ctr2">for you and everyone</text>
+      </svg>
+    </div>
+    <div class="loops-txt">
+      <div class="k1"><h3>Decide (daily)</h3><p class="muted small">The town opens on what's open and close, ranked by 再訪率. Tap a stall, see why it's good, tap 出發. The pig walks with you.</p></div>
+      <div class="k2"><h3>Together (weekly)</h3><p class="muted small">Any place card can start a 約飯. Friends get a card in LINE, join with one tap and vote. A tie spins the roulette your spec already calls for, and the result is a moment.</p></div>
+      <div class="k3"><h3>Collect (long term)</h3><p class="muted small">Arriving at a stall unlocks a stamp, Bites and a review marked as a verified visit. The same check-in that feeds the game feeds review credibility, which your spec lists as TBD.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="ia">
+  <div class="sec-h col"><span class="eyebrow">Navigation</span><h2>Four tabs, as in your sketch</h2>
+    <p class="lede">Explore and Chat stop being destinations. Explore becomes the sheet under the map and the 排行榜 tab. Chat lives inside each meal-up, with direct messages one tap away from the bell.</p></div>
+  <div class="ia">
+    <div class="ia-card"><span class="eyebrow" style="color:var(--ink-2)">Today (PRODUCT.md)</span>
+      <div class="tabbar-demo" style="grid-template-columns:repeat(5,1fr)">
+        <span><svg><use href="#i-compass"/></svg>探索</span><span><svg><use href="#i-users"/></svg>約飯</span><span class="on"><svg><use href="#i-map"/></svg>地圖</span><span><svg><use href="#i-chats"/></svg>好友/聊天</span><span><svg><use href="#i-user"/></svg>個人</span>
+      </div>
+      <p class="small muted">Explore duplicates the map with a form. Chat is a third messenger for people who already live in LINE. Travel and itinerary have no tab at all.</p></div>
+    <div class="ia-card rec"><span class="eyebrow">Proposed (your sketch)</span>
+      <div class="tabbar-demo" style="grid-template-columns:repeat(4,1fr)">
+        <span class="on"><svg><use href="#i-map"/></svg>地圖</span><span><svg><use href="#i-users"/></svg>約飯</span><span><svg><use href="#i-trophy"/></svg>排行榜</span><span><svg><use href="#i-user"/></svg>我的</span>
+      </div>
+      <p class="small muted">Map is home and holds search and the nearby list. 約飯 holds your meal-ups, public ones and their chats. 排行榜 holds rankings and curated lists. 我的 is the passport.</p></div>
+  </div>
+  <div class="tbl-wrap ia-move"><table>
+    <thead><tr><th>Today</th><th>Moves to</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>探索 search form, Top 3</td><td>Map sheet (list + category chips) and 排行榜</td><td>The map already sets the area; filters belong next to results</td></tr>
+      <tr><td>好友/聊天</td><td>Meal chats inside 約飯; DMs and friend requests under the bell</td><td>Chat exists to coordinate meals; LINE owns everyday messaging</td></tr>
+      <tr><td>AI 旅遊 · 我的行程</td><td>Saved lists in 我的 → "make a food route"</td><td>Keeps the daily loop clean; trips start from places you saved</td></tr>
+      <tr><td>店家申請 card on profile</td><td>Settings footer</td><td>Merchants are a future audience; the profile is about you</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="features">
+  <div class="sec-h col"><span class="eyebrow">What to add</span><h2>Features, by area, with the reason for each</h2></div>
+  <div class="legend">
+    <span><span class="pill p-now">Now</span> Phase A</span><span><span class="pill p-next">Next</span> Phases B–D</span><span><span class="pill p-later">Later</span> after launch</span>
+    <span><span class="pill p-sz">S · M · L</span> rough size</span><span><span class="pill p-fr">FR change</span> changes FUNCTIONAL_REQUIREMENTS.md, needs your OK (RULE.md)</span>
+  </div>
+  <div class="feat-groups">
+    <div class="fg"><h3>Map and discovery <small>Make the home screen answer "what's good near me now"</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>Diorama camera</b><span class="pill p-now">Now</span><span class="pill p-sz">M</span></div><p>Start at zoom ≈18.2, 50° tilt and a narrow field of view (MapLibre v6 has <code>setVerticalFieldOfView</code>) so the town reads like your isometric sketch: 6–12 stalls in view instead of one campus wall. Buildings drop to about 0.35× height, capped near 14 m; park trees added; stalls and the pig stay slightly oversized as hero objects.</p></div>
+        <div class="ft"><div class="ft-h"><b>Stall signs and smart bubbles</b><span class="pill p-now">Now</span><span class="pill p-sz">M</span></div><p>Every stall carries a name sign. At most two info bubbles at once, by priority: selected, friend activity, open meal-up, top 再訪率. Signs hide when they collide. Awnings use the cuisine colour so the town reads from afar; coral stays for actions.</p></div>
+        <div class="ft"><div class="ft-h"><b>"Nearby now" sheet</b><span class="pill p-now">Now</span><span class="pill p-sz">M</span></div><p>A bottom sheet (peek, half, full) with category chips and the ranked list you already compute for Explore. Scrolling the list highlights stalls; tapping a stall scrolls the list. Filters sit next to results, in thumb reach.</p></div>
+        <div class="ft"><div class="ft-h"><b>Open status and walking minutes</b><span class="pill p-now">Now</span><span class="pill p-sz">S–M</span></div><p>"營業中 · 至 21:30", "15 分後打烊" in amber, "步行 4 分" instead of metres. Needs an opening-hours table in the admin (3NF, per RULE.md). The most useful fact for a hungry person.</p></div>
+        <div class="ft"><div class="ft-h"><b>Search that starts before you type</b><span class="pill p-now">Now</span><span class="pill p-sz">S</span></div><p>Moods (宵夜, 一個人, 聚餐, $100 內吃飽, 不用過馬路), recent searches, nearby favourites and a cuisine grid. Today's search opens to a blank page.</p></div>
+        <div class="ft"><div class="ft-h"><b>幫我選 roulette</b><span class="pill p-next">Next</span><span class="pill p-sz">S</span></div><p>A dice button in the sheet: picks one open place from the current filter, with a short spin. Solves "I don't care, just pick" in two seconds and is fun to show friends.</p></div>
+        <div class="ft"><div class="ft-h"><b>Night Market mode</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Dark UI chrome to match the night basemap, and stall lanterns that glow after the real local sunset, not only when the OS is dark. Very 夜市, cheap with emissive materials.</p></div>
+        <div class="ft"><div class="ft-h"><b>Situations, not only cuisines</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Tags like 一個人也自在, 適合聚餐, 有冷氣, 學生價, 宵夜 that people confirm after a visit. They power the mood chips.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>Place <small>Make the decision easy and honest</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>Peek card</b><span class="pill p-now">Now</span><span class="pill p-sz">M</span></div><p>Name, cuisine, price, open status, walking time; 再訪率 with sample size; verified visits; friends who went with their one-line take; two signature dishes. One coral action (出發), then 約飯 and save.</p></div>
+        <div class="ft"><div class="ft-h"><b>The stall is the photo</b><span class="pill p-now">Now</span><span class="pill p-sz">S</span></div><p>Your docs forbid invented photos. Until real ones exist, show the place's own stall render in its cuisine colour instead of a green "尚無照片" box.</p></div>
+        <div class="ft"><div class="ft-h"><b>Place page refresh</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Same order as the card, then menu with prices, the revisit timeline you already built, and reviews sorted with verified visits first.</p></div>
+        <div class="ft"><div class="ft-h"><b>比一比 (compare to rank)</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>After a review, one optional question: "比起 阿嬤便當，你更喜歡哪家？" It builds your personal ranking (Beli's best idea) and gives 排行榜 a signal that is hard to inflate.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>約飯 <small>The growth engine</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>One-screen create</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>When (chips: 今天午餐 · 今晚 18:30 · 明天), where (up to 3, from map, saved or "推薦 3 家"), who (friends or public). Deadline defaults to 30 minutes before. One button: 建立並傳到 LINE.</p></div>
+        <div class="ft"><div class="ft-h"><b>LINE share and LINE Login</b><span class="pill p-next">Next</span><span class="pill p-sz">M–L</span><span class="pill p-fr">FR change</span></div><p>A rich card in the group chat. Friends open it inside LINE, sign in with one tap and vote. No anonymous votes, so your member-only voting rule holds. Needs a LINE Developers channel (you create it).</p></div>
+        <div class="ft"><div class="ft-h"><b>Live vote room and roulette reveal</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Bars move as people vote, a countdown, and the random tie-break from §5.3 becomes a visible spin. A winner card with time, place and 出發. Try it in the drafts.</p></div>
+        <div class="ft"><div class="ft-h"><b>Plan card in the meal chat</b><span class="pill p-next">Next</span><span class="pill p-sz">S</span></div><p>Pinned: where, when, who's coming, who has arrived (from check-ins), directions. Ends "where are you?" messages.</p></div>
+        <div class="ft"><div class="ft-h"><b>Public meal-ups on the map</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Bubbles like "2 人想約飯 · 12:10" on the stall, and a "約飯雷達" chip with the count nearby. Counts and times only; never people's positions.</p></div>
+        <div class="ft"><div class="ft-h"><b>我餓了 status</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Tell friends you're free to eat in the next hour. They see it on your avatar and can pull you into a meal-up. Opt-in, expires by itself.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>Play and collect <small>Rewards for what helps others</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>Check-in at the stall</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Within about 40 m with a short dwell (QR at the counter later): stamp, Bites, and a verified-visit badge on that review. Doubles as the anti-fraud signal your spec leaves TBD.</p></div>
+        <div class="ft"><div class="ft-h"><b>Food passport</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span><span class="pill p-fr">FR change</span></div><p>Stamps per place, cuisines and districts ("中壢 21/140"), badges like 早起鳥. Resolves the TBD "個人美食地圖": verified visits, reviews and saved lists, each with its own visibility.</p></div>
+        <div class="ft"><div class="ft-h"><b>Characters and levels</b><span class="pill p-next">Next</span><span class="pill p-sz">S</span></div><p>Pick one of the six characters from your Drive at onboarding; the fire pig is the default and the mascot. Levels come from Bites and unlock cosmetics only.</p></div>
+        <div class="ft"><div class="ft-h"><b>店長 of a stall</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Whoever checked in most in 30 days has their character standing at that stall on everyone's map. Foursquare's mayor, made visible by your 3D town. Opt-out in privacy settings.</p></div>
+        <div class="ft"><div class="ft-h"><b>Friends leaderboard and streaks</b><span class="pill p-later">Later</span><span class="pill p-sz">S</span></div><p>Weekly, friends only by default. A streak means "tried something this week", never daily pressure.</p></div>
+        <div class="ft"><div class="ft-h"><b>Bites economy rules</b><span class="pill p-next">Next</span><span class="pill p-sz">S</span></div><p>Server-side append-only ledger with daily caps. Earn: first visit +20, revisit +10, review +15 (×2 if verified), finished meal-up +20, approved place +50. Spend: characters, outfits, town themes. Bites never buy rank or reviews.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>Grow the map <small>Supply is a design problem too</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>Campus-first verification sprint</b><span class="pill p-now">Now</span><span class="pill p-sz">M</span></div><p>Import OpenStreetMap eateries (ODbL, attribution already shown) within 3 km of 中原 into the admin queue as candidates, plus a fast keyboard-driven verify tool. Goal: 300 published places within 1.5 km before the meal-up beta.</p></div>
+        <div class="ft"><div class="ft-h"><b>建議店家</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span><span class="pill p-fr">FR change</span></div><p>Users suggest a missing place (pin, name, photo). It goes to the same admin queue; approval pays +50 Bites. Fits §4.12 (candidates reviewed by admins) but §4.2 says users can't add stores, so it needs your OK.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>Platform <small>Feel like an app on the iPhone</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>Install and push</b><span class="pill p-next">Next</span><span class="pill p-sz">M</span></div><p>Add to Home Screen prompt after the second meal-up; web push on iOS needs the installed PWA. Push for vote opened, vote closing, meal in 30 minutes, place approved.</p></div>
+        <div class="ft"><div class="ft-h"><b>Performance budget</b><span class="pill p-now">Now</span><span class="pill p-sz">ongoing</span></div><p>≥ 50 fps in 3D on the iPhone 17 Pro; auto-fallback to 2D under 30 fps for 5 s; pause idle animation after 10 s; GPS only while the map is visible.</p></div>
+        <div class="ft"><div class="ft-h"><b>Onboarding in 30 seconds</b><span class="pill p-next">Next</span><span class="pill p-sz">S</span></div><p>Pick a character, allow location (with the reason in one line), pick three taste tags. Skippable; a denied location still gets a working map.</p></div>
+        <div class="ft"><div class="ft-h"><b>Accessible by default</b><span class="pill p-now">Now</span><span class="pill p-sz">S</span></div><p>The sheet list is the screen-reader view of the map. 44 px targets, status in words, reduced motion, contrast checked on both basemaps.</p></div>
+      </div></div>
+
+    <div class="fg"><h3>Later, carefully <small>Good ideas with sharp edges</small></h3>
+      <div class="feats">
+        <div class="ft"><div class="ft-h"><b>BiteCard, safely</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Start as the meal-up's split-bill ledger plus coupons you claimed. Holding money is stored value, which needs an electronic payment licence in Taiwan; partner with LINE Pay, 街口 or 全支付 when it matters.</p></div>
+        <div class="ft"><div class="ft-h"><b>Friends on the map</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Live location for friends only, opt-in, for 1 h / until the meal / today. Strangers never.</p></div>
+        <div class="ft"><div class="ft-h"><b>Merchant claim</b><span class="pill p-later">Later</span><span class="pill p-sz">L</span></div><p>Hours, menu, today's special. Promotions show as labelled stall decorations (贊助), never as rank.</p></div>
+        <div class="ft"><div class="ft-h"><b>美食行程</b><span class="pill p-later">Later</span><span class="pill p-sz">M</span></div><p>Turn a saved list into a walkable route; the AI planner becomes a helper inside lists instead of its own area.</p></div>
+      </div></div>
+  </div>
+</section>
+
+<section id="look">
+  <div class="sec-h col"><span class="eyebrow">How it should look</span><h2>Toy town, calm chrome</h2>
+    <p class="lede">Your sketch nails the world: warm, round, full of small life. The risk is copying its density into the UI too. Let the town carry the joy and keep the chrome quiet, so the place names and the next action always win.</p></div>
+  <div class="look">
+    <div>
+      <h3>Colour roles</h3>
+      <div class="sw">
+        <div style="background:#f26b4f;color:#fff"><b>Coral</b>The one action per screen. Never decoration, never cuisine.</div>
+        <div style="background:#142b32;color:#f6f4ee"><b>Map ink</b>Text and secondary buttons.</div>
+        <div style="background:#f6f4ee;color:#142b32"><b>Warm canvas</b>Pages and sheets.</div>
+        <div style="background:#3c9a5c;color:#fff"><b>Leaf</b>Open now, success, 會再訪.</div>
+        <div style="background:#f6c445;color:#3b2a00"><b>Butter</b>Rewards only: Bites, stamps.</div>
+        <div style="background:#d9822b;color:#fff"><b>Cuisine</b>Data colours on awnings and icons.</div>
+        <div style="background:#1f282e;color:#eef2f0"><b>Night surface</b>Dark chrome for Night Market.</div>
+        <div style="background:#ffb347;color:#3b2200"><b>Lantern</b>Night accents and glow.</div>
+      </div>
+      <p class="small muted">Keeps your brand coral and ink. Adds leaf and butter so success and rewards stop borrowing coral.</p>
+    </div>
+    <div class="type-spec">
+      <h3>Type</h3>
+      <div class="big">拉麵職人 86%</div>
+      <p class="small muted">Huninn (jf open 粉圓), a rounded Traditional Chinese face from the Taiwanese foundry justfont, free on Google Fonts. For place names, headings and big numbers.</p>
+      <div class="mid">湯頭很濃，叉燒很嫩，會再來。營業中 · 至 21:30</div>
+      <p class="small muted">Noto Sans TC for body and labels, Geist for Latin and digits. No negative letter-spacing on Chinese (today's headings use −0.04em).</p>
+    </div>
+    <div>
+      <h3>Shapes and depth</h3>
+      <div class="comp-row">
+        <span class="btn pri">出發 · 3 分</span><span class="btn">約飯</span><span class="tag">營業中</span><span class="tag" style="background:var(--butter-soft);color:#7a5a00">+20 Bites</span>
+      </div>
+      <p class="small muted">Radii 12 / 18 / 24. Primary buttons get a 2 px "pressable" bottom edge, a small toy cue. Floating controls use frosted glass over the map; sheets are opaque.</p>
+    </div>
+    <div>
+      <h3>Icons, motion, sound</h3>
+      <p class="small muted">Tabler line icons for controls. Clay-style 3D icons only for cuisines and rewards, rendered from the same pipeline as the stalls (emoji stand in for them in the drafts). Motion: 200–300 ms springs, a stall "pop" on select, a stamp thud on check-in, the pig hops when tapped. Everything respects reduced motion. Sound off by default. iOS Safari has no vibration API, so feedback is visual.</p>
+    </div>
+  </div>
+  <div class="dos" style="margin-top:18px">
+    <div class="look" style="display:block"><div><h3>Do</h3><ul><li>One coral element per screen</li><li>Say status in words: 營業中, 投票剩 12 分</li><li>Put filters next to the results they change</li><li>Primary actions in the bottom third (thumb zone)</li><li>Keep old results while loading (already in your FR)</li></ul></div></div>
+    <div class="look" style="display:block"><div><h3>Don't</h3><ul><li>Wallet-style cards on the map (sketch's Bites and BiteCard tiles cover 15% of it)</li><li>Coral for links, chips or icons</li><li>Fake food photos, ever</li><li>Show strangers on the map</li><li>Dropdown forms where chips or the map can do the job</li></ul></div></div>
+  </div>
+</section>
+
+<style>
+.vs { display: flex; flex-direction: column; gap: 6px; }
+.pinno { width: 22px; height: 22px; border-radius: 50% 50% 50% 4px; transform: rotate(-45deg); display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 700; flex: none; }
+.pinno > span { transform: rotate(45deg); }
+.addav { width: 24px; height: 24px; border-radius: 50%; border: 1.5px dashed var(--m-ink2); display: grid; place-items: center; color: var(--m-ink2); font-size: 13px; margin-left: 4px; }
+.tgl { width: 34px; height: 20px; border-radius: 10px; background: var(--m-leaf); position: relative; flex: none; }
+.tgl::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.ctabar { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 14px 24px; background: var(--m-surface); border-top: 1px solid var(--m-line); display: flex; flex-direction: column; gap: 6px; z-index: 6; }
+.ctabar small { text-align: center; font-size: 9px; color: var(--m-ink2); }
+.ctabar::after { content: ""; position: absolute; bottom: 7px; left: 50%; width: 96px; height: 4px; border-radius: 2px; background: var(--m-ink); opacity: .85; transform: translateX(-50%); }
+.avchk { position: relative; }
+.avchk::after { content: "✓"; position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--m-leaf); color: #fff; font-size: 7px; display: grid; place-items: center; border: 1.5px solid var(--m-surface); }
+.pigsvg { display: block; }
+.pp-hero { width: 92px; height: 100px; flex: none; }
+.vote:focus-visible { outline: 3px solid var(--m-coral); outline-offset: 2px; }
+.g-extra { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 8px; }
+.g-extra .cap { font-size: .8rem; color: var(--ink-2); }
+</style>
+
+<section id="drafts">
+  <div class="sec-h col"><span class="eyebrow">UI drafts</span><h2>Nine screens of the proposed BiteMap</h2>
+    <p class="lede">Drawn at iPhone proportions with the proposed tokens. The town is a procedural sketch of the diorama camera, not a render of the real 3D layer. Emoji stand in for the clay food icons. In the vote room, tap a place and press the reveal button.</p></div>
+  <div class="gallery">
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="home"></div></div>
+      <div class="g-note"><h3>地圖 · home</h3><ul>
+        <li>Opens at diorama zoom: six stalls and their names in view, not one campus wall.</li>
+        <li>At most two bubbles: a friend's visit and an open meal-up. Everything else is a sign.</li>
+        <li>Categories and the ranked list live in the sheet, in thumb reach. Bites shrinks to one chip; BiteCard waits for a real job.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="place"></div></div>
+      <div class="g-note"><h3>Place peek</h3><ul>
+        <li>Tap a stall: the camera eases it to the top and the sheet rises.</li>
+        <li>Order follows the decision: open? how far? would people go back? did friends like it?</li>
+        <li>One coral button, 出發. 約飯 is the second action; save is an icon.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="search">
+        <div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>
+        <div class="top"><svg class="ic"><use href="#i-back"/></svg><div class="inp focus" style="flex:1"><svg class="ic" style="width:13px;height:13px;margin-right:6px;color:var(--m-ink2)"><use href="#i-search"/></svg><span class="caret"></span><span style="color:var(--m-ink2);margin-left:4px">店名、料理、地點</span></div></div>
+        <div class="body" style="bottom:0">
+          <div class="vs"><div class="lbl">現在想吃</div><div class="chips"><span class="ch">🌙 宵夜</span><span class="ch">🧍 一個人</span><span class="ch">👥 聚餐</span><span class="ch">💰 $100 內吃飽</span><span class="ch">☔ 不用過馬路</span><span class="ch">🍰 甜的</span></div></div>
+          <div class="vs"><div class="lbl">最近搜尋</div><div class="lst">
+            <div><svg class="ic" style="color:var(--m-ink2);width:14px"><use href="#i-clock"/></svg><div class="grow"><b style="font-weight:500">牛肉麵</b></div></div>
+            <div><svg class="ic" style="color:var(--m-ink2);width:14px"><use href="#i-clock"/></svg><div class="grow"><b style="font-weight:500">拉麵職人</b></div></div>
+            <div><svg class="ic" style="color:var(--m-ink2);width:14px"><use href="#i-clock"/></svg><div class="grow"><b style="font-weight:500">早午餐 中原</b></div></div></div></div>
+          <div class="vs"><div class="lbl">附近大家會再訪</div><div class="lst">
+            <div><span class="thumb" style="width:32px;height:32px;font-size:16px;background:#fbe3cc">🍜</span><div class="grow"><b>拉麵職人</b><small><span class="rv">再訪 91%</span> · 步行 3 分 · 營業中</small></div></div>
+            <div><span class="thumb" style="width:32px;height:32px;font-size:16px;background:#fbf0cf">🥪</span><div class="grow"><b>好日早餐</b><small><span class="rv">再訪 88%</span> · 步行 4 分 · 至 13:00</small></div></div></div></div>
+          <div class="vs"><div class="lbl">料理</div><div class="grid4">
+            <div><i>🥪</i>早餐</div><div><i>🍱</i>便當</div><div><i>🍜</i>麵食</div><div><i>🍢</i>小吃</div>
+            <div><i>🧋</i>飲料</div><div><i>🍰</i>甜點</div><div><i>☕</i>咖啡</div><div><i>🍲</i>火鍋</div></div></div>
+        </div>
+      </div></div>
+      <div class="g-note"><h3>Search</h3><ul>
+        <li>Starts before you type: moods, recent searches, nearby favourites, cuisines.</li>
+        <li>Finds names, dishes and areas; results reuse the sheet's cards.</li>
+        <li>Replaces today's blank search sheet and the Explore form.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="create">
+        <div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>
+        <div class="top"><svg class="ic"><use href="#i-x"/></svg><h4>發起約飯</h4><span style="font-size:9.5px;color:var(--m-ink2)">草稿已存</span></div>
+        <div class="body" style="bottom:0;padding-bottom:96px">
+          <div class="vs"><div class="lbl">什麼時候</div><div class="chips"><span class="ch">今天午餐 12:10</span><span class="ch on">今晚 18:30</span><span class="ch">明天</span><span class="ch">自訂</span></div></div>
+          <div class="vs"><div class="lbl">吃哪裡 · 最多 3 家，大家投票</div>
+            <div class="box" style="padding:2px 10px"><div class="lst">
+              <div><span class="pinno" style="background:#d9822b"><span>1</span></span><div class="grow"><b>拉麵職人</b><small>再訪 86% · 步行 3 分 · $160–260</small></div><svg class="ic" style="color:var(--m-ink2);width:13px"><use href="#i-x"/></svg></div>
+              <div><span class="pinno" style="background:#5e9e4a"><span>2</span></span><div class="grow"><b>阿嬤便當</b><small>再訪 78% · 步行 5 分 · $90–130</small></div><svg class="ic" style="color:var(--m-ink2);width:13px"><use href="#i-x"/></svg></div>
+              <div><span class="pinno" style="background:var(--m-chip);color:var(--m-ink2)"><span>3</span></span><div class="grow"><b style="color:var(--m-ink2);font-weight:500">新增第 3 家（選填）</b></div></div></div></div>
+            <div class="chips"><span class="ch">地圖上選</span><span class="ch">從收藏</span><span class="ch ok">✨ 推薦 3 家</span></div></div>
+          <div class="vs"><div class="lbl">跟誰</div>
+            <div class="row" style="gap:0"><span class="av l" style="--c:#4ea397">哲</span><span class="av l" style="--c:#8a6bbf">M</span><span class="av l" style="--c:#e0a92e">魚</span><span class="addav">+</span><span style="font-size:10px;color:var(--m-ink2);margin-left:8px">3 位好友</span></div>
+            <div class="row box" style="justify-content:space-between;padding:8px 10px"><div><b style="font-size:11px">也公開給附近的人</b><small style="display:block;font-size:8.8px;color:var(--m-ink2)">最多 6 人 · 只顯示人數，不顯示位置</small></div><span class="tgl"></span></div></div>
+        </div>
+        <div class="ctabar"><small>投票 18:00 截止 · 平手由轉盤決定</small><button class="mbtn pri" style="width:100%;background:#06c755;box-shadow:0 2px 0 #04a345">建立並傳到 LINE</button></div>
+      </div></div>
+      <div class="g-note"><h3>約飯 · create</h3><ul>
+        <li>One screen, three questions, smart defaults; the deadline sets itself.</li>
+        <li>推薦 3 家 fills candidates from the ranking around everyone invited.</li>
+        <li>The share button is LINE green on purpose: people should recognise where it goes.</li></ul></div>
+      <div class="g-extra">
+        <span class="cap">What friends see in their LINE group:</span>
+        <div class="linechat">
+          <span class="who">小安</span>
+          <div class="flex">
+            <div class="fl-hd">🍜 🍱</div>
+            <div class="fl-bd"><b>小安揪你吃晚餐！</b><span style="color:#555">今晚 18:30 · 中原商圈 · 2 家候選</span><span style="color:#555">投票 18:00 截止 · 已有 3 人加入</span></div>
+            <div class="fl-btn"><span>加入並投票</span><span>看候選</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="vote" id="voteScr">
+        <div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>
+        <div class="top"><svg class="ic"><use href="#i-back"/></svg><h4>今晚吃什麼？</h4><span class="ch" style="height:22px;background:color-mix(in srgb,var(--m-coral) 14%,var(--m-surface));color:var(--m-coral-d);font-weight:700">投票中 <span data-cd>12:34</span></span></div>
+        <div class="body" style="bottom:0;gap:8px">
+          <div class="row" style="justify-content:space-between"><div class="row" style="gap:0"><span class="av l avchk" style="--c:#f08a5d">安</span><span class="av l avchk" style="--c:#4ea397">哲</span><span class="av l avchk" style="--c:#8a6bbf">M</span><span class="av l" style="--c:#e0a92e">魚</span><span class="av l" data-me style="--c:#5d6d71">你</span></div><small style="font-size:9.5px;color:var(--m-ink2)"><b data-voted>3</b>/5 已投</small></div>
+          <div class="vote" data-v="0" role="button" tabindex="0" aria-label="投給拉麵職人"><div class="vt"><span class="thumb" style="width:36px;height:36px;font-size:18px;background:#fbe3cc">🍜</span><div class="grow"><b>拉麵職人</b><small>再訪 86% · 大家平均步行 4 分</small></div><span class="cnt" data-c>2</span></div><div class="bar"><i></i></div></div>
+          <div class="vote" data-v="1" role="button" tabindex="0" aria-label="投給阿嬤便當"><div class="vt"><span class="thumb" style="width:36px;height:36px;font-size:18px;background:#e2f0d9">🍱</span><div class="grow"><b>阿嬤便當</b><small>再訪 78% · 大家平均步行 5 分</small></div><span class="cnt" data-c>1</span></div><div class="bar"><i></i></div></div>
+          <div class="vote" data-v="2" role="button" tabindex="0" aria-label="投給小春咖啡"><div class="vt"><span class="thumb" style="width:36px;height:36px;font-size:18px;background:#eadfd5">☕</span><div class="grow"><b>小春咖啡</b><small>再訪 81% · 大家平均步行 7 分</small></div><span class="cnt" data-c>0</span></div><div class="bar"><i></i></div></div>
+          <p style="font-size:9px;color:var(--m-ink2);text-align:center">點一家投票 · 平手時由轉盤隨機決定（§5.3）</p>
+          <button class="mbtn sec" data-reveal style="width:100%">截止，揭曉結果（示範）</button>
+          <div class="box" style="padding:8px 10px;display:flex;flex-direction:column;gap:6px">
+            <div class="row" style="align-items:flex-start;gap:6px"><span class="av" style="--c:#8a6bbf">M</span><div style="font-size:10px;background:var(--m-chip);border-radius:10px;padding:5px 8px">我投拉麵！好久沒吃了</div></div>
+            <div class="inp" style="height:30px;color:var(--m-ink2)">說點什麼…</div>
+          </div>
+        </div>
+        <div class="winner" data-winner><div class="conf"></div><span class="hn" style="font-size:12px;color:var(--m-ink2)">今晚就吃</span><b class="hn" data-wname style="font-size:24px">拉麵職人</b><small style="color:var(--m-ink2)" data-wsub>18:30 · 中原商圈 · 5 人</small><div class="row" style="gap:6px;width:100%"><button class="mbtn pri" style="flex:1">出發</button><button class="mbtn ghost" data-again>再玩一次</button></div></div>
+      </div></div>
+      <div class="g-note"><h3>約飯 · vote room <span class="tag" style="font-family:var(--f-body);font-size:.7rem;vertical-align:middle">clickable</span></h3><ul>
+        <li>Tap a place to vote; everyone's bars move live.</li>
+        <li>Vote 阿嬤便當 to make a 2–2 tie, then reveal: the random tie-break from your spec spins on screen, so it feels fair.</li>
+        <li>The winner card goes straight to 出發 and the calendar.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="rank">
+        <div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>
+        <div class="top"><h4>排行榜</h4><div class="seg" style="width:118px"><span class="on">店家</span><span>好友</span></div></div>
+        <div class="body" style="gap:9px">
+          <div class="row" style="justify-content:space-between"><span class="ch on"><svg class="ic" style="width:12px;height:12px"><use href="#i-locate"/></svg>中壢 · 本週</span><small style="font-size:9px;color:var(--m-ink2)">今天 08:00 更新</small></div>
+          <div class="chips" style="flex-wrap:nowrap;overflow:hidden"><span class="ch">全部</span><span class="ch on">🍜 麵食</span><span class="ch">🥪 早餐</span><span class="ch">🍱 便當</span><span class="ch">🧋 飲料</span></div>
+          <div class="first">
+            <div class="row"><span class="medal">1</span><div style="flex:1;min-width:0"><b class="hn" style="font-size:15px;display:block">拉麵職人</b><small style="display:block;font-size:9px;opacity:.75">拉麵 · $160–260 · 步行 3 分</small></div><span class="thumb" style="width:40px;height:40px;background:#fff;font-size:20px">🍜</span></div>
+            <div class="chips"><span class="ch" style="background:#fff;color:#3b2a12">再訪 91%</span><span class="ch" style="background:#fff;color:#3b2a12">驗證到店 34</span><span class="ch" style="background:#fff;color:#3b2a12">比一比勝 78%</span></div>
+            <div class="why-box" style="color:#3b2a12"><b>為什麼第一？</b> 近 30 天 34 則到店驗證評論，91% 會再訪；在麵食比一比中贏了 78% 的對決。</div>
+          </div>
+          <div>
+            <div class="rank"><span class="no">2</span><span class="thumb" style="width:32px;height:32px;font-size:16px;background:#f6e2d3">🍲</span><div style="flex:1;min-width:0"><b style="font-size:11px">老張牛肉麵</b><small style="display:block;font-size:9px;color:var(--m-ink2)">再訪 88% · 驗證 21</small></div><span class="mv up">▲2</span></div>
+            <div class="rank"><span class="no">3</span><span class="thumb" style="width:32px;height:32px;font-size:16px;background:#fbe3cc">🍜</span><div style="flex:1;min-width:0"><b style="font-size:11px">一碗小館</b><small style="display:block;font-size:9px;color:var(--m-ink2)">再訪 84% · 驗證 17</small></div><span class="mv" style="color:#b8860b">NEW</span></div>
+            <div class="rank"><span class="no">4</span><span class="thumb" style="width:32px;height:32px;font-size:16px;background:#efe6d6">🥢</span><div style="flex:1;min-width:0"><b style="font-size:11px">巷口乾麵</b><small style="display:block;font-size:9px;color:var(--m-ink2)">再訪 80% · 驗證 26</small></div><span class="mv dn">▼1</span></div>
+          </div>
+          <p style="font-size:9px;color:var(--m-ink2)">只計算到店驗證的評價。贊助不影響排名。</p>
+        </div>
+        <div class="tabs"><span><svg class="ic"><use href="#i-map"/></svg>地圖</span><span><svg class="ic"><use href="#i-users"/></svg>約飯</span><span class="on"><svg class="ic"><use href="#i-trophy"/></svg>排行榜</span><span><svg class="ic"><use href="#i-user"/></svg>我的</span></div>
+      </div></div>
+      <div class="g-note"><h3>排行榜</h3><ul>
+        <li>Scoped by area, week and cuisine, with the reason in plain words.</li>
+        <li>Only verified-visit reviews count; the 比一比 win rate is a signal that's hard to inflate.</li>
+        <li>Movement arrows give a reason to check weekly. The 好友 tab holds the Bites leaderboard.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="passport">
+        <div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>
+        <div class="top"><h4>我的</h4><svg class="ic" style="color:var(--m-ink2)"><use href="#i-gear"/></svg></div>
+        <div class="body" style="gap:10px">
+          <div class="row" style="gap:12px">
+            <div class="pp-hero" data-pig></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:5px;min-width:0">
+              <b class="hn" style="font-size:19px">小安</b>
+              <small style="font-size:10px">Lv.7 美食探險家 · 🪙 1,250</small>
+              <div class="prog"><i style="width:72%"></i></div>
+              <small style="font-size:8.5px;color:var(--m-ink2)">再 180 Bites 升到 Lv.8</small>
+              <div class="chips"><span class="ch" style="height:20px;font-size:9px">拉麵控</span><span class="ch" style="height:20px;font-size:9px">早餐派</span></div>
+            </div>
+          </div>
+          <div class="stat3"><div><b>38</b><small>打卡</small></div><div><b>21</b><small>店家</small></div><div><b>9</b><small>料理</small></div></div>
+          <div class="vs"><div class="row" style="justify-content:space-between"><div class="lbl">中壢美食護照</div><small style="font-size:9px;color:var(--m-ink2)">21 / 140</small></div>
+            <div class="stamps">
+              <span style="--c:#d9822b">🍜</span><span style="--c:#d9a521">🥪</span><span style="--c:#5e9e4a">🍱</span><span style="--c:#8a6bbf">🧋</span><span style="--c:#c2577a">🍢</span>
+              <span style="--c:#8b5e3c">☕</span><span style="--c:#d9822b">🍲</span><span style="--c:#e48ab0">🍰</span><span style="--c:#d9a521">🥞</span><span style="--c:#5e9e4a">🥟</span>
+              <span class="empty">?</span><span class="empty">?</span><span class="empty">?</span><span class="empty">?</span><span class="empty">?</span>
+            </div></div>
+          <div class="badges"><div><i>🌅</i>早起鳥</div><div><i>🌙</i>宵夜之王</div><div><i>🎉</i>揪團王</div><div style="opacity:.45"><i>🔒</i>拉麵 10 家</div></div>
+          <div class="ptabs"><span class="on">足跡</span><span>清單</span><span>評論</span><span>飯局</span></div>
+        </div>
+        <div class="tabs"><span><svg class="ic"><use href="#i-map"/></svg>地圖</span><span><svg class="ic"><use href="#i-users"/></svg>約飯</span><span><svg class="ic"><use href="#i-trophy"/></svg>排行榜</span><span class="on"><svg class="ic"><use href="#i-user"/></svg>我的</span></div>
+      </div></div>
+      <div class="g-note"><h3>我的 · food passport</h3><ul>
+        <li>You come first: character, level, Bites. 店家申請 moves to settings.</li>
+        <li>Stamps per place, progress per district, badges for habits.</li>
+        <li>Tabs hold your footprints (the food map), lists, reviews and meal-ups.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone"><div class="scr" data-screen="checkin"></div></div>
+      <div class="g-note"><h3>Check-in</h3><ul>
+        <li>Arrive within about 40 m: a stamp lands with +20 Bites.</li>
+        <li>The review keeps your FR order (text first, then 會再訪 / 普通 / 不會) on a single card.</li>
+        <li>It carries the verified-visit badge that rankings rely on.</li></ul></div>
+    </div>
+
+    <div class="g-item">
+      <div class="phone night"><div class="scr" data-screen="night"></div></div>
+      <div class="g-note"><h3>Night Market</h3><ul>
+        <li>The same town after sunset: lanterns glow and windows light up.</li>
+        <li>Dark chrome finally matches the night basemap (today the UI stays white over it).</li>
+        <li>Coral lifts slightly to keep contrast on dark surfaces.</li></ul></div>
+    </div>
+
+  </div>
+</section>
+
+<section id="plan">
+  <div class="sec-h col"><span class="eyebrow">Plan</span><h2>Four phases, each with an exit test</h2>
+    <p class="lede">Sizes are worker time at the pace of the overhaul so far (test-first workers for risky logic, one integration worker per area). Phase D runs alongside A because supply takes calendar time, not code.</p></div>
+  <div class="phases">
+    <div class="phase"><div class="ph-k"><span class="pill p-now" style="align-self:flex-start">Phase A</span><b>Alive map</b><span class="small muted">≈3–4 days · 6–8 runs</span></div>
+      <div><ul><li>Diorama camera, lower buildings, park trees; stall name signs with collision; up to two bubbles</li><li>Nearby sheet with category chips, the ranked list and map↔list sync; Explore moves in</li><li>Peek card: 出發 opens walking directions in Apple or Google Maps; 約飯 prefills a draft; save</li><li>Search zero-state; opening hours in the admin, API and a 營業中 badge</li></ul>
+      <p class="exit"><b>Exit:</b> five classmates near 中原 each pick a place in under 60 seconds without help; ≥ 50 fps on the iPhone 17 Pro.</p></div></div>
+    <div class="phase"><div class="ph-k"><span class="pill p-next" style="align-self:flex-start">Phase B</span><b>Decide together</b><span class="small muted">≈4–5 days</span></div>
+      <div><ul><li>One-screen create; LINE Login; LINE share card and link preview; join and vote in two taps</li><li>Live vote room, roulette reveal, winner card; plan card pinned in the meal chat</li><li>Public meal-ups on the map (counts only); install prompt and web push</li></ul>
+      <p class="exit"><b>Exit:</b> 10 real groups; ≥ 70% decide before the deadline; median create-to-decision under 20 minutes.</p></div></div>
+    <div class="phase"><div class="ph-k"><span class="pill p-next" style="align-self:flex-start">Phase C</span><b>Play and collect</b><span class="small muted">≈4 days · needs final character GLBs</span></div>
+      <div><ul><li>Check-in (about 40 m plus dwell), verified-visit badge, Bites ledger with daily caps</li><li>Passport, levels, character picker, badges, weekly streak, friends leaderboard</li></ul>
+      <p class="exit"><b>Exit:</b> beta D7 retention ≥ 25%; ≥ 40% of reviews come from verified visits.</p></div></div>
+    <div class="phase"><div class="ph-k"><span class="pill p-next" style="align-self:flex-start">Phase D</span><b>Grow the map</b><span class="small muted">starts with A · ongoing</span></div>
+      <div><ul><li>OpenStreetMap eateries within 3 km of 中原 imported into the admin queue as candidates</li><li>建議店家 flow and a keyboard-driven verify tool</li></ul>
+      <p class="exit"><b>Exit:</b> 300 published places within 1.5 km of 中原 before the Phase B beta.</p></div></div>
+    <div class="phase later"><div class="ph-k"><span class="pill p-later" style="align-self:flex-start">Later</span><b>After launch</b></div>
+      <div><ul><li>BiteCard (split bill, then a payment partner), merchant claim, friends on the map, 美食行程</li><li>店長 at stalls, 比一比 rankings, cuisine-specific stall kits, seasonal town themes</li></ul></div></div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric ns"><span class="eyebrow">North star</span><h3>Meals decided with BiteMap per week</h3><p class="small muted">A 出發 tap followed by a check-in within 90 minutes, plus every meal-up that reaches 成團 with a winner. It counts real meals, not opens or likes.</p></div>
+    <div class="metric"><h3>Speed</h3><ul><li>Median open → 出發 under 60 s</li><li>Meal-up decision rate ≥ 70%</li><li>LINE invite → join ≥ 35%</li></ul></div>
+    <div class="metric"><h3>Habit and trust</h3><ul><li>D7 ≥ 25%, D30 ≥ 12% (campus beta)</li><li>≥ 1.5 verified check-ins per weekly user</li><li>≥ 40% of reviews from verified visits</li></ul></div>
+    <div class="metric"><h3>Guardrails</h3><ul><li>No precise location ever shown to non-friends</li><li>Under 2 reports per 100 public meal-ups</li><li>≥ 50 fps, no WebGL crashes; Bites never touch rank</li></ul></div>
+  </div>
+</section>
+
+<section id="risks">
+  <div class="sec-h col"><span class="eyebrow">Risks and open questions</span><h2>What could sink this, and the hedge for each</h2></div>
+  <div class="risks">
+    <div class="risk"><span class="sev h">High</span><b>Empty map</b><p>3 published places locally. Phase D runs in parallel; launch on campus where density is reachable.</p></div>
+    <div class="risk"><span class="sev h">High</span><b>Google Maps Platform terms</b><p>Google's terms restrict using Places content with or near a non-Google map, and BiteMap's map is MapLibre with OSM. Check the current terms before showing Google ratings near the map (today they appear on Explore and the place page).</p></div>
+    <div class="risk"><span class="sev h">High</span><b>Safety in public meal-ups</b><p>Strangers meeting. Only BiteMap places, attendance record (already in your FR), report and block, "share my plan with a friend", never positions.</p></div>
+    <div class="risk"><span class="sev m">Medium</span><b>Stored value</b><p>A BiteCard that holds money counts as electronic payment in Taiwan and needs a licence. Start with a split-bill ledger; partner later.</p></div>
+    <div class="risk"><span class="sev m">Medium</span><b>3D cost on phones</b><p>A wider diorama view draws more. Building level-of-detail, instanced stalls (already done), on-demand rendering, automatic 2D fallback.</p></div>
+    <div class="risk"><span class="sev m">Medium</span><b>Scope</b><p>Five products in one shell. The decisions below exist to cut; one phase at a time, each with an exit test.</p></div>
+    <div class="risk"><span class="sev l">Low</span><b>Gamification abuse</b><p>Check-in farming. Server-side ledger, daily caps, dwell time; Bites never affect rank.</p></div>
+    <div class="risk"><span class="sev l">Low</span><b>Docs drift</b><p>RULE.md requires FR changes to be confirmed and written back. After your picks I'll update PRODUCT.md, rewrite DESIGN.md (it still bans 3D) and patch FUNCTIONAL_REQUIREMENTS.md (§4.2, §4.12, §5, §7.5, §10) before workers start.</p></div>
+  </div>
+</section>
+
+<section id="decide">
+  <div class="sec-h col"><span class="eyebrow">Your calls</span><h2>Twelve decisions</h2>
+    <p class="lede">My recommendation is marked on each and explained above. Picks and notes save as you go, and I can read them from Claude Code. Skip any you want to talk through.</p></div>
+  <div class="dec-top"><span class="save-state" id="saveState"><i></i><span>Loading saved picks…</span></span><span class="small muted" id="decCount">0 of 12 decided</span></div>
+  <div class="decs" id="decs"></div>
+  <div class="dec" style="margin-top:14px"><div class="dec-h"><h3>Anything else?</h3></div><textarea id="n-general" placeholder="Ideas, objections, things I missed…"></textarea></div>
+  <div class="dec-foot"><button class="btn pri" id="copyBtn" type="button">Copy summary for Claude</button><span class="small muted" id="copyMsg"></span></div>
+  <textarea id="copyOut" readonly hidden aria-label="Summary of your picks"></textarea>
+</section>
+
+<footer class="end">
+  <div class="col sources">
+    <p><b>Sources.</b> Repo: PRODUCT.md, FUNCTIONAL_REQUIREMENTS.md, DESIGN.md, RULE.md, the 3D overhaul notes, the live build on :8000 (screenshots above, local data), your Fu sketch. Web:</p>
+    <ul>
+      <li><a href="https://www.foodnetwork.com/fn-dish/news/beli-app-trend" target="_blank" rel="noopener">Food Network: Beli as a social place for Gen Z</a></li>
+      <li><a href="https://stanforddaily.com/2026/01/20/from-one-beli-to-another-bringing-the-social-aspect-back-to-eating-out/" target="_blank" rel="noopener">Stanford Daily: bringing the social aspect back to eating out</a></li>
+      <li><a href="https://www.iveybusinessreview.ca/magazine/articles/beli" target="_blank" rel="noopener">Ivey Business Review: Beli, a recipe for revenue</a></li>
+      <li><a href="https://fontsource.org/fonts/huninn/about" target="_blank" rel="noopener">Huninn (jf open 粉圓) font details</a></li>
+      <li><a href="https://apps.apple.com/tw/app/%E6%84%9B%E9%A3%9F%E8%A8%98-%E5%8F%B0%E7%81%A3%E7%B2%BE%E9%81%B8%E9%A4%90%E5%BB%B3-x-%E7%BE%8E%E9%A3%9F%E5%84%AA%E6%83%A0/id757992884" target="_blank" rel="noopener">愛食記 on the App Store</a></li>
+    </ul>
+  </div>
+</footer>
+
+</div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  // ---------- tiny deterministic random ----------
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function mix(a, b, t) { var pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16); var r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t), g = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t), bl = Math.round((pa & 255) * (1 - t) + (pb & 255) * t); return "#" + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1); }
+
+  var PAL = {
+    day: { ground: "#cfe5c1", park: "#bddba9", block: "#ebe5d6", road: "#fffdf6", casing: "#e3d3b6", main: "#f8e7a8", mainCasing: "#e7cf86", edge: "rgba(90,70,40,.20)",
+      b: [["#fff6e6", "#f4e4c9", "#e6d0ad"], ["#ffeedd", "#f7dac0", "#e9c4a3"], ["#fff8d6", "#f4e7ae", "#e5d38f"], ["#f6f1e8", "#e8dfd0", "#d8cbb8"], ["#eef3f0", "#dde6e1", "#c9d5cf"]],
+      win: "#d3e6ee", winOff: "#d3e6ee", tree: ["#88ca80", "#5fab63"], trunk: "#a07d5a", shadow: "rgba(60,70,40,.14)", wall: "#fffaf0", wallR: "#efe5d3", lantern: null, dot: "#ffffff", side: "#f3e7d3" },
+    night: { ground: "#1b272d", park: "#1e3330", block: "#232f36", road: "#34444d", casing: "#4b4636", main: "#4f4831", mainCasing: "#6c5e38", edge: "rgba(0,0,0,.35)",
+      b: [["#38466a", "#2c3858", "#232d48"], ["#3d4264", "#313656", "#282c48"], ["#33505f", "#2a4352", "#223745"], ["#3d4953", "#323d46", "#29323a"], ["#36405a", "#2b344c", "#232a3f"]],
+      win: "#ffd27e", winOff: "#2a3346", tree: ["#2f5b46", "#244836"], trunk: "#4d3d2d", shadow: "rgba(0,0,0,.28)", wall: "#4a4440", wallR: "#3b3633", lantern: "#ffb347", dot: "#141b20", side: "#f3e1c4" }
+  };
+  var STALLS = [
+    { id: "ramen", name: "拉麵職人", icon: "🍜", col: "#d9822b", i: 13.35, j: 16.4, w: 1.5, d: 1.35, face: "i", lot: [13, 16] },
+    { id: "bfast", name: "好日早餐", icon: "🥪", col: "#d9a521", i: 16.3, j: 13.35, w: 1.35, d: 1.5, face: "j", lot: [16, 13] },
+    { id: "tea", name: "珍好喝", icon: "🧋", col: "#8a6bbf", i: 11.3, j: 11.3, w: 1.4, d: 1.4, face: "j", lot: [11, 11] },
+    { id: "bento", name: "阿嬤便當", icon: "🍱", col: "#5e9e4a", i: 18.4, j: 18.3, w: 1.4, d: 1.4, face: "i", lot: [18, 18] },
+    { id: "luwei", name: "夜貓滷味", icon: "🍢", col: "#c2577a", i: 18.4, j: 21.3, w: 1.4, d: 1.4, face: "i", lot: [18, 21] },
+    { id: "cafe", name: "小春咖啡", icon: "☕", col: "#8b5e3c", i: 21.3, j: 18.4, w: 1.4, d: 1.4, face: "j", lot: [21, 18] }
+  ];
+  var DOTS = [[8.6, 8.2, "#d9822b"], [10.8, 7.4, "#5e9e4a"], [7.2, 10.9, "#8a6bbf"], [6.3, 7.7, "#d9a521"], [9.4, 5.6, "#c2577a"], [5.2, 9.8, "#8b5e3c"], [12.2, 8.6, "#d9a521"]];
+  var PIG = [15.5, 16.4];
+
+  function pigSVG(x, y, s, night) {
+    return '<g transform="translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') scale(' + (s || 1) + ')">' +
+      (night ? '<circle cx="0" cy="-30" r="16" fill="#ffb347" opacity=".16"/>' : '') +
+      '<ellipse cx="0" cy="0" rx="21" ry="9" fill="none" stroke="#f26b4f" stroke-opacity=".6" stroke-width="2"/>' +
+      '<ellipse cx="0" cy="0" rx="11" ry="4" fill="rgba(0,0,0,.18)"/>' +
+      '<ellipse cx="-5" cy="-2" rx="3.2" ry="2" fill="#e8724f"/><ellipse cx="5" cy="-2" rx="3.2" ry="2" fill="#e8724f"/>' +
+      '<path d="M-11-20l3.5-7 4 5.5zM11-20l-3.5-7-4 5.5z" fill="#ff8a65"/>' +
+      '<ellipse cx="0" cy="-13" rx="13" ry="12" fill="#ff9d7a"/>' +
+      '<ellipse cx="0" cy="-7" rx="8" ry="5" fill="#ffd0bb" opacity=".55"/>' +
+      '<path d="M0-38c3 3.5 4 6 2.6 9 2.6-1.2 4.2.6 3.4 3.4H-6c-.8-2.6.6-4.6 3.2-3.6C-4-32-3-34.5 0-38z" fill="#ffa42e"/>' +
+      '<path d="M0-33c1.6 2 2 3.6 1 5.6h-2.4c-.8-1.6-.4-3.4 1.4-5.6z" fill="#ffe08a"/>' +
+      '<ellipse cx="0" cy="-11" rx="5" ry="3.6" fill="#ffc3a9"/>' +
+      '<circle cx="-1.8" cy="-11" r=".95" fill="#8a3f2c"/><circle cx="1.8" cy="-11" r=".95" fill="#8a3f2c"/>' +
+      '<circle cx="-5" cy="-16" r="1.8" fill="#2b1d1a"/><circle cx="5" cy="-16" r="1.8" fill="#2b1d1a"/>' +
+      '<circle cx="-4.4" cy="-16.6" r=".6" fill="#fff"/><circle cx="5.6" cy="-16.6" r=".6" fill="#fff"/>' +
+      '<ellipse cx="-8.5" cy="-11" rx="2.2" ry="1.3" fill="#ff6f61" opacity=".45"/><ellipse cx="8.5" cy="-11" rx="2.2" ry="1.3" fill="#ff6f61" opacity=".45"/>' +
+      '</g>';
+  }
+
+  var uidN = 0;
+  function town(o) {
+    var pal = PAL[o.pal || "day"], night = !!pal.lantern;
+    var W = 284, H = 634, TW = 44, TH = 22, C = 15, cx = o.cx, cy = o.cy, uid = "tw" + (++uidN);
+    var R = rng(o.seed || 11), anchors = {}, lights = "";
+    function P(i, j, h) { return [cx + (i - j) * TW / 2, cy + (i + j - 2 * C) * TH / 2 - (h || 0)]; }
+    function f(p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }
+    var E = ' stroke="' + pal.edge + '" stroke-width=".6" stroke-linejoin="round"';
+    function poly(ps, fill, ex) { return '<polygon points="' + ps.map(f).join(" ") + '" fill="' + fill + '"' + (ex || "") + "/>"; }
+    function quad(i0, j0, i1, j1, fill, ex) { return poly([P(i0, j0), P(i1, j0), P(i1, j1), P(i0, j1)], fill, ex); }
+    function vis(i, j) { var p = P(i, j); return p[0] > -90 && p[0] < W + 90 && p[1] > -70 && p[1] < H + 70; }
+
+    var ground = quad(-30, -30, 60, 60, pal.ground), objs = [];
+    var taken = {}, stallBlocks = {};
+    STALLS.forEach(function (s) { taken[s.lot[0] + ":" + s.lot[1]] = 1; stallBlocks[Math.floor((s.lot[0] - 1) / 5) + ":" + Math.floor((s.lot[1] - 1) / 5)] = 1; });
+    for (var bi = -1; bi < 8; bi++) for (var bj = -1; bj < 8; bj++) {
+      var i0 = bi * 5 + 1, j0 = bj * 5 + 1;
+      if (!vis(i0 + 2, j0 + 2)) continue;
+      var park = !stallBlocks[bi + ":" + bj] && R() < 0.2;
+      ground += quad(i0 - .1, j0 - .1, i0 + 4.1, j0 + 4.1, park ? pal.park : pal.block);
+      if (park) { var n = 4 + Math.floor(R() * 3); for (var t = 0; t < n; t++) objs.push({ k: "tree", i: i0 + .6 + R() * 2.8, j: j0 + .6 + R() * 2.8, s: .8 + R() * .4 }); continue; }
+      for (var li = 0; li < 2; li++) for (var lj = 0; lj < 2; lj++) {
+        var a = i0 + li * 2, b = j0 + lj * 2;
+        if (taken[a + ":" + b]) continue;
+        if (R() < .14) { objs.push({ k: "tree", i: a + 1, j: b + 1, s: 1 }); continue; }
+        var w = 1.25 + R() * .55, d = 1.25 + R() * .55, h = 9 + Math.floor(R() * 4) * 6;
+        objs.push({ k: "box", i: a + (2 - w) / 2, j: b + (2 - d) / 2, w: w, d: d, h: h, c: pal.b[Math.floor(R() * pal.b.length)] });
+      }
+    }
+    var roads = "";
+    for (var k = -30; k <= 60; k += 5) { roads += quad(k - .08, -30, k + 1.08, 60, k === 15 ? pal.mainCasing : pal.casing) + quad(-30, k - .08, 60, k + 1.08, pal.casing); }
+    for (k = -30; k <= 60; k += 5) { roads += quad(k + .07, -30, k + .93, 60, k === 15 ? pal.main : pal.road) + quad(-30, k + .07, 60, k + .93, pal.road); }
+    for (var z = 0; z < 5; z++) roads += quad(14.2, 15.12 + z * .17, 14.9, 15.2 + z * .17, pal.casing);
+
+    STALLS.forEach(function (s) { objs.push({ k: "stall", s: s, i: s.i, j: s.j, w: s.w, d: s.d }); });
+    (o.dots || []).forEach(function (dt) { objs.push({ k: "dot", i: dt[0], j: dt[1], col: dt[2] }); });
+    if (o.pig) objs.push({ k: "pig", i: o.pig[0], j: o.pig[1] });
+    function depth(ob) { return (ob.k === "box" || ob.k === "stall") ? ob.i + ob.j + ob.w + ob.d - .2 : ob.k === "pig" ? ob.i + ob.j + 1 : ob.i + ob.j + .5; }
+    objs.sort(function (x, y) { return depth(x) - depth(y); });
+
+    function box(bx, nowin) {
+      var i = bx.i, j = bx.j, w = bx.w, d = bx.d, h = bx.h, c = bx.c;
+      var A = P(i, j, h), B = P(i + w, j, h), Cc = P(i + w, j + d, h), D = P(i, j + d, h), B0 = P(i + w, j), C0 = P(i + w, j + d), D0 = P(i, j + d);
+      var s = quad(i + .25, j + .1, i + w + .45, j + d + .15, pal.shadow);
+      s += poly([D, Cc, C0, D0], c[1], E) + poly([B, Cc, C0, B0], c[2], E) + poly([A, B, Cc, D], c[0], E);
+      if (!nowin && h >= 15) {
+        var rows = h >= 27 ? 2 : 1;
+        for (var r = 0; r < rows; r++) {
+          var h1 = 4 + r * 10, h2 = h1 + 4.5, tt;
+          for (tt = .22; tt + .28 <= w - .12; tt += .5) s += poly([P(i + tt, j + d, h1), P(i + tt + .28, j + d, h1), P(i + tt + .28, j + d, h2), P(i + tt, j + d, h2)], (!night || R() < .6) ? pal.win : pal.winOff);
+          for (tt = .22; tt + .28 <= d - .12; tt += .5) s += poly([P(i + w, j + tt, h1), P(i + w, j + tt + .28, h1), P(i + w, j + tt + .28, h2), P(i + w, j + tt, h2)], (!night || R() < .6) ? pal.win : pal.winOff, ' opacity=".85"');
+        }
+      }
+      return s;
+    }
+    function tree(tr) {
+      var p = P(tr.i, tr.j), x = p[0], y = p[1], s = tr.s || 1;
+      return '<ellipse cx="' + (x + 3).toFixed(1) + '" cy="' + (y + 1).toFixed(1) + '" rx="' + (7 * s).toFixed(1) + '" ry="' + (3.2 * s).toFixed(1) + '" fill="' + pal.shadow + '"/>' +
+        '<rect x="' + (x - 1.3).toFixed(1) + '" y="' + (y - 7 * s).toFixed(1) + '" width="2.6" height="' + (7 * s).toFixed(1) + '" rx="1" fill="' + pal.trunk + '"/>' +
+        '<circle cx="' + x.toFixed(1) + '" cy="' + (y - 12 * s).toFixed(1) + '" r="' + (7.5 * s).toFixed(1) + '" fill="' + pal.tree[1] + '"/>' +
+        '<circle cx="' + (x - 2 * s).toFixed(1) + '" cy="' + (y - 14 * s).toFixed(1) + '" r="' + (5.2 * s).toFixed(1) + '" fill="' + pal.tree[0] + '"/>';
+    }
+    function stall(s) {
+      var i = s.i, j = s.j, w = s.w, d = s.d, col = s.col, h = 15, isSel = o.sel === s.id, out = "";
+      if (isSel) { var c0 = P(i + w / 2, j + d / 2); out += '<ellipse cx="' + c0[0].toFixed(1) + '" cy="' + c0[1].toFixed(1) + '" rx="42" ry="21" fill="rgba(242,107,79,.16)" stroke="#f26b4f" stroke-width="2" stroke-dasharray="5 4"/>'; }
+      out += box({ i: i, j: j, w: w, d: d, h: h, c: [night ? mix(col, "#000000", .3) : mix(col, "#ffffff", .5), pal.wall, pal.wallR] }, true);
+      var ah = h - 3, drop = 5, ex = .38, q;
+      for (var kk = 0; kk < 4; kk++) {
+        var t0 = kk / 4, t1 = (kk + 1) / 4;
+        if (s.face === "j") q = [P(i + w * t0, j + d, ah), P(i + w * t1, j + d, ah), P(i + w * t1, j + d + ex, ah - drop), P(i + w * t0, j + d + ex, ah - drop)];
+        else q = [P(i + w, j + d * t0, ah), P(i + w, j + d * t1, ah), P(i + w + ex, j + d * t1, ah - drop), P(i + w + ex, j + d * t0, ah - drop)];
+        out += poly(q, kk % 2 ? pal.side : col, E);
+      }
+      var door = night ? "#ffcf7a" : mix(col, "#000000", .25);
+      if (s.face === "j") out += poly([P(i + w * .25, j + d, 0), P(i + w * .75, j + d, 0), P(i + w * .75, j + d, 8), P(i + w * .25, j + d, 8)], door, ' opacity=".9"');
+      else out += poly([P(i + w, j + d * .25, 0), P(i + w, j + d * .75, 0), P(i + w, j + d * .75, 8), P(i + w, j + d * .25, 8)], door, ' opacity=".9"');
+      if (night) {
+        var g = s.face === "j" ? P(i + w / 2, j + d + .5, 4) : P(i + w + .5, j + d / 2, 4);
+        lights += '<circle cx="' + g[0].toFixed(1) + '" cy="' + g[1].toFixed(1) + '" r="32" fill="url(#' + uid + 'g)"/>';
+        var l1 = s.face === "j" ? P(i + .12, j + d + ex, ah - drop - 2) : P(i + w + ex, j + .12, ah - drop - 2);
+        var l2 = s.face === "j" ? P(i + w - .12, j + d + ex, ah - drop - 2) : P(i + w + ex, j + d - .12, ah - drop - 2);
+        out += '<circle cx="' + l1[0].toFixed(1) + '" cy="' + l1[1].toFixed(1) + '" r="2.6" fill="#ff8a3d"/><circle cx="' + l2[0].toFixed(1) + '" cy="' + l2[1].toFixed(1) + '" r="2.6" fill="#ff8a3d"/>';
+      }
+      anchors[s.id] = P(i + w / 2, j + d / 2, h + 6);
+      if ((o.bubbles || []).indexOf(s.id) < 0) {
+        var p = P(i + w / 2, j + d / 2, h + 7), tw = s.name.length * 9.5 + 24, y0 = p[1] - (isSel ? 24 : 15);
+        out += '<rect x="' + (p[0] - tw / 2).toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + tw.toFixed(1) + '" height="15" rx="7.5" fill="' + col + '" stroke="#fff" stroke-width="1.2"/>' +
+          '<text x="' + p[0].toFixed(1) + '" y="' + (y0 + 10.7).toFixed(1) + '" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="Noto Sans TC, sans-serif">' + s.icon + " " + s.name + "</text>";
+      }
+      return out;
+    }
+    var body = "";
+    objs.forEach(function (ob) {
+      if (!vis(ob.i, ob.j)) return;
+      if (ob.k === "box") body += box(ob);
+      else if (ob.k === "tree") body += tree(ob);
+      else if (ob.k === "stall") body += stall(ob.s);
+      else if (ob.k === "dot") { var p = P(ob.i, ob.j); body += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.6" fill="' + ob.col + '" stroke="' + pal.dot + '" stroke-width="1.4"/>'; }
+      else if (ob.k === "pig") { var pp = P(ob.i, ob.j); body += pigSVG(pp[0], pp[1], 1, night); }
+    });
+    var defs = night ? '<defs><radialGradient id="' + uid + 'g"><stop offset="0" stop-color="#ffb347" stop-opacity=".5"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs>' : "";
+    var svg = '<svg class="town" viewBox="0 0 284 634" aria-hidden="true">' + defs + ground + roads + body + (night ? '<g style="mix-blend-mode:screen">' + lights + "</g>" : "") + "</svg>";
+    return { svg: svg, anchors: anchors };
+  }
+
+  // ---------- screens ----------
+  function sbar() { return '<div class="sb"><span>9:41</span><span class="isl"></span><span class="r"><span>•••</span><span class="bat"></span></span></div>'; }
+  function tabs(on) { var T = [["i-map", "地圖"], ["i-users", "約飯"], ["i-trophy", "排行榜"], ["i-user", "我的"]]; return '<div class="tabs">' + T.map(function (t, k) { return '<span class="' + (k === on ? "on" : "") + '"><svg class="ic"><use href="#' + t[0] + '"/></svg>' + t[1] + "</span>"; }).join("") + "</div>"; }
+  function bubble(a, html) { return '<div class="bub" style="left:' + a[0].toFixed(0) + "px;top:" + (a[1] - 2).toFixed(0) + 'px">' + html + "</div>"; }
+  var BUB = {
+    ramen: '<div class="bub-in"><span class="bub-ic" style="background:#fbe3cc">🍜</span><div><b>拉麵職人</b><small><span class="rv">再訪 86%</span> · 步行 3 分</small></div></div><div class="bub-row"><span class="av" style="--c:#4ea397">哲</span><span class="av" style="--c:#8a6bbf">M</span><span>阿哲、Mia 去過</span></div>',
+    bfast: '<div class="bub-in"><span class="bub-ic" style="background:#fbf0cf">🥪</span><div><b>好日早餐</b><small><span class="open">營業中</span> · 至 13:00</small></div></div><div class="bub-row"><span class="av" style="--c:#e0a92e">宜</span><span class="av" style="--c:#7aa6c2">J</span><span>2 人想約飯 · 12:10</span></div>'
+  };
+  var CATS = [["🍽", "全部"], ["🥪", "早餐"], ["🍱", "便當"], ["🍜", "麵食"], ["🍢", "小吃"], ["🧋", "飲料"]];
+  var DCARDS = [["🍜", "#fbe3cc", "拉麵職人", "再訪 86%", "步行 3 分 · $160–260"], ["🥪", "#fbf0cf", "好日早餐", "再訪 88%", "步行 4 分 · 至 13:00"]];
+  var NCARDS = [["🍢", "#c2577a", "夜貓滷味", "再訪 90%", "步行 6 分 · 至 01:00"], ["🍜", "#d9822b", "拉麵職人", "再訪 86%", "步行 3 分 · 至 21:30"]];
+  function card(c, night) { var bg = night ? "color-mix(in srgb," + c[1] + " 30%, var(--m-surface))" : c[1]; return '<div class="mcard"><span class="thumb" style="background:' + bg + '">' + c[0] + '</span><div style="min-width:0"><b>' + c[2] + '</b><small><span class="rv">' + c[3] + "</span></small><small>" + c[4] + "</small></div></div>"; }
+
+  function homeScreen(el, night) {
+    var t = town({ pal: night ? "night" : "day", cx: 142, cy: 285, bubbles: ["ramen", "bfast"], dots: DOTS, pig: PIG, seed: 11 });
+    el.innerHTML = t.svg + bubble(t.anchors.ramen, BUB.ramen) + bubble(t.anchors.bfast, BUB.bfast) + sbar() +
+      '<div class="hdr"><div class="me"><span class="me-av"><svg class="pigsvg" viewBox="0 0 48 48" width="30" height="30"><use href="#pigface"/></svg></span><div><small>' + (night ? "晚安" : "午安") + '，小安</small><b>Lv.7 · 🪙 1,250</b></div></div>' +
+      '<div class="srch"><svg class="ic" style="width:14px;height:14px"><use href="#i-search"/></svg>搜尋店名、料理…</div>' +
+      '<span class="rbtn"><svg class="ic"><use href="#i-bell"/></svg><i class="badge"></i></span></div>' +
+      '<div class="chiprow"><span class="mchip"><i class="pulse"></i>約飯雷達 · 附近 2 局</span><span class="mchip">' + (night ? "🌙 宵夜模式" : "營業中 ✓") + "</span></div>" +
+      '<div class="fabs" style="bottom:234px"><span class="fab"><svg class="ic"><use href="#i-compass"/></svg></span><span class="fab"><svg class="ic"><use href="#i-locate"/></svg></span></div>' +
+      '<div class="sheet" style="height:226px;padding-bottom:66px"><div class="grab"></div>' +
+      '<div class="cats">' + CATS.map(function (c, k) { return '<span class="cat' + (k === 0 ? " on" : "") + '"><i>' + c[0] + "</i>" + c[1] + "</span>"; }).join("") + "</div>" +
+      '<div class="sh-h"><b>' + (night ? "附近還開著 7 家" : "附近營業中 12 家") + '</b><span>依再訪率 ▾ · <svg class="ic" style="width:10px;height:10px;vertical-align:-1px"><use href="#i-dice"/></svg> 幫我選</span></div>' +
+      '<div class="cards">' + (night ? NCARDS : DCARDS).map(function (c) { return card(c, night); }).join("") + "</div></div>" + tabs(0);
+  }
+  function placeScreen(el) {
+    var t = town({ pal: "day", cx: 208, cy: 187, sel: "ramen", dots: DOTS, pig: PIG, seed: 11 });
+    el.innerHTML = t.svg + sbar() +
+      '<div class="top" style="top:32px"><span class="rbtn"><svg class="ic"><use href="#i-back"/></svg></span><span style="flex:1"></span><span class="rbtn"><svg class="ic"><use href="#i-share"/></svg></span></div>' +
+      '<div class="sheet" style="height:352px;padding-bottom:74px;gap:9px"><div class="grab"></div>' +
+      '<div class="row" style="gap:10px"><span class="thumb" style="width:52px;height:52px;background:#fbe3cc;font-size:26px">🍜</span><div style="flex:1;min-width:0"><b class="hn" style="font-size:17px;display:block">拉麵職人</b><small style="font-size:9.5px;color:var(--m-ink2)">拉麵 · $160–260 · 中原商圈</small>' +
+      '<div style="font-size:9.5px;margin-top:2px"><span class="open">● 營業中</span> · 至 21:30 · 步行 3 分</div></div>' +
+      '<span class="rbtn" style="width:34px;height:34px;box-shadow:none;background:var(--m-chip)"><svg class="ic" style="width:15px;height:15px"><use href="#i-heart"/></svg></span></div>' +
+      '<div class="stat3"><div><b class="rv">86%</b><small>會再訪 · 42 人</small></div><div><b>31</b><small>到店驗證</small></div><div><b>4.3</b><small>Google（另計）</small></div></div>' +
+      '<div class="row" style="align-items:flex-start;gap:7px;background:var(--m-chip);border-radius:12px;padding:7px 9px"><span class="av l" style="--c:#4ea397">哲</span><div style="font-size:9.5px;line-height:1.45"><b>阿哲</b> 上週去過 · 會再訪<br><span style="color:var(--m-ink2)">「湯頭很濃，叉燒很嫩」</span></div></div>' +
+      '<div class="chips"><span class="ch">招牌 豚骨拉麵 $210</span><span class="ch">辣味噌 $230</span></div>' +
+      '<div class="row" style="gap:7px;margin-top:auto"><button class="mbtn pri" style="flex:1" type="button"><svg class="ic"><use href="#i-nav"/></svg>出發 · 3 分</button><button class="mbtn sec" type="button"><svg class="ic"><use href="#i-users"/></svg>約飯</button></div>' +
+      "</div>" + tabs(0);
+  }
+  function checkinScreen(el) {
+    var t = town({ pal: "day", cx: 208, cy: 236, sel: "ramen", dots: DOTS, pig: [15.2, 16.9], seed: 11 });
+    el.innerHTML = t.svg + sbar() + '<div class="dim blur"></div>' +
+      '<div class="modal" style="top:78px"><div class="stamp"><div><i>🍜</i><b>拉麵職人</b><small>2026·11·20</small></div></div>' +
+      '<span class="coin">🪙 +20 Bites</span><p style="text-align:center;font-size:10px;color:var(--m-ink2)">第 3 次來訪 · 你是這裡第 2 名常客</p>' +
+      '<div class="lbl">一句話心得（必填）</div><div class="inp focus">今天叉燒特別嫩<span class="caret"></span></div>' +
+      '<div class="lbl">這次會再來嗎？</div><div class="rv3"><span class="on">會再訪</span><span>普通</span><span>不會</span></div>' +
+      '<div class="chips"><span class="ch ok">好吃 ✓</span><span class="ch">份量足</span><span class="ch">出餐快</span></div>' +
+      '<button class="mbtn pri" style="width:100%" type="button">送出 · 到店驗證</button></div>' + tabs(0);
+  }
+  document.querySelectorAll("[data-screen]").forEach(function (el) {
+    var k = el.getAttribute("data-screen");
+    try {
+      if (k === "home") homeScreen(el, false);
+      else if (k === "night") homeScreen(el, true);
+      else if (k === "place") placeScreen(el);
+      else if (k === "checkin") checkinScreen(el);
+    } catch (e) { console.error(e); }
+  });
+  document.querySelectorAll("[data-pig]").forEach(function (el) {
+    el.innerHTML = '<svg viewBox="0 0 92 100" width="92" height="100" aria-hidden="true"><polygon points="12,74 46,57 80,74 46,91" fill="#cfe5c1"/><polygon points="12,74 46,91 46,98 12,81" fill="#a9c99a"/><polygon points="80,74 46,91 46,98 80,81" fill="#94b886"/>' + pigSVG(46, 77, 1.5, false) + "</svg>";
+  });
+
+  // ---------- vote room demo ----------
+  (function () {
+    var scr = document.getElementById("voteScr"); if (!scr) return;
+    var base = [2, 1, 0], mine = -1, busy = false, names = ["拉麵職人", "阿嬤便當", "小春咖啡"];
+    var cards = Array.prototype.slice.call(scr.querySelectorAll(".vote"));
+    function counts() { return base.map(function (v, k) { return v + (mine === k ? 1 : 0); }); }
+    function render() {
+      var c = counts();
+      cards.forEach(function (el, k) { el.querySelector("[data-c]").textContent = c[k]; el.querySelector(".bar i").style.width = (c[k] / 5 * 100) + "%"; el.classList.toggle("mine", mine === k); });
+      scr.querySelector("[data-voted]").textContent = 3 + (mine >= 0 ? 1 : 0);
+      scr.querySelector("[data-me]").classList.toggle("avchk", mine >= 0);
+    }
+    cards.forEach(function (el, k) {
+      function act() { if (busy) return; mine = mine === k ? -1 : k; render(); }
+      el.addEventListener("click", act);
+      el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } });
+    });
+    scr.querySelector("[data-reveal]").addEventListener("click", function () {
+      if (busy) return; busy = true;
+      var c = counts(), max = Math.max.apply(null, c), tied = [];
+      c.forEach(function (v, k) { if (v === max) tied.push(k); });
+      var winner = tied[Math.floor(Math.random() * tied.length)], pool = tied.length > 1 ? tied : [0, 1, 2];
+      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      var steps = reduce ? 0 : 10 + pool.length * 2, seq = [], idx = 0, delay = 70;
+      for (var s = 0; s < steps; s++) seq.push(pool[s % pool.length]);
+      seq.push(winner);
+      (function tick() {
+        cards.forEach(function (x) { x.classList.remove("spin"); });
+        cards[seq[idx]].classList.add("spin"); idx++;
+        if (idx < seq.length) { delay *= 1.13; setTimeout(tick, delay); }
+        else setTimeout(function () { cards.forEach(function (x) { x.classList.remove("spin"); }); cards[winner].classList.add("win"); showWinner(winner, tied.length > 1); }, 380);
+      })();
+    });
+    function showWinner(k, tie) {
+      var w = scr.querySelector("[data-winner]");
+      w.querySelector("[data-wname]").textContent = names[k];
+      w.querySelector("[data-wsub]").textContent = (tie ? "平手，轉盤選出 · " : "") + "18:30 · 中原商圈 · " + (3 + (mine >= 0 ? 1 : 0)) + " 人";
+      var conf = w.querySelector(".conf"), cols = ["#f26b4f", "#f6c445", "#3c9a5c", "#8a6bbf", "#4ea397"]; conf.innerHTML = "";
+      for (var n = 0; n < 26; n++) { var i = document.createElement("i"); i.style.left = (Math.random() * 100) + "%"; i.style.background = cols[n % cols.length]; i.style.animationDelay = (Math.random() * .5) + "s"; conf.appendChild(i); }
+      w.classList.add("show");
+    }
+    scr.querySelector("[data-again]").addEventListener("click", function () { scr.querySelector("[data-winner]").classList.remove("show"); cards.forEach(function (x) { x.classList.remove("win", "spin"); }); mine = -1; busy = false; render(); });
+    render();
+    var secs = 12 * 60 + 34, cd = scr.querySelector("[data-cd]");
+    setInterval(function () { secs = secs > 0 ? secs - 1 : 12 * 60 + 34; cd.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); }, 1000);
+  })();
+
+  // ---------- decisions ----------
+  var DECS = [
+    { id: "core", q: "What is BiteMap's core promise?", why: "Navigation, the home screen and the build order all follow from this.", opts: [
+      { k: "A", t: "今天吃什麼，一起決定", d: "Decide where to eat fast, alone or with friends. Map, 約飯 and play all serve the decision.", rec: 1 },
+      { k: "B", t: "美食探險遊戲", d: "The town and characters come first; food discovery is the content of a game." },
+      { k: "C", t: "最可信的評價", d: "Trust first: verified visits, 再訪率, anti-fraud. Social and play later." },
+      { k: "D", t: "美食旅遊規劃", d: "Trips and itineraries first, built on the tourism data." }] },
+    { id: "nav", q: "Navigation", why: "Five tabs today; your sketch has four.", opts: [
+      { k: "A", t: "4 tabs: 地圖 · 約飯 · 排行榜 · 我的", d: "Explore becomes the map sheet and 排行榜; chats live in meal-ups; DMs under the bell.", rec: 1 },
+      { k: "B", t: "Keep 5: 探索 · 約飯 · 地圖 · 好友/聊天 · 個人", d: "No migration; Explore and Chat stay destinations." },
+      { k: "C", t: "3 tabs with a centre 約飯 button", d: "地圖 · ＋約飯 · 我的; rankings move into the map sheet." }] },
+    { id: "filter", q: "Where do category filters live on the map?", why: "Your sketch puts a rail of clay icons on the right edge.", opts: [
+      { k: "A", t: "In the bottom sheet, beside the list", d: "Thumb reach, keeps the map clear, filters sit by the results they change.", rec: 1 },
+      { k: "B", t: "Right-edge rail, as in the sketch", d: "Very visible and on-brand; covers about 15% of the map and competes with locate and compass." },
+      { k: "C", t: "Chips under the search bar", d: "Familiar from Google Maps; the top of the screen is a stretch one-handed." }] },
+    { id: "camera", q: "Default map camera", why: "Today: zoom 19 at 58°, so one building can fill the screen.", opts: [
+      { k: "A", t: "Diorama: zoom ≈18.2, 50°, narrow field of view", d: "Isometric toy look, 6–12 stalls in view; buildings lowered, stalls slightly oversized.", rec: 1 },
+      { k: "B", t: "Street level, as today", d: "Immersive and close to the pig; few places in view." },
+      { k: "C", t: "2D by default, 3D on demand", d: "Lightest and most familiar; loses the town on first open." }] },
+    { id: "chrome", q: "Style of the UI around the map", why: "The town is playful either way; this is about buttons, cards and sheets.", opts: [
+      { k: "A", t: "Soft toy: rounded, calm, Huninn headings, clay icons", d: "Friendly but quiet; the world carries the joy.", rec: 1 },
+      { k: "B", t: "Clean utility, as today", d: "Neutral and quick to build; feels like a different app from the town." },
+      { k: "C", t: "Full game HUD", d: "Bevels, outlines and bold colours like a mobile game; loud over the map." }] },
+    { id: "accent", q: "Action colour", why: "The sketch uses green for active states; the brand uses coral.", opts: [
+      { k: "A", t: "Coral for actions, leaf for open and success, butter for rewards", d: "Keeps the brand and gives every colour one job.", rec: 1 },
+      { k: "B", t: "Leaf green leads, coral for alerts", d: "Matches the sketch; a rebrand." },
+      { k: "C", t: "Decide later", d: "Keep today's colours until a dedicated design pass." }] },
+    { id: "bites", q: "What are Bites and BiteCard?", why: "Both are in the sketch; neither has rules yet.", opts: [
+      { k: "A", t: "Bites for helpful acts, spent on cosmetics; BiteCard = split bill and claimed coupons", d: "Holds no money, needs no licence; a payment partner can come later.", rec: 1 },
+      { k: "B", t: "BiteCard holds real money", d: "Needs an e-payment licence or partner from day one." },
+      { k: "C", t: "Leave both out for now", d: "Ship the loop first, add rewards after." }] },
+    { id: "nearby", q: "Showing other people on the map", why: "The sketch has a Nearby People toggle with characters walking around.", opts: [
+      { k: "A", t: "Counts at places, plus opt-in friend location", d: "Strangers see 「3 人想約飯」 on a stall; friends share live location for a set time.", rec: 1 },
+      { k: "B", t: "Public nearby characters, as sketched", d: "Lively, but shows strangers' positions: a safety risk for students." },
+      { k: "C", t: "No presence at all", d: "Safest and simplest; the town feels emptier." }] },
+    { id: "supply", q: "How do we fill the map?", why: "3 published places locally; FR §4.2 lets only admins add stores.", opts: [
+      { k: "A", t: "Campus first: OSM candidates and user suggestions, verified by admins", d: "Keeps the curated promise. Target 300 places near 中原. Suggestions need an FR change.", rec: 1 },
+      { k: "B", t: "Show OSM places now as unverified stalls", d: "Instant coverage; breaks 'only published places on the map'." },
+      { k: "C", t: "Admin-only, as today", d: "No FR change; slow." }] },
+    { id: "login", q: "Sign-in", why: "Google only today; most people in Taiwan sign in and share through LINE.", opts: [
+      { k: "A", t: "Add LINE Login, keep Google", d: "One-tap join from a LINE group invite; you create a LINE Developers channel.", rec: 1 },
+      { k: "B", t: "Google only", d: "No new setup; weaker invite conversion." }] },
+    { id: "travel", q: "AI travel planner and itinerary", why: "It serves a different user (tourists) and has no tab today.", opts: [
+      { k: "A", t: "Fold into saved lists as 美食行程", d: "Keeps the daily loop clean; trips start from places you saved.", rec: 1 },
+      { k: "B", t: "Keep it as its own area", d: "Separate entry point, more to maintain." },
+      { k: "C", t: "Pause it", d: "Hide until the core loop works." }] },
+    { id: "first", q: "Build first", why: "Each phase is roughly 3–5 days of worker time; supply can run alongside.", opts: [
+      { k: "A", t: "Phase A · Alive map", d: "Camera, signs and bubbles, nearby sheet, peek card, search, opening hours.", rec: 1 },
+      { k: "B", t: "Phase B · Decide together", d: "One-screen create, LINE share and login, vote room, push." },
+      { k: "C", t: "Phase C · Play and collect", d: "Check-ins, passport, characters, Bites." },
+      { k: "D", t: "Phase D · Grow the map", d: "OSM import, suggestions, verify tool." }] }
+  ];
+  var host = document.getElementById("decs"), state = {}, db = null, mode = "none", chain = {}, timers = {};
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  host.innerHTML = DECS.map(function (d) {
+    return '<div class="dec" id="dec-' + d.id + '"><div class="dec-h"><h3>' + esc(d.q) + '</h3><span class="st" data-st>Not decided</span></div><p class="why">' + esc(d.why) + '</p><div class="opts">' +
+      d.opts.map(function (o) { return '<label class="opt"><input type="radio" name="d-' + d.id + '" id="d-' + d.id + "-" + o.k + '" value="' + o.k + '"><span class="dot"></span><span class="t">' + (o.rec ? '<span class="rec">Recommended</span>' : "") + "<b>" + o.k + " · " + esc(o.t) + "</b><span>" + esc(o.d) + "</span></span></label>"; }).join("") +
+      '</div><textarea id="n-' + d.id + '" placeholder="Notes (optional)"></textarea></div>';
+  }).join("");
+  function setMode(m) {
+    mode = m; var el = document.getElementById("saveState"), txt = el.querySelector("span");
+    el.className = "save-state" + (m === "cloud" ? " cloud" : m === "local" || m === "slow" ? " local" : "");
+    txt.textContent = m === "cloud" ? "Saved to this page. I can read your picks from Claude Code." : m === "slow" ? "Can't reach saved picks yet. Your clicks are kept in this browser for now." : m === "local" ? "Saving in this browser only. Use Copy summary and paste it to me." : "Loading saved picks…";
+  }
+  function applyOne(id) {
+    var v = state[id] || {}, card = document.getElementById("dec-" + id);
+    if (v.choice) { var r = document.getElementById("d-" + id + "-" + v.choice); if (r) r.checked = true; }
+    var n = document.getElementById("n-" + id); if (n && document.activeElement !== n && typeof v.note === "string") n.value = v.note;
+    if (card) { card.classList.toggle("done", !!v.choice); var st = card.querySelector("[data-st]"); if (st) st.textContent = v.choice ? "Picked " + v.choice : "Not decided"; }
+    var cnt = DECS.filter(function (d) { return state[d.id] && state[d.id].choice; }).length;
+    document.getElementById("decCount").textContent = cnt + " of 12 decided";
+  }
+  function applyAll() { DECS.forEach(function (d) { applyOne(d.id); }); var g = document.getElementById("n-general"); if (state.general && document.activeElement !== g) g.value = state.general.note || ""; }
+  function save(id) {
+    try { localStorage.setItem("bm-decisions", JSON.stringify(state)); } catch (e) { }
+    if (!db) { if (mode !== "slow") setMode("local"); return; }
+    var v = state[id] || {}, body = { choice: v.choice || null, note: v.note || "", at: new Date().toISOString() };
+    chain[id] = (chain[id] || Promise.resolve()).then(function () { return db.doc("decisions/" + id).set(body); }).catch(function () { setMode("local"); });
+  }
+  host.addEventListener("change", function (e) {
+    var t = e.target; if (t.type !== "radio") return;
+    var id = t.name.slice(2); state[id] = state[id] || {}; state[id].choice = t.value; applyOne(id); save(id);
+  });
+  function onNote(id, val) { state[id] = state[id] || {}; state[id].note = val; clearTimeout(timers[id]); timers[id] = setTimeout(function () { save(id); }, 700); }
+  host.addEventListener("input", function (e) { var t = e.target; if (t.tagName === "TEXTAREA") onNote(t.id.slice(2), t.value); });
+  document.getElementById("n-general").addEventListener("input", function (e) { onNote("general", e.target.value); });
+  try { var saved = JSON.parse(localStorage.getItem("bm-decisions") || "{}"); if (saved && typeof saved === "object") state = saved; } catch (e) { }
+  applyAll();
+  (async function () {
+    var api = null;
+    try { api = (window.claude && window.claude.use) ? await window.claude.use("db") : null; } catch (e) { api = null; }
+    if (!api) { setMode("local"); return; }
+    db = api;
+    var first = true, slow = setTimeout(function () { setMode("slow"); }, 10000);
+    db.collection("decisions").onSnapshot(function (snap) {
+      if (!snap.metadata.fromCache) clearTimeout(slow);
+      var seen = {};
+      snap.docs.forEach(function (d) { var v = d.data(); if (!v) return; seen[d.id] = 1; state[d.id] = { choice: v.choice || null, note: v.note || "" }; });
+      if (first) { first = false; Object.keys(state).forEach(function (id) { if (!seen[id] && (state[id].choice || state[id].note)) save(id); }); }
+      applyAll(); setMode("cloud");
+    }, function () { clearTimeout(slow); db = null; setMode("local"); });
+  })();
+  document.getElementById("copyBtn").addEventListener("click", function () {
+    var lines = ["BiteMap decisions (" + new Date().toISOString().slice(0, 10) + "):"];
+    DECS.forEach(function (d) {
+      var v = state[d.id] || {}, o = d.opts.filter(function (x) { return x.k === v.choice; })[0];
+      lines.push("- " + d.q + ": " + (o ? o.k + " · " + o.t : "(open)") + (v.note ? " | note: " + v.note : ""));
+    });
+    if (state.general && state.general.note) lines.push("- Other: " + state.general.note);
+    var text = lines.join("\n"), out = document.getElementById("copyOut"), msg = document.getElementById("copyMsg");
+    out.value = text; out.hidden = false;
+    function fallback() { out.focus(); out.select(); msg.textContent = "Selected. Copy it and paste it to me."; }
+    try { navigator.clipboard.writeText(text).then(function () { msg.textContent = "Copied. Paste it to me in Claude Code."; }, fallback); } catch (e) { fallback(); }
+  });
+})();
+</script>
+
+</body></html>
