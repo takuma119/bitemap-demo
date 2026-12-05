@@ -7,14 +7,17 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import {
+  DbSessionStore,
   MemorySessionStore,
   readCookie,
   SESSION_COOKIE,
   sessionCookieOptions,
   type SessionStore,
 } from './auth/session';
+import type { SmsAdapter } from './auth/sms';
 import { realClock } from './clock';
 import type { Clock } from '@bitemap/shared';
+import { createTestDb, type DbHandle } from './db';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
 import { createContextFactory } from './trpc/context';
@@ -31,6 +34,16 @@ export interface BuildAppOptions {
   cookieSecure?: boolean;
   /** Directory holding the built SPA (`index.html` at its root). */
   webDist?: string;
+  /** Database handle; defaults to a fresh in-memory test DB (required in production). */
+  db?: DbHandle;
+  /** SMS adapter; defaults to the dev adapter. */
+  sms?: SmsAdapter;
+  /** HMAC key for OTP hashes; defaults to a fixed dev pepper (required in production). */
+  otpPepper?: string;
+  /** D4 demo builds: every issued OTP equals this. */
+  otpFixedCode?: string | null;
+  /** Coarse per-IP backstop on the auth endpoints. */
+  authRateLimit?: { max: number; timeWindowMs: number };
 }
 
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
@@ -42,10 +55,23 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   const clock = opts.clock ?? realClock;
   const cookieSecure = opts.cookieSecure ?? nodeEnv === 'production';
-  const sessionStore = opts.sessionStore ?? new MemorySessionStore();
+  const ownDb = opts.db === undefined;
+  if (ownDb && nodeEnv === 'production') {
+    throw new Error('buildApp needs an explicit db in production');
+  }
+  const h = opts.db ?? createTestDb();
+  // Existing route tests build an app without a DB; keep them on the in-memory
+  // store until the DB-backed auth wiring lands. With `db`, use the real store.
+  const sessionStore =
+    opts.sessionStore ?? (opts.db ? new DbSessionStore(opts.db, clock) : new MemorySessionStore());
   const hub = new EventHub({ clock });
 
   const app = Fastify({ logger: opts.logger ?? false });
+  if (ownDb) {
+    app.addHook('onClose', () => {
+      h.close();
+    });
+  }
 
   void app.register(cookie);
 
@@ -85,7 +111,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     prefix: '/api/trpc',
     trpcOptions: {
       router: appRouter,
-      createContext: createContextFactory({ sessionStore, hub }),
+      createContext: createContextFactory({ sessionStore, hub, h, clock }),
     },
   });
 

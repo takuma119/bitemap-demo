@@ -9,9 +9,22 @@ const streamInput = z
   })
   .nullish();
 
+/** Placeholder resolver: WP1.1's implementing worker replaces the auth bodies. */
+function notImplemented(): never {
+  throw new Error('not implemented');
+}
+
 export const appRouter = router({
   health: router({
     ping: publicProcedure.query(() => ({ ok: true as const })),
+  }),
+  auth: router({
+    requestOtp: publicProcedure.input(z.object({ phone: z.string() })).mutation(notImplemented),
+    verifyOtp: publicProcedure
+      .input(z.object({ phone: z.string(), code: z.string() }))
+      .mutation(notImplemented),
+    session: publicProcedure.query(notImplemented),
+    logout: userProcedure.mutation(notImplemented),
   }),
   me: router({
     whoami: publicProcedure.query(({ ctx }) =>

@@ -1,36 +1,94 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import type { Clock } from '@bitemap/shared';
+
+import type { DbHandle } from '../db';
+
 /** The session cookie's name (`rules.md` §1). */
 export const SESSION_COOKIE = 'bm_sid';
 
 /** 30-day rolling expiry, in seconds. */
 export const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
 
+/** What a successful session lookup reports to the request context. */
+export interface SessionLookup {
+  userId: string;
+  sessionId: string;
+  expiresAt: number;
+  /** True when this lookup extended the rolling expiry. */
+  refreshed: boolean;
+}
+
 /** Opaque session tokens, stored only as a hash. WP1 swaps in the DB store. */
 export interface SessionStore {
   /** Creates a session for a user and returns the raw token exactly once. */
-  create(userId: string): string;
-  lookup(token: string): { userId: string } | null;
+  create(userId: string, meta?: { userAgent?: string | null }): string;
+  lookup(token: string): SessionLookup | null;
   delete(token: string): void;
+}
+
+/** The sha256 hex stored in `sessions.token_hash`; the raw token is never stored. */
+export function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 /** In-memory store keyed by `sha256(token)`; raw tokens are never stored or logged. */
 export class MemorySessionStore implements SessionStore {
   private readonly sessions = new Map<string, { userId: string }>();
 
-  create(userId: string): string {
+  create(userId: string, meta?: { userAgent?: string | null }): string {
+    void meta;
     const token = randomBytes(32).toString('base64url');
-    this.sessions.set(hashToken(token), { userId });
+    this.sessions.set(hashSessionToken(token), { userId });
     return token;
   }
 
-  lookup(token: string): { userId: string } | null {
-    const record = this.sessions.get(hashToken(token));
-    return record ? { userId: record.userId } : null;
+  lookup(token: string): SessionLookup | null {
+    const tokenHash = hashSessionToken(token);
+    const record = this.sessions.get(tokenHash);
+    return record
+      ? {
+          userId: record.userId,
+          sessionId: tokenHash,
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          refreshed: false,
+        }
+      : null;
   }
 
   delete(token: string): void {
-    this.sessions.delete(hashToken(token));
+    this.sessions.delete(hashSessionToken(token));
+  }
+}
+
+/**
+ * Database-backed session store: 30-day rolling expiry, extended at most once
+ * per `SESSION_EXTEND_MIN_INTERVAL_MS`. Reads the injectable clock, never
+ * `Date.now()`.
+ */
+export class DbSessionStore implements SessionStore {
+  private readonly h: DbHandle;
+  private readonly clock: Clock;
+
+  constructor(h: DbHandle, clock: Clock) {
+    this.h = h;
+    this.clock = clock;
+  }
+
+  create(userId: string, meta?: { userAgent?: string | null }): string {
+    void userId;
+    void meta;
+    throw new Error('not implemented');
+  }
+
+  lookup(token: string): SessionLookup | null {
+    void token;
+    throw new Error('not implemented');
+  }
+
+  delete(token: string): void {
+    void token;
+    throw new Error('not implemented');
   }
 }
 
@@ -60,8 +118,4 @@ export function sessionCookieOptions(secure: boolean) {
     maxAge: SESSION_MAX_AGE_S,
     secure,
   };
-}
-
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
 }

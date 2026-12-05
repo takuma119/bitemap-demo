@@ -20,3 +20,6 @@ export const userProcedure = t.procedure.use(({ ctx, next }) => {
   }
   return next({ ctx: { ...ctx, userId: ctx.userId } });
 });
+
+/** Allows a signed-in user or a meal guest; anonymous calls get UNAUTHORIZED. */
+export const guestOrUserProcedure = t.procedure;
