@@ -5,6 +5,7 @@ export * from './clock';
 export * from './creature/compose';
 export * from './constants';
 export * from './geo';
+export * from './hours';
 export * from './ids';
 export * from './schemas';
 export * from './time';
