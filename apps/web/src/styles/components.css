@@ -3186,6 +3186,23 @@
 :root[data-parity] .bm-contrib {
   display: none;
 }
+/* WP2.2: the card's edit link and creator line live in the contribution block;
+   營業時間正確 sits in v5's content and is hidden from parity captures. */
+.bm-contrib-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.bm-hours-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+:root[data-parity] .bm-parity-hide {
+  display: none;
+}
 
 /* street (v2): the ramen bubble is v2's width */
 .bubble.st2 {
@@ -3673,6 +3690,138 @@
 .bm-map-ui .scrim,
 .bm-map-ui .modal {
   pointer-events: auto;
+}
+
+/* WP2.2 contribution map overlays: the shared map stays pannable, their own
+   chrome opts back in through `.bm-map-ui`. */
+.bm-app .ph-view[data-screen='place-new'],
+.bm-app .ph-view[data-screen='place-pin'] {
+  pointer-events: none;
+}
+.bm-centre-pin {
+  position: absolute;
+  z-index: 22;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  color: var(--c-coral-hi);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgb(40 30 10 / 0.25));
+}
+.bm-centre-ring {
+  position: absolute;
+  z-index: 21;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--c-coral-hi);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c-coral-hi) 12%, transparent);
+  pointer-events: none;
+}
+.bm-longpin {
+  position: absolute;
+  z-index: 24;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.bm-longpin-pin {
+  color: var(--c-coral-hi);
+  filter: drop-shadow(0 3px 4px rgb(40 30 10 / 0.25));
+}
+.bm-longpin .pill {
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.bm-form-sheet {
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.bm-form-sheet::-webkit-scrollbar {
+  display: none;
+}
+.bm-form-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bm-pin-sheet {
+  gap: 10px;
+}
+.bm-hours-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bm-hours-row {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--c-line);
+}
+.bm-hours-row:first-of-type {
+  border-top: 0;
+}
+.bm-hours-day {
+  text-align: center;
+}
+.bm-hours-val {
+  text-align: left;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.bm-hours-val.closed {
+  color: var(--c-ink-3);
+}
+.bm-hours-wheels {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.bm-hours-dash {
+  font-weight: 700;
+}
+.bm-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-line);
+}
+.bm-history-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.bm-history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.bm-history-main b {
+  font-size: 14px;
+}
+.bm-error {
+  color: var(--c-coral-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bm-danger {
+  align-self: flex-start;
+  color: var(--c-coral-text);
 }
 .bm-chip-x {
   display: inline-flex;

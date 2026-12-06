@@ -7,6 +7,9 @@ import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
+import { PlaceEditScreen } from '../screens/places/PlaceEditScreen';
+import { PlaceNewScreen } from '../screens/places/PlaceNewScreen';
+import { PlacePinScreen } from '../screens/places/PlacePinScreen';
 import { Page, TabBar } from '../ui';
 import { SCREEN_BY_ID, TAB_TARGETS } from './screens';
 import type { ScreenMeta } from './screens';
@@ -40,10 +43,21 @@ function Placeholder({ screen, hasTab = false }: { screen: ScreenMeta; hasTab?: 
   );
 }
 
+const PLACE_SCREENS: Record<string, () => ReactNode> = {
+  'place-new': PlaceNewScreen,
+  'place-edit': PlaceEditScreen,
+  'place-pin': PlacePinScreen,
+};
+
+/** Map overlays that draw only their own chrome above the shared map. */
+const MAP_EXTRA_SCREENS = new Set(['place-new', 'place-pin']);
+
 function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean }) {
   // Only the map screens themselves draw map chrome; an overlay renders its
   // own content above the base map screen.
   if (screen.id === 'comments-list') return <CommentsListScreen />;
+  const PlaceScreen = PLACE_SCREENS[screen.id];
+  if (PlaceScreen !== undefined) return <PlaceScreen />;
   return screen.id.startsWith('map-') ? (
     <MapScreen screen={screen} />
   ) : (
@@ -115,6 +129,11 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   }
 
   const base = found.base ? SCREEN_BY_ID.get(found.base) : undefined;
+  // The contribution map overlays use `base: 'map-home'` only so
+  // `isMapScreen` keeps the shared map mounted; they draw their own chrome and
+  // must not render the home screen or a blocking scrim underneath.
+  const isMapExtra = MAP_EXTRA_SCREENS.has(found.id);
+  const drawsBase = base !== undefined && !isMapExtra;
 
   const goBack = () => {
     if (!base) return;
@@ -130,7 +149,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   return (
     <>
       <div className="ph-view" data-screen={found.id}>
-        {base ? (
+        {base !== undefined && drawsBase ? (
           <>
             <div className="ph-base" inert>
               <ScreenBody screen={base} hasTab={base.tab !== null} />
@@ -150,9 +169,9 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
             />
           </>
         ) : null}
-        <ScreenBody screen={found} hasTab={!base && found.tab !== null} />
+        <ScreenBody screen={found} hasTab={!drawsBase && found.tab !== null} />
       </div>
-      {!base && found.tab ? (
+      {!drawsBase && found.tab ? (
         <TabBar
           current={found.tab}
           onSelect={(tab) => {

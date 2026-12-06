@@ -97,11 +97,12 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     retry: false,
   });
   const userId = session.data?.userId ?? null;
+  const onboarded = session.data?.onboardingDone === true;
 
   // 示範位置 is server state; the map opts into it while this screen is visible.
   const demoQuery = useQuery({
     ...trpc.demo.get.queryOptions(),
-    enabled: visible && userId !== null,
+    enabled: visible && userId !== null && onboarded,
     retry: false,
   });
   const demoState = demoQuery.data ?? null;
@@ -220,16 +221,20 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     map.setStyle(buildMapStyle(styleMode));
   }, [map, styleMode]);
 
+  // place-new and place-pin own the camera (they fly to their own point and
+  // pad the map), so the browse-preset ease must not fight them.
+  const screenOwnsCamera = screenId === 'place-new' || screenId === 'place-pin';
+
   // Ease to the camera preset for the current presentation.
   useEffect(() => {
-    if (map === null || !mapReady) return;
+    if (map === null || !mapReady || screenOwnsCamera) return;
     const center = mapCenter(fix, town, mode);
     const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
     // A joystick walk emits fixes every frame: follow instantly, as real GPS
     // would, instead of restarting a 650 ms ease each time.
     const durationMs = fix?.spoofed === true ? 0 : 650;
     easeToPreset(map, preset, center, { durationMs });
-  }, [map, mapReady, mode, fix, town]);
+  }, [map, mapReady, mode, fix, town, screenOwnsCamera]);
 
   // Browse maps tilt into the street camera past zoom 19.
   useEffect(() => {
@@ -257,6 +262,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       onFix: (next) => setFix(next),
       onPermission: (next) => setPermission(next),
       readDemo: async () => {
+        // `demo.get` reads the profile row; users who have not finished
+        // onboarding have none and the query 404s.
+        if (!onboarded) return null;
         const state = await queryClient.fetchQuery(trpc.demo.get.queryOptions());
         return state;
       },
@@ -268,7 +276,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       source.stop();
       demoSourceRef.current = null;
     };
-  }, [visible, queryClient, trpc]);
+  }, [visible, onboarded, queryClient, trpc]);
 
   // Server state changes (settings, another tab) switch the source live.
   useEffect(() => {

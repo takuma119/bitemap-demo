@@ -172,6 +172,7 @@ export function MapPlaceSheet() {
     }),
   );
   const report = useMutation(trpc.places.report.mutationOptions());
+  const confirm = useMutation(trpc.places.confirmHours.mutationOptions());
 
   const detailKey = trpc.places.get.queryKey(detailInput);
   const vote = useMutation(
@@ -272,6 +273,33 @@ export function MapPlaceSheet() {
     setReportKind(null);
     setNote('');
     setReportOpen(true);
+  };
+
+  const confirmHours = () => {
+    if (!signedIn) {
+      void navigate('/onboard-phone');
+      return;
+    }
+    if (id === null) return;
+    confirm.mutate(
+      { id },
+      {
+        onSuccess: () => {
+          void queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() });
+          setToast('謝謝確認');
+        },
+        onError: () => setToast('確認失敗，請再試一次'),
+      },
+    );
+  };
+
+  const openEdit = () => {
+    if (!signedIn) {
+      void navigate('/onboard-phone');
+      return;
+    }
+    if (id === null) return;
+    void navigate(`/place-edit?id=${encodeURIComponent(id)}`);
   };
 
   const toggleTag = (tagKey: CrowdTag, on: boolean) => {
@@ -386,14 +414,24 @@ export function MapPlaceSheet() {
             <span>
               <Icon name="clock" className="ic-s" /> {hoursText(place)}
             </span>
-            <button
-              type="button"
-              className="link u"
-              style={{ fontSize: 13.5 }}
-              onClick={openReport}
-            >
-              時間不對
-            </button>
+            <span className="bm-hours-links">
+              <button
+                type="button"
+                className="link u bm-parity-hide"
+                style={{ fontSize: 13.5 }}
+                onClick={confirmHours}
+              >
+                營業時間正確
+              </button>
+              <button
+                type="button"
+                className="link u"
+                style={{ fontSize: 13.5 }}
+                onClick={openReport}
+              >
+                時間不對
+              </button>
+            </span>
           </span>
           {place.latestFriendStamp === null ? null : (
             <span className="social pl-l">
@@ -404,6 +442,14 @@ export function MapPlaceSheet() {
         </div>
         <PlacePhotos place={place} />
         <div className="bm-contrib">
+          <div className="bm-contrib-links">
+            <button type="button" className="link u" onClick={openEdit}>
+              編輯資訊
+            </button>
+            {place.source === 'user' && place.createdByName !== null ? (
+              <span className="muted">{`由${place.createdByName}新增`}</span>
+            ) : null}
+          </div>
           <div className="chips">
             {place.tags.map((tag) => {
               const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;

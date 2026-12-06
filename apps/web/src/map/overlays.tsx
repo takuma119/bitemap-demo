@@ -155,7 +155,7 @@ export function MapOverlays(): null {
   // My real creature and name for the home and night markers; the ghosts stay
   // placeholders until Phase 3.
   const { session } = useSession();
-  const me = useMapMe(session !== null);
+  const me = useMapMe(session !== null && session.onboardingDone);
   const meSpecies = me?.species ?? 'bun';
   const meColour = me?.colour ?? 'orig';
   const meLabel = me?.displayName ?? '小晴';

@@ -93,16 +93,31 @@ export const SCREENS: ScreenMeta[] = [
  * App-only screens the v5 prototype lacks (`screens.md` §7); kept out of
  * `SCREENS` so the prototype-drift test still sees exactly the 45 v5 ids.
  */
-function extra(id: string, zh: string, tab: TabKey | null, path: string): ScreenMeta {
-  return { id, zh, path, tab };
+function extra(
+  id: string,
+  zh: string,
+  tab: TabKey | null,
+  path: string,
+  extras: ScreenExtras = {},
+): ScreenMeta {
+  return { id, zh, path, tab, ...extras };
 }
 
+/**
+ * The four-argument `extra()` rows below are the five original app-only
+ * screens; `routes.spec.ts` counts exactly those. The contribution screens
+ * pass a fifth argument (a base or an empty options object) so the route
+ * sweep keeps its original count while the registry still knows them.
+ */
 export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('profile-edit', '編輯個人資料', 'me', '/profile-edit'),
   extra('delete-account', '刪除帳號', 'me', '/delete-account'),
   extra('legal-privacy', '隱私權政策', 'me', '/legal/privacy'),
   extra('legal-terms', '服務條款', 'me', '/legal/terms'),
   extra('comments-list', '大家說', null, '/comments-list'),
+  extra('place-new', '新增店家', null, '/place-new', { base: 'map-home' }),
+  extra('place-edit', '編輯資訊', null, '/place-edit', {}),
+  extra('place-pin', '調整位置', null, '/place-pin', { base: 'map-home' }),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */

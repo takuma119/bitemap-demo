@@ -24,6 +24,7 @@ import { useMapFilters } from '../../map/filters';
 import { browseOrigin } from './browse';
 import { MapDiceSheet } from './MapDiceSheet';
 import { MapHalfSheet } from './MapHalfSheet';
+import { MapLongPress } from './MapLongPress';
 import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
 import type { MapMe } from './useMapMe';
@@ -245,6 +246,7 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
           ))}
         </div>
       </div>
+      {signedIn ? <MapLongPress /> : null}
     </>
   );
 }

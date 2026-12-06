@@ -237,6 +237,10 @@ export function MapSearchSheet() {
           onCuisine={openCuisine}
           onLocation={openLocation}
           onNewPlace={() => {
+            if (!signedIn) {
+              void navigate('/onboard-phone');
+              return;
+            }
             void navigate(`/place-new?name=${encodeURIComponent(trimmed)}`);
           }}
         />

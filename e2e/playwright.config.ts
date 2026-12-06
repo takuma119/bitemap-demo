@@ -6,10 +6,24 @@ import process from 'node:process';
 import { chromiumFlags } from './chromium-flags';
 import { PARITY_NOW_MS } from './lib/parity-data-constants';
 
+/**
+ * The contribution journey runs on its own mock-world instance whose clock is
+ * frozen at the Monday noon the page clock uses. Open/closed labels and 至
+ * HH:MM are server-computed, so without this a run at 04:00 Taipei would see a
+ * place with 11:00–20:00 hours as closed. The default mock-world instance keeps
+ * the real clock because the other specs rank against the world it seeded.
+ *
+ * The contribution ports derive from the prefixed base ports, so two workers
+ * using different `PORT`/`WEB_PORT` pairs never share a server.
+ */
+const E2E_NOW_MS = Date.parse('2026-12-07T12:08:00+08:00');
+
 const apiPort = process.env.PORT ?? '5181';
 const webPort = process.env.WEB_PORT ?? '5180';
 const parityApiPort = process.env.PARITY_API_PORT ?? '5193';
 const parityWebPort = process.env.PARITY_WEB_PORT ?? '5192';
+const contribApiPort = process.env.CONTRIB_API_PORT ?? String(Number(apiPort) + 2);
+const contribWebPort = process.env.CONTRIB_WEB_PORT ?? String(Number(webPort) + 2);
 
 const baseURL = `http://127.0.0.1:${webPort}`;
 const serverHealthURL = `http://127.0.0.1:${apiPort}/healthz`;
@@ -18,9 +32,14 @@ const serverHealthURL = `http://127.0.0.1:${apiPort}/healthz`;
 const parityBaseURL = `http://127.0.0.1:${parityWebPort}`;
 const parityHealthURL = `http://127.0.0.1:${parityApiPort}/healthz`;
 
+/** The contribution instance: a mock world with the page's frozen noon. */
+const contribBaseURL = `http://127.0.0.1:${contribWebPort}`;
+const contribHealthURL = `http://127.0.0.1:${contribApiPort}/healthz`;
+
 /** A throwaway DB per port; `db:reset` (re)creates it before the server starts. */
 const e2eDbPath = join(tmpdir(), `bitemap-e2e-${apiPort}.db`);
 const parityDbPath = join(tmpdir(), `bitemap-e2e-${parityApiPort}.db`);
+const contribDbPath = join(tmpdir(), `bitemap-e2e-contrib-${contribApiPort}.db`);
 
 function envWith(extra: Record<string, string>): Record<string, string> {
   const inherited = Object.entries(process.env).filter(
@@ -48,9 +67,17 @@ export default defineConfig({
     {
       name: 'chromium',
       // Parity-data specs run only in their own project (against the parity
-      // servers), never against the default mock-world instance.
-      testIgnore: '**/*.parity-data.spec.ts',
+      // servers), and the contribution journey runs with its frozen clock.
+      testIgnore: ['**/*.parity-data.spec.ts', '**/place-contrib.spec.ts'],
       use: {
+        launchOptions: { args: [...chromiumFlags] },
+      },
+    },
+    {
+      name: 'contrib',
+      testMatch: '**/place-contrib.spec.ts',
+      use: {
+        baseURL: contribBaseURL,
         launchOptions: { args: [...chromiumFlags] },
       },
     },
@@ -116,6 +143,33 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
       env: envWith({ WEB_PORT: parityWebPort, PORT: parityApiPort }),
+    },
+    {
+      command:
+        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts',
+      url: contribHealthURL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({
+        HOST: '127.0.0.1',
+        PORT: contribApiPort,
+        NODE_ENV: 'test',
+        DEV_AUTH: '1',
+        DB_PATH: contribDbPath,
+        FIXED_NOW_MS: String(E2E_NOW_MS),
+      }),
+    },
+    {
+      // The third Vite instance for this checkout also needs the lock bypass.
+      command: 'pnpm --filter @bitemap/web exec vite --bypass-lock',
+      url: contribBaseURL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({ WEB_PORT: contribWebPort, PORT: contribApiPort }),
     },
   ],
 });
