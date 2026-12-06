@@ -1,8 +1,14 @@
 import {
+  DEMO_SPOT_NEAR_RADIUS_M,
+  TITLES,
   budgetBand as budgetBandSchema,
   colour as colourSchema,
+  deleteAccountInput,
+  haversineM,
   levelForXp,
+  profileUpdateInput,
   species as speciesSchema,
+  taipeiDay,
   tasteTag as tasteTagSchema,
   visibility as visibilitySchema,
 } from '@bitemap/shared';
@@ -10,6 +16,8 @@ import { TRPCError } from '@trpc/server';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { AccountMissingError, deleteAccountData } from '../../account/delete';
+import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../../auth/session';
 import { createStarterPack } from '../../mock/starter-pack';
 import { items, profileTasteTags, profiles, towns, userItems } from '../../db/schema';
 import { publicProcedure, router, userProcedure } from '../init';
@@ -25,6 +33,24 @@ function profileMissing(): never {
   throw new TRPCError({ code: 'NOT_FOUND', message: 'profile not found' });
 }
 
+/** 「+886 912 *** 678」 from an E.164 Taiwan mobile, or null otherwise (§22). */
+function maskPhone(phoneE164: string | null): string | null {
+  if (phoneE164 === null) return null;
+  const match = /^\+886(\d{9})$/.exec(phoneE164);
+  const digits = match?.[1];
+  if (digits === undefined) return null;
+  return `+886 ${digits.slice(0, 3)} *** ${digits.slice(6)}`;
+}
+
+function countOne(row: { c: number } | undefined): number {
+  return row?.c ?? 0;
+}
+
+function isUniqueConstraint(error: unknown): boolean {
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT');
+}
+
 export const meRouter = router({
   whoami: publicProcedure.query(({ ctx }) => (ctx.userId === null ? null : { userId: ctx.userId })),
 
@@ -33,6 +59,8 @@ export const meRouter = router({
     if (profile === undefined) return profileMissing();
 
     const progress = levelForXp(profile.totalXp);
+    const now = nowMs(ctx.clock);
+    const sqlite = ctx.h.sqlite;
 
     const town =
       profile.townId === null
@@ -59,6 +87,144 @@ export const meRouter = router({
       .all()
       .map((row) => row.tagKey);
 
+    const user = sqlite.prepare('SELECT phone_e164 FROM users WHERE id = ?').get(ctx.userId) as
+      { phone_e164: string | null } | undefined;
+
+    const title = TITLES.find((entry) => entry.key === profile.titleKey)?.zh ?? null;
+
+    const schoolRow =
+      profile.schoolId === null
+        ? undefined
+        : (sqlite.prepare('SELECT name FROM schools WHERE id = ?').get(profile.schoolId) as
+            { name: string } | undefined);
+    const school =
+      schoolRow === undefined
+        ? null
+        : { name: schoolRow.name, verified: profile.schoolVerifiedAt !== null };
+
+    const providerRows = sqlite
+      .prepare('SELECT provider FROM identities WHERE user_id = ?')
+      .all(ctx.userId) as { provider: 'line' | 'google' }[];
+    const linkedProviders = (['line', 'google'] as const).filter((provider) =>
+      providerRows.some((row) => row.provider === provider),
+    );
+
+    let demoSpotName: string | null = null;
+    if (profile.demoLocationOn && profile.demoLat !== null && profile.demoLng !== null) {
+      const points = { lat: profile.demoLat, lng: profile.demoLng };
+      const spots = sqlite.prepare('SELECT name, lat, lng FROM town_spots').all() as {
+        name: string;
+        lat: number;
+        lng: number;
+      }[];
+      let nearest: { name: string; distance: number } | null = null;
+      for (const spot of spots) {
+        const distance = haversineM(points, { lat: spot.lat, lng: spot.lng });
+        if (distance > DEMO_SPOT_NEAR_RADIUS_M) continue;
+        if (nearest === null || distance < nearest.distance) {
+          nearest = { name: spot.name, distance };
+        }
+      }
+      demoSpotName = nearest?.name ?? null;
+    }
+
+    const includeMock = profile.mockVisible ? 1 : 0;
+
+    const friends = countOne(
+      sqlite
+        .prepare(
+          `SELECT COUNT(*) AS c
+             FROM friendships f
+             JOIN users u
+               ON u.id = CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END
+            WHERE (f.user_low = ? OR f.user_high = ?)
+              AND (u.is_mock = 0 OR ? = 1)`,
+        )
+        .get(ctx.userId, ctx.userId, ctx.userId, includeMock) as { c: number } | undefined,
+    );
+
+    const ateWith = countOne(
+      sqlite
+        .prepare(
+          `SELECT COUNT(DISTINCT f.friend_id) AS c
+             FROM (
+               SELECT CASE WHEN user_low = ? THEN user_high ELSE user_low END AS friend_id
+                 FROM friendships
+                WHERE user_low = ? OR user_high = ?
+             ) f
+             JOIN users u ON u.id = f.friend_id
+            WHERE (u.is_mock = 0 OR ? = 1)
+              AND EXISTS (
+                SELECT 1
+                  FROM meal_members mine
+                  JOIN meal_members theirs
+                    ON theirs.meal_id = mine.meal_id AND theirs.user_id = f.friend_id
+                  JOIN meals m ON m.id = mine.meal_id
+                 WHERE mine.user_id = ?
+                   AND m.state = 'done'
+                   AND mine.arrived_at IS NOT NULL
+                   AND theirs.arrived_at IS NOT NULL
+              )`,
+        )
+        .get(ctx.userId, ctx.userId, ctx.userId, includeMock, ctx.userId) as
+        { c: number } | undefined,
+    );
+
+    let passportStamped = 0;
+    let passportTotal = 0;
+    if (profile.townId !== null) {
+      passportStamped = countOne(
+        sqlite
+          .prepare(
+            `SELECT COUNT(DISTINCT v.place_id) AS c
+               FROM visits v
+               JOIN places p ON p.id = v.place_id
+              WHERE v.user_id = ? AND v.status = 'counted' AND p.town_id = ?`,
+          )
+          .get(ctx.userId, profile.townId) as { c: number } | undefined,
+      );
+      passportTotal = countOne(
+        sqlite
+          .prepare(
+            `SELECT COUNT(*) AS c
+               FROM places
+              WHERE town_id = ? AND status = 'active'`,
+          )
+          .get(profile.townId) as { c: number } | undefined,
+      );
+    }
+
+    const wardrobeUnlockable = countOne(
+      sqlite
+        .prepare(
+          `SELECT COUNT(*) AS c
+             FROM items i
+            WHERE i.unlock_kind IS NULL
+              AND i.price_bites IS NOT NULL
+              AND i.price_bites <= ?
+              AND NOT EXISTS (
+                SELECT 1 FROM user_items ui WHERE ui.user_id = ? AND ui.item_id = i.id
+              )`,
+        )
+        .get(profile.bitesBalance, ctx.userId) as { c: number } | undefined,
+    );
+
+    const unreadNotifications = countOne(
+      sqlite
+        .prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL')
+        .get(ctx.userId) as { c: number } | undefined,
+    );
+
+    const bitesToday = countOne(
+      sqlite
+        .prepare(
+          `SELECT COALESCE(SUM(delta), 0) AS c
+             FROM ledger
+            WHERE user_id = ? AND currency = 'bites' AND day = ? AND delta > 0`,
+        )
+        .get(ctx.userId, taipeiDay(now)) as { c: number } | undefined,
+    );
+
     return {
       userId: profile.userId,
       displayName: profile.displayName,
@@ -79,6 +245,28 @@ export const meRouter = router({
       xpToNext: progress.xpToNext,
       bitesBalance: profile.bitesBalance,
       titleKey: profile.titleKey,
+      title,
+      bitesToday,
+      school,
+      gender: profile.gender,
+      lineId: profile.lineId,
+      phoneMasked: maskPhone(user?.phone_e164 ?? null),
+      phoneSearchable: profile.phoneSearchable,
+      mockVisible: profile.mockVisible,
+      linkedProviders,
+      demo: {
+        on: profile.demoLocationOn,
+        spotName: demoSpotName,
+        clockSpeed: profile.clockSpeed,
+      },
+      counts: {
+        friends,
+        ateWith,
+        passportStamped,
+        passportTotal,
+        wardrobeUnlockable,
+      },
+      unread: { notifications: unreadNotifications },
     };
   }),
 
@@ -223,5 +411,74 @@ export const meRouter = router({
     }
 
     return { onboardingDone: true as const, starterPackCreated };
+  }),
+
+  update: userProcedure.input(profileUpdateInput).mutation(({ ctx, input }) => {
+    if (input.handle !== undefined) {
+      const taken = ctx.h.sqlite
+        .prepare('SELECT user_id FROM profiles WHERE LOWER(handle) = LOWER(?) AND user_id <> ?')
+        .get(input.handle, ctx.userId);
+      if (taken !== undefined) {
+        throw new TRPCError({ code: 'CONFLICT', message: '這個 ID 已經有人用了' });
+      }
+    }
+
+    const now = nowMs(ctx.clock);
+    try {
+      const changed = ctx.h.db
+        .update(profiles)
+        .set({
+          ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+          ...(input.handle === undefined ? {} : { handle: input.handle }),
+          ...(input.gender === undefined ? {} : { gender: input.gender }),
+          ...(input.lineId === undefined ? {} : { lineId: input.lineId }),
+          ...(input.phoneSearchable === undefined
+            ? {}
+            : { phoneSearchable: input.phoneSearchable }),
+          updatedAt: now,
+        })
+        .where(eq(profiles.userId, ctx.userId))
+        .run().changes;
+      if (changed === 0) return profileMissing();
+    } catch (error) {
+      // A concurrent writer can still lose the race between the check and the
+      // update; the UNIQUE index is the source of truth.
+      if (isUniqueConstraint(error)) {
+        throw new TRPCError({ code: 'CONFLICT', message: '這個 ID 已經有人用了' });
+      }
+      throw error;
+    }
+
+    return { ok: true as const };
+  }),
+
+  setMockVisible: userProcedure.input(z.object({ on: z.boolean() })).mutation(({ ctx, input }) => {
+    const changed = ctx.h.db
+      .update(profiles)
+      .set({ mockVisible: input.on, updatedAt: nowMs(ctx.clock) })
+      .where(eq(profiles.userId, ctx.userId))
+      .run().changes;
+    if (changed === 0) return profileMissing();
+    return { ok: true as const };
+  }),
+
+  deleteAccount: userProcedure.input(deleteAccountInput).mutation(({ ctx }) => {
+    try {
+      deleteAccountData(ctx.h, ctx.userId, nowMs(ctx.clock));
+    } catch (error) {
+      if (error instanceof AccountMissingError) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'account not found' });
+      }
+      throw error;
+    }
+
+    ctx.presence.remove(ctx.userId);
+    const token = readCookie(ctx.req.headers.cookie, SESSION_COOKIE);
+    if (token !== undefined) ctx.sessions?.delete(token);
+    ctx.res.setCookie(SESSION_COOKIE, '', {
+      ...sessionCookieOptions(ctx.cookieSecure ?? false),
+      maxAge: 0,
+    });
+    return { ok: true as const };
   }),
 });

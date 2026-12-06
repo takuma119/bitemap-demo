@@ -36,6 +36,7 @@ import {
 } from '../db/schema';
 import { seedBase } from './base';
 import { seedParityBrowse } from './parity-browse';
+import { seedParityMe } from './parity-me';
 import { SCHOOL, TOWN } from '../../seed/town';
 
 /** Noon on Monday 2026-12-07 in Taipei, the instant the v5 prototype shows. */
@@ -524,6 +525,9 @@ export function seedParity(h: DbHandle): void {
         }),
       )
       .run();
+
+    // The me parity needs three 一起吃過 friends, which the v5 world lacks.
+    seedParityMe(h, meId, PARITY_NOW_MS);
 
     tx.insert(mockPersonas)
       .values(

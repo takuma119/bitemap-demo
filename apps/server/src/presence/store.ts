@@ -88,6 +88,11 @@ export class PresenceStore {
     return entry.fixes;
   }
 
+  /** Forgets a user entirely (account deletion); later lookups return null. */
+  remove(userId: string): void {
+    this.byUser.delete(userId);
+  }
+
   private purge(entry: UserPresence, now: number): void {
     const cutoff = now - this.ttlMs;
     entry.fixes = entry.fixes.filter((fix) => fix.receivedAt >= cutoff);

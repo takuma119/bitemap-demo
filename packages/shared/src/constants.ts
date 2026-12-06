@@ -580,3 +580,13 @@ export const EVENT_RING_MAX = 500;
 export const SSE_PING_MS = 15_000;
 /** Client reconnects after this long without data on an SSE connection. */
 export const SSE_RECONNECT_INACTIVE_MS = 25_000;
+
+// §22 Account
+/** The display name a deleted profile's tombstone carries. */
+export const DELETED_DISPLAY_NAME = '已刪除的使用者';
+/** Prefix of every tombstone handle; `isReservedHandle` refuses it to new users. */
+export const DELETED_HANDLE_PREFIX = 'deleted';
+/** Random base32 characters appended to the tombstone handle. */
+export const DELETED_HANDLE_RANDOM_CHARS = 12;
+/** A demo position snaps to the nearest town spot within this distance, in metres. */
+export const DEMO_SPOT_NEAR_RADIUS_M = 50;

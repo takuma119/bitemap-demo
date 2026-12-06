@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
+import { buildAccountExport, exportFilename } from './account/export';
 import { DEV_OTP_PEPPER } from './auth/otp';
 import {
   DbSessionStore,
@@ -140,6 +141,26 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   app.get('/healthz', () => ({ ok: true }));
+
+  // §22 data export: the same session cookie as tRPC, a JSON attachment, never
+  // cached. The response body is the user's data, so it is never logged.
+  app.get('/api/me/export', (req, reply) => {
+    const token = readCookie(req.headers.cookie, SESSION_COOKIE);
+    const session = token === undefined ? null : sessionStore.lookup(token);
+    if (session === null) {
+      return reply
+        .code(401)
+        .send({ statusCode: 401, error: 'Unauthorized', message: 'Authentication required' });
+    }
+
+    const now = clock.now();
+    const payload = buildAccountExport(h, session.userId, now);
+    return reply
+      .header('Cache-Control', 'no-store')
+      .header('Content-Type', 'application/json')
+      .header('Content-Disposition', `attachment; filename="${exportFilename(now)}"`)
+      .send(JSON.stringify(payload));
+  });
 
   if (devAuth) {
     registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms });
