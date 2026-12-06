@@ -126,8 +126,12 @@ test('a returning user skips onboarding and a phone sign-in goes straight to the
   const otpSentAt = Date.now();
 
   // Signed in and onboarded: every onboarding route redirects to the map.
+  // Landing on the map mounts `useMapMe`, so wait for its `me.get` response
+  // before logging out; otherwise it can race the logout and log a 401.
+  const meLoaded = page.waitForResponse((response) => response.url().includes('/api/trpc/me.get'));
   await page.goto('/onboard-phone');
   await page.waitForURL((url) => url.pathname === '/', { timeout: 10_000 });
+  await meLoaded;
 
   // Log out and reload in one round trip: idling on the map screen lets the
   // SSE stream reconnect without a session and log a 401.
