@@ -1,10 +1,8 @@
 import {
-  DEMO_SPOT_NEAR_RADIUS_M,
   TITLES,
   budgetBand as budgetBandSchema,
   colour as colourSchema,
   deleteAccountInput,
-  haversineM,
   levelForXp,
   profileUpdateInput,
   species as speciesSchema,
@@ -19,6 +17,7 @@ import { z } from 'zod';
 
 import { AccountMissingError, deleteAccountData } from '../../account/delete';
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../../auth/session';
+import { nearestSpotName } from '../../demo/demo';
 import { createStarterPack } from '../../mock/starter-pack';
 import { items, profileTasteTags, profiles, towns, userItems } from '../../db/schema';
 import { publicProcedure, router, userProcedure } from '../init';
@@ -112,21 +111,7 @@ export const meRouter = router({
 
     let demoSpotName: string | null = null;
     if (profile.demoLocationOn && profile.demoLat !== null && profile.demoLng !== null) {
-      const points = { lat: profile.demoLat, lng: profile.demoLng };
-      const spots = sqlite.prepare('SELECT name, lat, lng FROM town_spots').all() as {
-        name: string;
-        lat: number;
-        lng: number;
-      }[];
-      let nearest: { name: string; distance: number } | null = null;
-      for (const spot of spots) {
-        const distance = haversineM(points, { lat: spot.lat, lng: spot.lng });
-        if (distance > DEMO_SPOT_NEAR_RADIUS_M) continue;
-        if (nearest === null || distance < nearest.distance) {
-          nearest = { name: spot.name, distance };
-        }
-      }
-      demoSpotName = nearest?.name ?? null;
+      demoSpotName = nearestSpotName(ctx.h, { lat: profile.demoLat, lng: profile.demoLng });
     }
 
     const includeMock = profile.mockVisible ? 1 : 0;

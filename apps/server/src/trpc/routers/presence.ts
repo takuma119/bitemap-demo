@@ -2,6 +2,7 @@ import { haversineM } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { acceptSpoofedFix, assertSpoofedFix } from '../../demo/demo';
 import { router, userProcedure } from '../init';
 
 /** `data-and-api.md` §2 presence.update input. */
@@ -25,6 +26,10 @@ interface TownRow {
 export const presenceRouter = router({
   update: userProcedure.input(presenceUpdateInput).mutation(({ ctx, input }) => {
     const now = ctx.clock.now();
+    const point = { lat: input.lat, lng: input.lng };
+    const spoofed = input.spoofed ?? false;
+    if (spoofed) assertSpoofedFix(ctx.h, ctx.presence, ctx.userId, point, now, ctx.mockWorld);
+
     const result = ctx.presence.record(
       ctx.userId,
       {
@@ -34,7 +39,7 @@ export const presenceRouter = router({
         heading: input.heading ?? null,
         speed: input.speed ?? null,
         at: input.at,
-        spoofed: input.spoofed ?? false,
+        spoofed,
       },
       now,
     );
@@ -45,11 +50,11 @@ export const presenceRouter = router({
         cause: { retryAfterMs: result.retryAfterMs },
       });
     }
+    if (spoofed) acceptSpoofedFix(ctx.h, ctx.presence, ctx.userId, point, now);
 
     const townRows = ctx.h.sqlite
       .prepare('SELECT id, center_lat, center_lng, radius_m FROM towns')
       .all() as TownRow[];
-    const point = { lat: input.lat, lng: input.lng };
     let nearest: TownRow | null = null;
     let nearestM = Number.POSITIVE_INFINITY;
     for (const town of townRows) {

@@ -1,8 +1,14 @@
 /**
- * Pure helpers for the demo location (`rules.md` §18). WP2.8 implements them;
- * the contracts below are what its tests are written against.
+ * Pure helpers for the demo location (`rules.md` §18).
  */
-import type { LatLng } from './geo';
+import {
+  DEMO_JOYSTICK_DEADZONE,
+  DEMO_JOYSTICK_RIM,
+  DEMO_JOYSTICK_RIM_SPEED_MPS,
+  DEMO_WALK_SPEED_MPS,
+  DWELL_MS,
+} from './constants';
+import { destination, haversineM, type LatLng } from './geo';
 
 /** A joystick knob position: `x` = east, `y` = north, each in [-1, 1]. */
 export interface JoystickKnob {
@@ -19,8 +25,10 @@ export interface JoystickKnob {
  * to 1.
  */
 export function joystickSpeedMps(knob: JoystickKnob): number {
-  void knob;
-  throw new Error('not implemented');
+  const magnitude = Math.min(1, Math.hypot(knob.x, knob.y));
+  if (magnitude < DEMO_JOYSTICK_DEADZONE) return 0;
+  if (magnitude >= DEMO_JOYSTICK_RIM) return DEMO_JOYSTICK_RIM_SPEED_MPS;
+  return DEMO_WALK_SPEED_MPS;
 }
 
 /**
@@ -31,10 +39,11 @@ export function joystickSpeedMps(knob: JoystickKnob): number {
  * so a large `dtMs` still lands on the ground.
  */
 export function joystickStep(pos: LatLng, knob: JoystickKnob, dtMs: number): LatLng {
-  void pos;
-  void knob;
-  void dtMs;
-  throw new Error('not implemented');
+  if (dtMs <= 0) return pos;
+  const speedMps = joystickSpeedMps(knob);
+  if (speedMps === 0) return pos;
+  const bearing = (Math.atan2(knob.x, knob.y) * 180) / Math.PI;
+  return destination(pos, bearing, (speedMps * dtMs) / 1_000);
 }
 
 /**
@@ -48,9 +57,10 @@ export function impliedSpeedMps(
   prev: { lat: number; lng: number; at: number },
   next: { lat: number; lng: number; at: number },
 ): number {
-  void prev;
-  void next;
-  throw new Error('not implemented');
+  const distanceM = haversineM(prev, next);
+  const dtMs = next.at - prev.at;
+  if (dtMs <= 0) return distanceM === 0 ? 0 : Number.POSITIVE_INFINITY;
+  return distanceM / (dtMs / 1_000);
 }
 
 /**
@@ -59,6 +69,5 @@ export function impliedSpeedMps(
  * timer; other users' stays at 180 s.
  */
 export function dwellMsFor(clockSpeed: 1 | 16): number {
-  void clockSpeed;
-  throw new Error('not implemented');
+  return DWELL_MS / clockSpeed;
 }
