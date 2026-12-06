@@ -101,6 +101,16 @@ export class PresenceStore {
     return entry.fixes;
   }
 
+  /** Every user with at least one fix inside the TTL window at `now`. */
+  userIds(now = this.clock.now()): string[] {
+    const ids: string[] = [];
+    for (const [userId, entry] of this.byUser) {
+      this.purge(entry, now);
+      if (entry.fixes.length > 0) ids.push(userId);
+    }
+    return ids;
+  }
+
   /** The last spoofed fix used as a speed baseline, or null when there is none. */
   getSpoofBaseline(userId: string): SpoofBaseline | null {
     return this.spoofBaselines.get(userId) ?? null;

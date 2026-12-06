@@ -104,6 +104,8 @@ export const PRECISE_SHARE_8H_MS = 8 * 60 * 60_000;
 export const PRECISE_SHARE_MEAL_MAX_AFTER_MEET_MS = 3 * 60 * 60_000;
 /** `presence.snapshot` is polled this often while the map is visible (`data-and-api.md` §2). */
 export const PRESENCE_SNAPSHOT_POLL_MS = 20_000;
+/** A counted visit still counts as "eating now" for this long after `arrived_at`. */
+export const PRESENCE_PLACE_WINDOW_MS = 3 * HOUR_MS;
 
 // §4 Daily alias and ghost id
 /** Minimum adjectives in the alias word list. */

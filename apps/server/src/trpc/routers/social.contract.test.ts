@@ -171,9 +171,13 @@ describe('social contract (WP3.1/3.5/3.6)', () => {
   it('answers signed-in calls with NOT_IMPLEMENTED for the remaining stubs', async () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
-    // WP3.6 landed conversations and safety; presence/people/friends are still stubs.
+    // WP3.1 landed presence and people; WP3.6 landed conversations and safety.
     const stubs = SOCIAL_PROCEDURES.filter(
-      ([name]) => !name.startsWith('conversations.') && !name.startsWith('safety.'),
+      ([name]) =>
+        !name.startsWith('presence.') &&
+        !name.startsWith('people.') &&
+        !name.startsWith('conversations.') &&
+        !name.startsWith('safety.'),
     );
     for (const [name] of stubs) {
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({

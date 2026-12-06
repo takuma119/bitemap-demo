@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { acceptSpoofedFix, assertSpoofedFix } from '../../demo/demo';
+import { buildSnapshot, loadViewer } from '../../privacy/assemble';
 import { router, userProcedure } from '../init';
 
 /** `data-and-api.md` §2 presence.update input. */
@@ -31,8 +32,26 @@ export const presenceRouter = router({
   snapshot: userProcedure
     .input(presenceSnapshotInput)
     .output(presenceSnapshotOutput)
-    .query(() => {
-      throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+    .query(({ ctx, input }) => {
+      const keys = ctx.keys;
+      if (keys === undefined) {
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'social keys unavailable',
+        });
+      }
+      const now = ctx.clock.now();
+      const viewer = loadViewer(ctx.h, ctx.presence, ctx.userId, now);
+      return buildSnapshot({
+        h: ctx.h,
+        presence: ctx.presence,
+        viewer,
+        now,
+        keys: { alias: keys.alias, ghost: keys.ghost, jitter: keys.jitter },
+        mockWorld: ctx.mockWorld,
+        bbox: input.bbox,
+        townId: input.townId,
+      });
     }),
 
   update: userProcedure.input(presenceUpdateInput).mutation(({ ctx, input }) => {

@@ -99,3 +99,10 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - pnpm 12 can relink `node_modules/.bin` shims when a script runs inside a `.ds-worktrees/*` worktree, pointing the MAIN tree's shims into your worktree; once the worktree is removed every tool breaks (`Cannot find module …/.ds-worktrees/<name>/node_modules/prettier/…`). If you see shims pointing into a worktree, say so in NOTES; the lead repairs it with `pnpm install --frozen-lockfile --offline` in the main tree.
 - Signed-in is not enough for profile-backed queries (`me.get`, `demo.get`, anything reading `profiles`): a session mid-onboarding has no profile and they 404 (a console error that fails e2e). Gate them on `session.onboardingDone`, as `MapScreen`'s `useMapMe` call does.
 - Detach every ds run that may take over a few minutes (`-d`), including small fix workers whose verify runs e2e.
+
+## Known pitfalls (Phase 3, batch 1)
+
+- Vitest runs as workspace projects, so test paths are project-relative (`src/privacy/x.test.ts`). `--exclude 'apps/server/src/privacy/**'` matches nothing; write `--exclude '**/privacy/**'`. A path FILTER (`pnpm vitest run apps/server/src/privacy`) works as expected.
+- `ctx.keys` (APP_SECRET-derived HMAC keys) is optional on the Context type because hand-built test contexts omit it; a procedure that needs it throws INTERNAL_SERVER_ERROR when it's missing, never falls back to `DEV_APP_SECRET`.
+- `node -e "require('h3-js')"` from the repo root fails (pnpm isolation); run probes from `apps/server` (`cd apps/server && node -e …`).
+- Test writers: when a rule reads "as X, except Y" (zone counts = the §3.5 count without the 1.5 km-from-viewer test), add a case where ONLY Y differs (a viewer with no fix or 50 km away still gets zone counts). WP3.1 shipped `zoneCounts` reusing `countsForNearby`, which made every away-view zone empty, and no test caught it.

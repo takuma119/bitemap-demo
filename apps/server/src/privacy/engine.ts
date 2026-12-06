@@ -1,23 +1,41 @@
 /**
- * The privacy engine (`rules.md` §3). Interface and types only: WP3.1's tests
- * pin the behaviour and a later worker implements the pure functions.
+ * The privacy engine (`rules.md` §3): pure functions, no DB, no clock reads
+ * and no logging.
  *
  * Times are epoch milliseconds. A fix's `at` is the SERVER receipt time
  * (`PresenceFix.receivedAt`), never the device clock, so a client cannot
  * shorten the stranger delay.
  */
-import type {
-  AccKey,
-  AwayIntent,
-  ColourKey,
-  FoodKey,
-  FriendPin,
-  Ghost,
-  HatKey,
-  SpeciesKey,
-  TasteTag,
-  ZoneCount,
+import {
+  HOME_ZONE_RADIUS_M,
+  MAX_PRESENCE_FIX_ACCURACY_M,
+  NEARBY_RADIUS_M,
+  NIGHT_END_MIN,
+  NIGHT_START_MIN,
+  PRESENCE_CELL_RES,
+  PRESENCE_JITTER_MAX_M,
+  PRESENCE_TTL_MS,
+  STRANGER_DELAY_MS,
+  ZONE_MIN_COUNT,
+  destination,
+  haversineM,
+  taipeiDay,
+  taipeiMinute,
+  type AccKey,
+  type AwayIntent,
+  type ColourKey,
+  type FoodKey,
+  type FriendPin,
+  type Ghost,
+  type HatKey,
+  type SpeciesKey,
+  type TasteTag,
+  type ZoneCount,
 } from '@bitemap/shared';
+import { cellToLatLng, latLngToCell } from 'h3-js';
+import { createHmac } from 'node:crypto';
+
+import { dailyAlias, ghostIdFor } from './alias';
 
 export type Mode = 'anon' | 'count' | 'hidden';
 
@@ -100,8 +118,24 @@ export interface Entry {
 
 /** Taipei 23:00:00.000 ≤ t < 07:00:00.000. */
 export function isNight(now: number): boolean {
-  void now;
-  throw new Error('not implemented');
+  const minute = taipeiMinute(now);
+  return minute >= NIGHT_START_MIN || minute < NIGHT_END_MIN;
+}
+
+function isUsable(fix: EngineFix): boolean {
+  return fix.accuracy <= MAX_PRESENCE_FIX_ACCURACY_M;
+}
+
+function newestMatching(
+  fixes: readonly EngineFix[],
+  predicate: (fix: EngineFix) => boolean,
+): EngineFix | null {
+  let best: EngineFix | null = null;
+  for (const fix of fixes) {
+    if (!isUsable(fix) || !predicate(fix)) continue;
+    if (best === null || fix.at > best.at) best = fix;
+  }
+  return best;
 }
 
 /**
@@ -109,17 +143,50 @@ export function isNight(now: number): boolean {
  * it is older than `now - PRESENCE_TTL_MS`.
  */
 export function delayedFix(fixes: readonly EngineFix[], now: number): EngineFix | null {
-  void fixes;
-  void now;
-  throw new Error('not implemented');
+  const oldest = now - PRESENCE_TTL_MS;
+  const newest = now - STRANGER_DELAY_MS;
+  return newestMatching(fixes, (fix) => fix.at >= oldest && fix.at <= newest);
 }
 
 /** Newest usable fix with `at ≤ now` and `at ≥ now - PRESENCE_TTL_MS`. */
 export function latestFix(fixes: readonly EngineFix[], now: number): EngineFix | null {
-  void fixes;
-  void now;
-  throw new Error('not implemented');
+  const oldest = now - PRESENCE_TTL_MS;
+  return newestMatching(fixes, (fix) => fix.at >= oldest && fix.at <= now);
 }
+
+/**
+ * H3 conversion is the hot path in a snapshot (many subjects share a cell), so
+ * both maps are memoised. They are bounded and hold only derived geometry;
+ * the functions stay pure.
+ */
+const CELL_CACHE_LIMIT = 4_096;
+const cellByCoord = new Map<string, string>();
+const centreByCell = new Map<string, { lat: number; lng: number }>();
+
+function cellFor(fix: { lat: number; lng: number }): string {
+  const key = `${fix.lat},${fix.lng}`;
+  const cached = cellByCoord.get(key);
+  if (cached !== undefined) return cached;
+  const cell = latLngToCell(fix.lat, fix.lng, PRESENCE_CELL_RES);
+  if (cellByCoord.size >= CELL_CACHE_LIMIT) cellByCoord.clear();
+  cellByCoord.set(key, cell);
+  return cell;
+}
+
+/** The res-9 cell centre of `fix`. */
+function cellCentre(fix: { lat: number; lng: number }): { lat: number; lng: number } {
+  const cell = cellFor(fix);
+  const cached = centreByCell.get(cell);
+  if (cached !== undefined) return cached;
+  const [lat, lng] = cellToLatLng(cell);
+  const centre = { lat, lng };
+  if (centreByCell.size >= CELL_CACHE_LIMIT) centreByCell.clear();
+  centreByCell.set(cell, centre);
+  return centre;
+}
+
+const JITTER_CACHE_LIMIT = 8_192;
+const jitterCache = new Map<string, { bearingDeg: number; distanceM: number }>();
 
 /** Deterministic per subject per day; `distanceM` ∈ [0, PRESENCE_JITTER_MAX_M]. */
 export function jitterFor(
@@ -127,10 +194,18 @@ export function jitterFor(
   day: string,
   jitterKey: Buffer,
 ): { bearingDeg: number; distanceM: number } {
-  void subjectId;
-  void day;
-  void jitterKey;
-  throw new Error('not implemented');
+  const cacheKey = `${jitterKey.toString('base64url')}|${subjectId}|${day}`;
+  const cached = jitterCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const digest = createHmac('sha256', jitterKey).update(`${subjectId}|${day}`).digest();
+  const jitter = {
+    bearingDeg: (digest.readUInt32BE(0) / 2 ** 32) * 360,
+    distanceM: (digest.readUInt32BE(4) / 2 ** 32) * PRESENCE_JITTER_MAX_M,
+  };
+  if (jitterCache.size >= JITTER_CACHE_LIMIT) jitterCache.clear();
+  jitterCache.set(cacheKey, jitter);
+  return jitter;
 }
 
 /** H3 res-9 cell centre of `fix`, moved by `jitterFor(subject, taipeiDay(now))`. */
@@ -140,11 +215,19 @@ export function displayPoint(
   now: number,
   jitterKey: Buffer,
 ): { lat: number; lng: number } {
-  void fix;
-  void subjectId;
-  void now;
-  void jitterKey;
-  throw new Error('not implemented');
+  const centre = cellCentre(fix);
+  const jitter = jitterFor(subjectId, taipeiDay(now), jitterKey);
+  return destination(centre, jitter.bearingDeg, jitter.distanceM);
+}
+
+function isInsideHomeZone(fix: EngineFix, homeZone: { lat: number; lng: number } | null): boolean {
+  return homeZone !== null && haversineM(fix, homeZone) <= HOME_ZONE_RADIUS_M;
+}
+
+function ghostIntent(subject: EngineSubject, now: number): AwayIntent | null {
+  const intent = subject.intent;
+  if (intent === null || intent.audience !== 'nearby' || intent.untilAt <= now) return null;
+  return { foodKey: intent.foodKey, untilAt: intent.untilAt, seats: intent.seats };
 }
 
 /** What `viewer` may see of `entry` at `now`, or `null` for nothing. */
@@ -154,27 +237,87 @@ export function viewFor(
   now: number,
   keys: EngineKeys,
 ): { kind: 'ghost'; ghost: Ghost } | { kind: 'friend'; friend: FriendPin } | null {
-  void viewer;
-  void entry;
-  void now;
-  void keys;
-  throw new Error('not implemented');
+  const { subject, relation } = entry;
+  if (relation === 'blocked' || subject.mode === 'hidden' || isNight(now)) return null;
+
+  if (relation === 'friend') {
+    const fix = latestFix(subject.fixes, now);
+    if (fix === null || isInsideHomeZone(fix, subject.homeZone)) return null;
+
+    const place = subject.placeNow;
+    const point = place === null ? displayPoint(fix, subject.userId, now, keys.jitter) : place;
+    return {
+      kind: 'friend',
+      friend: {
+        userId: subject.userId,
+        displayName: subject.displayName,
+        species: subject.species,
+        colour: subject.colour,
+        hat: subject.hat,
+        acc: subject.acc,
+        lat: point.lat,
+        lng: point.lng,
+        place: place === null ? null : { id: place.id, name: place.name },
+      },
+    };
+  }
+
+  if (subject.mode !== 'anon' || subject.restricted) return null;
+  const fix = delayedFix(subject.fixes, now);
+  if (fix === null || isInsideHomeZone(fix, subject.homeZone)) return null;
+
+  const point = displayPoint(fix, subject.userId, now, keys.jitter);
+  const day = taipeiDay(now);
+  const ghost: Ghost = {
+    ghostId: ghostIdFor(subject.userId, day, keys.ghost),
+    lat: point.lat,
+    lng: point.lng,
+    alias: dailyAlias(subject.userId, day, keys.alias),
+    species: subject.species,
+    colour: subject.colour,
+    hat: subject.hat,
+    state: subject.eatingAtDelayed ? 'eat' : 'idle',
+    titleKey: subject.titleKey,
+    tasteTags: [...subject.tasteTags],
+    reliability: subject.reliability,
+    sameSchool:
+      viewer.schoolId !== null && subject.schoolId !== null && viewer.schoolId === subject.schoolId,
+    intent: ghostIntent(subject, now),
+  };
+  return { kind: 'ghost', ghost };
+}
+
+/**
+ * §3.5/§3.6: may `entry` count for `viewer` at all? Independent of the viewer's
+ * fix (zones are also counted on map-away, where the viewer is far away or has
+ * no fix).
+ */
+function countableSubject(viewer: EngineViewer, entry: Entry, now: number): boolean {
+  const { subject, relation } = entry;
+  if (relation === 'blocked') return false;
+  if (subject.userId === viewer.userId) return false;
+  if (subject.mode === 'hidden' || isNight(now)) return false;
+
+  const fix = delayedFix(subject.fixes, now);
+  return fix !== null && !isInsideHomeZone(fix, subject.homeZone);
 }
 
 /** §3.5: may this subject count towards `viewer`'s 「附近 N 人」? */
 export function countsForNearby(viewer: EngineViewer, entry: Entry, now: number): boolean {
-  void viewer;
-  void entry;
-  void now;
-  throw new Error('not implemented');
+  if (viewer.fix === null) return false;
+  if (!countableSubject(viewer, entry, now)) return false;
+  const fix = delayedFix(entry.subject.fixes, now);
+  if (fix === null) return false;
+  return haversineM(viewer.fix, cellCentre(fix)) <= NEARBY_RADIUS_M;
 }
 
 /** Distinct subjects that count for `viewer`, never the viewer itself. */
 export function nearbyCount(viewer: EngineViewer, entries: readonly Entry[], now: number): number {
-  void viewer;
-  void entries;
-  void now;
-  throw new Error('not implemented');
+  const counted = new Set<string>();
+  for (const entry of entries) {
+    if (countsForNearby(viewer, entry, now)) counted.add(entry.subject.userId);
+  }
+  return counted.size;
 }
 
 /** §3.6: per-zone counts, omitting zones below `ZONE_MIN_COUNT`. */
@@ -184,11 +327,28 @@ export function zoneCounts(
   entries: readonly Entry[],
   now: number,
 ): ZoneCount[] {
-  void viewer;
-  void zones;
-  void entries;
-  void now;
-  throw new Error('not implemented');
+  const counts: ZoneCount[] = [];
+  for (const zone of zones) {
+    const counted = new Set<string>();
+    for (const entry of entries) {
+      if (!countableSubject(viewer, entry, now)) continue;
+      const fix = delayedFix(entry.subject.fixes, now);
+      if (fix === null) continue;
+      if (haversineM(cellCentre(fix), zone) <= zone.radiusM) {
+        counted.add(entry.subject.userId);
+      }
+    }
+    if (counted.size >= ZONE_MIN_COUNT) {
+      counts.push({
+        zoneId: zone.zoneId,
+        name: zone.name,
+        lat: zone.lat,
+        lng: zone.lng,
+        count: counted.size,
+      });
+    }
+  }
+  return counts;
 }
 
 /** §3.6: the aggregated active `nearby` intent for `town`, or `null`. */
@@ -199,8 +359,57 @@ export function awayIntent(
   now: number,
 ): AwayIntent | null {
   void viewer;
-  void town;
-  void entries;
-  void now;
-  throw new Error('not implemented');
+  if (isNight(now)) return null;
+  interface Group {
+    foodKey: FoodKey;
+    count: number;
+    untilAt: number;
+    seats: number;
+  }
+  const groups = new Map<FoodKey, Group>();
+
+  for (const entry of entries) {
+    const { subject, relation } = entry;
+    if (relation === 'blocked' || subject.mode !== 'anon' || subject.restricted) continue;
+    const intent = subject.intent;
+    if (intent === null || intent.audience !== 'nearby' || intent.untilAt <= now) continue;
+
+    const fix = delayedFix(subject.fixes, now);
+    if (fix === null || isInsideHomeZone(fix, subject.homeZone)) continue;
+    if (haversineM(cellCentre(fix), town) > town.radiusM) continue;
+
+    const existing = groups.get(intent.foodKey);
+    if (existing === undefined) {
+      groups.set(intent.foodKey, {
+        foodKey: intent.foodKey,
+        count: 1,
+        untilAt: intent.untilAt,
+        seats: intent.seats,
+      });
+    } else {
+      existing.count += 1;
+      // The winning until-time is the earliest; ties prefer the larger table.
+      if (
+        intent.untilAt < existing.untilAt ||
+        (intent.untilAt === existing.untilAt && intent.seats > existing.seats)
+      ) {
+        existing.untilAt = intent.untilAt;
+        existing.seats = intent.seats;
+      }
+    }
+  }
+
+  let best: Group | null = null;
+  for (const group of groups.values()) {
+    if (
+      best === null ||
+      group.count > best.count ||
+      (group.count === best.count && group.untilAt < best.untilAt) ||
+      (group.count === best.count && group.untilAt === best.untilAt && group.foodKey < best.foodKey)
+    ) {
+      best = group;
+    }
+  }
+
+  return best === null ? null : { foodKey: best.foodKey, untilAt: best.untilAt, seats: best.seats };
 }
