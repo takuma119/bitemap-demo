@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
 import { useTheme } from '../../app/theme';
+import { setSessionState } from '../../app/useSession';
 import type { ThemeMode } from '../../app/theme';
 import { Icon, Page, Seg, Toggle } from '../../ui';
 import type { IconName } from '../../ui';
@@ -67,6 +68,7 @@ export function SettingsScreen() {
         await queryClient.cancelQueries();
         queryClient.clear();
         queryClient.setQueryData(trpc.auth.session.queryKey(), null);
+        setSessionState(null);
         void navigate('/onboard-phone');
       },
       onError: () => {

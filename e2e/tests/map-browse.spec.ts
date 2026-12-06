@@ -106,10 +106,14 @@ test('chips filter the map labels and the nearby list, and clearing widens them'
   await page.clock.setFixedTime(NOON);
 
   await page.goto('/');
+  const openNowChip = page.getByRole('button', { name: '營業中' });
+  await expect(openNowChip).toBeVisible({ timeout: 15_000 });
+  // Switch 營業中 off first: late at night the default filter can leave no
+  // open places, and this test needs labels to appear before it narrows them.
+  await openNowChip.click();
   await expect(page.locator('.lbl').first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(900);
 
-  await page.getByRole('button', { name: '營業中' }).click();
   await page.getByRole('button', { name: '拉麵', exact: true }).click();
 
   const forMap = await trpcGet<{

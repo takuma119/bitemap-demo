@@ -32,9 +32,19 @@ function mapWindow(page: Page) {
   });
 }
 
+async function showAllLabels(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      'bm.mapFilters',
+      JSON.stringify({ openNow: false, cuisines: [], quick: null }),
+    );
+  });
+}
+
 test('renders in under 3 s, declutters labels and keeps one WebGL canvas', async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
   await mockMapTiles(page);
+  await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
 
   await page.goto('/');
@@ -131,6 +141,7 @@ test('the cuisine filter restricts which labels the map renders', async ({ page 
 test('tapping a label opens /map-place with that label selected', async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
   await mockMapTiles(page);
+  await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
 
   await page.goto('/');

@@ -12,6 +12,20 @@ interface SessionState {
   session: SessionSummary | null;
 }
 
+type Subscriber = (next: SessionSummary | null) => void;
+
+/**
+ * Live `useSession()` hooks. `ScreenFrame` stays mounted across SPA route
+ * changes, so its fetch effect only runs once; logout and account deletion
+ * push the new value through this set instead of relying on a refetch.
+ */
+const subscribers = new Set<Subscriber>();
+
+/** Notifies every mounted `useSession()` of a new session value. */
+export function setSessionState(next: SessionSummary | null): void {
+  for (const notify of subscribers) notify(next);
+}
+
 /**
  * Reads `auth.session` with a plain GET rather than the tRPC hook, so the
  * route guard also works in the shell's provider-free unit tests. A response
@@ -22,6 +36,8 @@ export function useSession(): SessionState {
 
   useEffect(() => {
     let alive = true;
+    const notify: Subscriber = (next) => setState({ ready: true, session: next });
+    subscribers.add(notify);
     fetch('/api/trpc/auth.session')
       .then(async (response) => {
         if (!response.ok) return null;
@@ -36,6 +52,7 @@ export function useSession(): SessionState {
       });
     return () => {
       alive = false;
+      subscribers.delete(notify);
     };
   }, []);
 

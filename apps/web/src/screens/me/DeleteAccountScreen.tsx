@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { setSessionState } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Card, Field, Page } from '../../ui';
 
@@ -19,6 +20,7 @@ export function DeleteAccountScreen() {
         await queryClient.cancelQueries();
         queryClient.clear();
         queryClient.setQueryData(trpc.auth.session.queryKey(), null);
+        setSessionState(null);
         void navigate('/onboard-phone');
       },
       onError: () => setMessage('刪除失敗，請再試一次'),
