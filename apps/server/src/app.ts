@@ -308,6 +308,7 @@ const PRIVATE_TRPC_PROCEDURES = [
   'places.nearby',
   'places.get',
   'places.picks',
+  'places.search',
 ] as const;
 
 const TRPC_PATH_PREFIX = '/api/trpc/';

@@ -382,6 +382,8 @@ export const RECENT_SEARCHES_LIMIT = 10;
 export const RECENT_SEARCHES_SHOWN = 5;
 /** Radius around a spot in which places count for 地點 open counts. */
 export const SEARCH_SPOT_RADIUS_M = 300;
+/** A place without a street in its address borrows the nearest named way within this radius. */
+export const SEARCH_STREET_FALLBACK_RADIUS_M = 40;
 
 // §15 Today's picks (今日精選)
 /** 早餐 slot starts at 05:00. */

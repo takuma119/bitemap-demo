@@ -43,22 +43,17 @@ function callerFor(h: DbHandle, userId: string | null) {
 }
 
 describe('places contract', () => {
-  it('answers the WP2.5 search stubs with NOT_IMPLEMENTED', async () => {
+  it('answers the WP2.5 search procedures on real data', async () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
 
-    await expect(caller.places.search({ q: '拉麵' })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.recentSearches()).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.addRecentSearch({ q: '拉麵' })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.clearRecentSearch({})).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
+    const search = await caller.places.search({ q: '拉麵' });
+    expect(search).toMatchObject({ query: '拉麵', places: [], locations: [] });
+    expect(search.cuisines.find((cuisine) => cuisine.label === '拉麵')?.count).toBe(0);
+    await expect(caller.places.addRecentSearch({ q: ' 拉麵 ' })).resolves.toEqual({ ok: true });
+    await expect(caller.places.recentSearches()).resolves.toEqual(['拉麵']);
+    await expect(caller.places.clearRecentSearch({ q: '拉麵' })).resolves.toEqual({ ok: true });
+    await expect(caller.places.recentSearches()).resolves.toEqual([]);
   });
 
   it('keeps the public browse calls public and the user calls signed-in only', async () => {
