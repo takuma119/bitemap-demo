@@ -90,6 +90,67 @@ test('a Taipei fix switches map-home to the away view', async ({ page, context }
   expect(pageErrors).toEqual([]);
 });
 
+test('the cuisine filter restricts which labels the map renders', async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+  await mockMapTiles(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      'bm.mapFilters',
+      JSON.stringify({ openNow: false, cuisines: ['ramen'], quick: null }),
+    );
+  });
+  await page.clock.setFixedTime(NOON);
+
+  await page.goto('/');
+  await expect(page.locator('.lbl').first()).toBeVisible({ timeout: 15_000 });
+
+  // The ramen set comes from the same server filter the map uses, so the test
+  // does not hard-code mock place names.
+  const response = await page.request.get(
+    `/api/trpc/places.forMap?input=${encodeURIComponent(
+      JSON.stringify({ limit: 200, filters: { cuisines: ['ramen'] } }),
+    )}`,
+  );
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as {
+    result?: { data?: { items?: { name: string }[] } };
+  };
+  const ramenNames = new Set((body.result?.data?.items ?? []).map((item) => item.name));
+  expect(ramenNames.size).toBeGreaterThan(0);
+
+  const labelNames = await page
+    .locator('.lbl')
+    .evaluateAll((labels) => labels.map((label) => label.textContent?.trim() ?? ''));
+  expect(labelNames.length).toBeGreaterThan(0);
+  expect(labelNames.every((name) => ramenNames.has(name))).toBe(true);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('tapping a label opens /map-place with that label selected', async ({ page }) => {
+  const { consoleErrors, pageErrors } = collectErrors(page);
+  await mockMapTiles(page);
+  await page.clock.setFixedTime(NOON);
+
+  await page.goto('/');
+  const label = page.locator('.lbl').first();
+  await expect(label).toBeVisible({ timeout: 15_000 });
+  // Let the initial 650 ms camera ease settle; its moveend re-creates markers.
+  await page.waitForTimeout(900);
+  await label.click();
+
+  await expect(page).toHaveURL(/\/map-place\?id=/);
+  const id = new URL(page.url()).searchParams.get('id');
+  expect(id).toBeTruthy();
+  await expect(page.locator(`.lbl.sel[data-place-id="${id ?? ''}"]`)).toBeVisible({
+    timeout: 10_000,
+  });
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
 test('without WebGL the map degrades to a place list', async ({ page }) => {
   const { consoleErrors, pageErrors } = collectErrors(page);
   await mockMapTiles(page);

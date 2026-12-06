@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { isNight } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router';
 
 import { useForceDark, useTheme } from '../app/theme';
 import { useTRPC } from '../lib/trpc';
@@ -21,6 +22,7 @@ import {
   type MapTown,
   type MapViewMode,
 } from './MapContext';
+import { toPlaceFilters, useMapFilters } from './filters';
 import {
   GeolocationService,
   shouldSendPresence,
@@ -73,6 +75,8 @@ function mapCenter(fix: GeoFix | null, town: MapTown | null, mode: MapViewMode) 
 export function MapHost({ visible, screenId, children }: MapHostProps) {
   const trpc = useTRPC();
   const theme = useTheme();
+  const location = useLocation();
+  const { openNow, cuisines, quick } = useMapFilters();
   const webgl = useMemo(() => webglSupported(), []);
   const allPlaces = useMemo(() => readAllPlaces(), []);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -100,8 +104,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       lat: fix?.lat ?? DEFAULT_MAP_CENTER.lat,
       lng: fix?.lng ?? DEFAULT_MAP_CENTER.lng,
       limit: 200,
+      // The chips and quick filters drive the labels through the server.
+      filters: toPlaceFilters({ openNow, cuisines, quick }),
     }),
-    [fix?.lat, fix?.lng],
+    [fix?.lat, fix?.lng, openNow, cuisines, quick],
   );
   const placesQuery = useQuery(trpc.places.forMap.queryOptions(placesInput));
 
@@ -273,6 +279,39 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     geoRef.current?.locate();
   }, [fix]);
 
+  const flyTo = useCallback((lat: number, lng: number, zoom?: number) => {
+    const current = mapRef.current;
+    if (current === null) return;
+    current.flyTo({
+      center: [lng, lat],
+      zoom: zoom ?? current.getZoom(),
+      duration: prefersReducedMotion() ? 0 : 650,
+    });
+  }, []);
+
+  // `/map-place?id=<placeId>` is the contract for opening a place: entering
+  // the screen selects that label, and leaving it clears the selection.
+  // `selectPlace` can select before the route catches up; the override only
+  // applies to the route it was recorded on, so navigation always wins.
+  const selectionKey = `${screenId ?? ''}\u0000${location.search}`;
+  const routeSelectedPlaceId =
+    screenId === 'map-place' ? new URLSearchParams(location.search).get('id') : null;
+  const [selectionOverride, setSelectionOverride] = useState<{
+    id: string | null;
+    key: string;
+  } | null>(null);
+  const selectedPlaceId =
+    selectionOverride !== null && selectionOverride.key === selectionKey
+      ? selectionOverride.id
+      : routeSelectedPlaceId;
+
+  const selectPlace = useCallback(
+    (id: string | null) => {
+      setSelectionOverride({ id, key: selectionKey });
+    },
+    [selectionKey],
+  );
+
   const openCount = places.filter((place) => place.open).length;
 
   const engine = useMemo<MapEngine>(
@@ -289,6 +328,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       allPlaces,
       openCount,
       locate,
+      flyTo,
+      selectedPlaceId,
+      selectPlace,
     }),
     [
       map,
@@ -303,6 +345,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       allPlaces,
       openCount,
       locate,
+      flyTo,
+      selectedPlaceId,
+      selectPlace,
     ],
   );
 

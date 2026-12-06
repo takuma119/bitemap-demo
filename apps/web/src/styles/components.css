@@ -3398,6 +3398,15 @@
   z-index: 25;
   pointer-events: none;
 }
+/* A map screen's view is a transparent interaction layer: taps that miss the
+   sheet reach the map (markers, labels, panning). Interactive map chrome opts
+   back in via the list below; an overlay's scrim stays clickable. */
+.bm-app .ph-view[data-screen^='map-'] {
+  pointer-events: none;
+}
+.bm-app .ph-view > .scrim {
+  pointer-events: auto;
+}
 .bm-map-ui .sheet,
 .bm-map-ui .fl,
 .bm-map-ui .rb,

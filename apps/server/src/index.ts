@@ -1,11 +1,11 @@
-import { APP_NAME } from '@bitemap/shared';
+import { APP_NAME, type Clock } from '@bitemap/shared';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildApp } from './app';
 import { DevSmsAdapter } from './auth/sms';
-import { realClock } from './clock';
+import { serverClock } from './clock';
 import { migrateDb, openDb } from './db';
 import { resolveDbPath } from './db/paths';
 import { parseEnv } from './env';
@@ -17,17 +17,29 @@ if (env.DEV_AUTH && env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
+let clock: Clock;
+try {
+  clock = serverClock({
+    fixedNowMs: env.FIXED_NOW_MS,
+    devAuth: env.DEV_AUTH,
+    nodeEnv: env.NODE_ENV,
+  });
+} catch (error) {
+  process.stderr.write(`Refusing to start: ${(error as Error).message}\n`);
+  process.exit(1);
+}
+
 const db = openDb(resolveDbPath());
 migrateDb(db);
 
 const sms = new DevSmsAdapter({
-  clock: realClock,
+  clock,
   log: (line) => process.stdout.write(`${line}\n`),
 });
 
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
-  clock: realClock,
+  clock,
   devAuth: env.DEV_AUTH,
   nodeEnv: env.NODE_ENV,
   cookieSecure: env.COOKIE_SECURE,

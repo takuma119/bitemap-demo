@@ -6,7 +6,8 @@
  */
 import { creatureParts, declutterLabels, type MapLabelCandidate } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router';
 
 import { foodIconUrl } from '../ui/food';
 import { useMapEngine, type MapPlace } from './MapContext';
@@ -38,9 +39,16 @@ function estimateLabelWidth(name: string): number {
   return 6 + 10 + 20 + 5 + 11 + textWidth;
 }
 
-function makeLabel(place: MapPlace): HTMLElement {
+function makeLabel(
+  place: MapPlace,
+  opts: { selected: boolean; onSelect: (id: string) => void },
+): HTMLElement {
   const element = document.createElement('div');
-  element.className = place.open ? 'lbl' : 'lbl closed';
+  element.className = ['lbl', place.open ? '' : 'closed', opts.selected ? 'sel' : '']
+    .filter(Boolean)
+    .join(' ');
+  element.dataset.placeId = place.id;
+  element.addEventListener('click', () => opts.onSelect(place.id));
   const icon = document.createElement('img');
   icon.className = 'fi';
   icon.src = foodIconUrl(place.category);
@@ -133,6 +141,19 @@ export function MapOverlays(): null {
   const fix = engine?.fix ?? null;
   const town = engine?.town ?? null;
   const mapReady = engine?.mapReady ?? false;
+  const selectedPlaceId = engine?.selectedPlaceId ?? null;
+  const selectPlace = engine?.selectPlace;
+
+  // Tapping a label selects it and opens the place screen; the `?id=` query is
+  // the contract every place-opening screen uses.
+  const navigate = useNavigate();
+  const onSelect = useCallback(
+    (id: string) => {
+      selectPlace?.(id);
+      void navigate(`/map-place?id=${encodeURIComponent(id)}`);
+    },
+    [selectPlace, navigate],
+  );
 
   useEffect(() => {
     if (map === null || !mapReady) return undefined;
@@ -218,8 +239,14 @@ export function MapOverlays(): null {
         return;
       }
 
+      // Per `screens.md` map-home, a stall bubble means "open table" or
+      // "friend's meal today". That data does not reach the client yet, so the
+      // optional field is absent and nothing bubbles; WP2.4/Phase 4 will fill
+      // it in without touching the rendering below.
       const bubblePlaces =
-        mode === 'home' ? projected.filter(({ place }) => place.open).slice(0, MAX_BUBBLES) : [];
+        mode === 'home'
+          ? projected.filter(({ place }) => place.hasOpenTable === true).slice(0, MAX_BUBBLES)
+          : [];
       const bubbleIds = new Set(bubblePlaces.map(({ place }) => place.id));
       const bubbles = bubblePlaces.map(({ x, y }) => ({
         x: x - BUBBLE_WIDTH / 2,
@@ -236,17 +263,31 @@ export function MapOverlays(): null {
           y: y - LABEL_HEIGHT,
           width,
           height: LABEL_HEIGHT,
+          selected: place.id === selectedPlaceId,
           open: place.open,
           score: place.score,
           hasBubble: bubbleIds.has(place.id),
         };
       });
 
-      const placed = declutterLabels(candidates, bubbles);
+      let placed = declutterLabels(candidates, bubbles);
+      // The selected label is never dropped, even when a bubble covers it.
+      const selected = candidates.find((candidate) => candidate.selected === true);
+      if (selected !== undefined && !placed.some((candidate) => candidate.id === selected.id)) {
+        placed = [selected, ...placed];
+      }
       for (const candidate of placed) {
         const entry = projected.find(({ place }) => place.id === candidate.id);
         if (entry === undefined) continue;
-        add(makeLabel(entry.place), entry.place.lng, entry.place.lat, 'bottom');
+        add(
+          makeLabel(entry.place, {
+            selected: entry.place.id === selectedPlaceId,
+            onSelect,
+          }),
+          entry.place.lng,
+          entry.place.lat,
+          'bottom',
+        );
       }
       for (const { place } of bubblePlaces) {
         add(makeBubble(place), place.lng, place.lat, 'bottom');
@@ -262,7 +303,7 @@ export function MapOverlays(): null {
       map.off('resize', render);
       clear();
     };
-  }, [map, mapReady, places, mode, allPlaces, fix, town]);
+  }, [map, mapReady, places, mode, allPlaces, fix, town, selectedPlaceId, onSelect]);
 
   return null;
 }

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildApp } from '../app';
 import { createTestDb, type DbHandle } from '../db';
-import { createUser } from '../db/test-fixtures';
+import { createUser, createUserWithProfile } from '../db/test-fixtures';
 import { SESSION_COOKIE, SESSION_MAX_AGE_S } from './session';
 import { DevSmsAdapter } from './sms';
 
@@ -514,5 +514,32 @@ describe('dev routes', () => {
     expect(session.json()).toMatchObject({
       result: { data: { userId: 'dev-user-1', role: 'user' } },
     });
+  });
+
+  it('signs in by profile handle and 404s an unknown handle', async () => {
+    const rig = makeRig();
+    const userId = createUserWithProfile(rig.h.sqlite);
+    rig.h.sqlite
+      .prepare('UPDATE profiles SET handle = ? WHERE user_id = ?')
+      .run('xiaoqing', userId);
+
+    const response = await rig.app.inject({
+      method: 'POST',
+      url: '/api/dev/session',
+      headers: { host: HOST, 'content-type': 'application/json' },
+      payload: { handle: 'xiaoqing' },
+    });
+    expect(response.statusCode).toBe(200);
+
+    const session = await get(rig, 'auth.session', { cookie: cookieHeader(tokenFrom(response)) });
+    expect(session.json()).toMatchObject({ result: { data: { userId } } });
+
+    const unknown = await rig.app.inject({
+      method: 'POST',
+      url: '/api/dev/session',
+      headers: { host: HOST, 'content-type': 'application/json' },
+      payload: { handle: 'nobody' },
+    });
+    expect(unknown.statusCode).toBe(404);
   });
 });

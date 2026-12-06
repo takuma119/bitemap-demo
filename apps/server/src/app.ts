@@ -222,6 +222,8 @@ interface DevRouteDeps {
 
 function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   const userIdBody = z.object({ userId: z.string().min(1) });
+  /** Dev sign-in by synthetic user id or by an existing profile handle. */
+  const sessionBody = z.union([userIdBody, z.object({ handle: z.string().min(1) })]);
 
   // The phone number is in the query string; keep it out of the access log.
   app.get('/api/dev/otp', { logLevel: 'warn' }, (req, reply) => {
@@ -238,15 +240,29 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   });
 
   app.post('/api/dev/session', (req, reply) => {
-    const { userId } = userIdBody.parse(req.body);
-    const now = deps.clock.now();
-    deps.h.sqlite
-      .prepare(
-        `INSERT OR IGNORE INTO users
-          (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)
-         VALUES (?, NULL, 'user', 'active', 0, ?, ?, NULL)`,
-      )
-      .run(userId, now, now);
+    const body = sessionBody.parse(req.body);
+    let userId: string;
+    if ('handle' in body) {
+      const row = deps.h.sqlite
+        .prepare('SELECT user_id AS userId FROM profiles WHERE handle = ?')
+        .get(body.handle) as { userId: string } | undefined;
+      if (row === undefined) {
+        return reply
+          .code(404)
+          .send({ statusCode: 404, error: 'Not Found', message: 'Unknown handle' });
+      }
+      userId = row.userId;
+    } else {
+      userId = body.userId;
+      const now = deps.clock.now();
+      deps.h.sqlite
+        .prepare(
+          `INSERT OR IGNORE INTO users
+            (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)
+           VALUES (?, NULL, 'user', 'active', 0, ?, ?, NULL)`,
+        )
+        .run(userId, now, now);
+    }
     const token = deps.sessionStore.create(userId);
     void reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(deps.cookieSecure));
     return { ok: true };

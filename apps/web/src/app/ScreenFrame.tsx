@@ -74,9 +74,19 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   const MeScreen = ME_SCREENS[found.id];
   if (MeScreen) {
     return (
-      <div className="ph-view" data-screen={found.id}>
-        <MeScreen />
-      </div>
+      <>
+        <div className="ph-view" data-screen={found.id}>
+          <MeScreen />
+        </div>
+        {found.tab ? (
+          <TabBar
+            current={found.tab}
+            onSelect={(tab) => {
+              void navigate(TAB_TARGETS[tab]);
+            }}
+          />
+        ) : null}
+      </>
     );
   }
 

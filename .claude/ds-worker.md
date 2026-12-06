@@ -82,3 +82,11 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Fastify's request log prints the full URL, including tRPC query `input=` strings. Any query that takes PII (phone search, coordinates) must keep it out of the log (route `logLevel`, a request serializer, or a mutation instead of a query).
 - `pnpm db:generate` (drizzle-kit) can't resolve its drizzle-orm peer inside a `.ds-worktrees/*` worktree. Write the schema change, then say in NOTES that the migration must be generated in the main tree (or generate it the way WP2.1 did and say so); never hand-write migration SQL.
 - Ids for new rows come from `createRuntimeIds(clock)` (`apps/server/src/ids.ts`, UUIDv7 on a crypto RNG) at runtime and `createIdFactory(clock, mulberry32(seed))` in seeds. Never `randomUUID()` (v4 fails the shared `id` schema).
+
+## Known pitfalls (Phase 1–2, batch 3)
+
+- Your Bash tool call is capped at 10 minutes and long output is truncated in the middle. Don't run a long full verify (full e2e lists) yourself: run the one spec you're changing, and let ds run the full `-v` verify after you finish. A verify that outlives your round keeps running as an orphan and holds its ports.
+- Expected 4xx responses (a deliberate 409 conflict, a wrong code) show up as Chrome console errors ("Failed to load resource"). In a test, allow exactly the expected one around that step; never add a blanket filter. A 401 after logout or account deletion is an app bug: cancel and clear cached queries before navigating, and gate user-only queries on the session.
+- Map overlays: stall bubbles come only from real meal data (open tables, friends' meals today). Never turn "the first N open places" into bubbles.
+- Parity seed (`seed:parity`): add rows in a per-WP file (`parity-<area>.ts`) called with one line from `seedParity`; never change existing parity rows or counts other screens depend on (v5's friends screen lists 3 friends; its wardrobe shows priced items unowned).
+- Account export: pair tables must export only my side where the other side is someone's private action (`reports` → `reporter_id`, `blocks` → `blocker_id`).

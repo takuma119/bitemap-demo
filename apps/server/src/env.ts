@@ -34,6 +34,14 @@ const envSchema = z.object({
   SMS_PROVIDER: z.enum(['dev']).default('dev'),
   /** `1` makes Fastify trust X-Forwarded-For (behind a reverse proxy). */
   TRUST_PROXY: z.enum(['0', '1']).default('0'),
+  /**
+   * Freezes the injected server clock at this epoch-ms instant. Dev/test only,
+   * honoured only with DEV_AUTH=1; the server refuses to start otherwise.
+   */
+  FIXED_NOW_MS: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.coerce.number().int().nonnegative().optional(),
+  ),
 });
 
 export interface Env {
@@ -48,6 +56,7 @@ export interface Env {
   OTP_FIXED_CODE: string | null;
   SMS_PROVIDER: 'dev';
   TRUST_PROXY: boolean;
+  FIXED_NOW_MS: number | null;
 }
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -70,5 +79,6 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     OTP_FIXED_CODE: value.OTP_FIXED_CODE ?? null,
     SMS_PROVIDER: value.SMS_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',
+    FIXED_NOW_MS: value.FIXED_NOW_MS ?? null,
   };
 }

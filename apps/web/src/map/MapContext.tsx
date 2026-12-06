@@ -17,6 +17,12 @@ export interface MapPlace {
   closesAt: number | null;
   score: number;
   walkMin: number;
+  /**
+   * True when the place has an open table or a friend's meal today, the only
+   * condition `screens.md` map-home allows for a stall bubble. No server field
+   * supplies it yet (WP2.4/Phase 4), so no bubbles render today.
+   */
+  hasOpenTable?: boolean;
 }
 
 export interface MapTown {
@@ -45,6 +51,12 @@ export interface MapEngine {
   allPlaces: boolean;
   openCount: number;
   locate: () => void;
+  /** Ease the shared camera to a point, keeping the zoom unless given. */
+  flyTo: (lat: number, lng: number, zoom?: number) => void;
+  /** The place whose label draws v5's selected look; null when none. */
+  selectedPlaceId: string | null;
+  /** Select a place (or clear with null); map-place's `?id=` is the contract. */
+  selectPlace: (id: string | null) => void;
 }
 
 export const MapContext = createContext<MapEngine | null>(null);
