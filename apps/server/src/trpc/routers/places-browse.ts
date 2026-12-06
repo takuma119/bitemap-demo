@@ -28,15 +28,7 @@ import { and, desc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { DbHandle } from '../../db';
-import {
-  favorites,
-  placePhotos,
-  placeReports,
-  places,
-  profiles,
-  users,
-  visits,
-} from '../../db/schema';
+import { favorites, placePhotos, placeReports, places, users, visits } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
 import {
   PLACE_COLUMNS,
@@ -56,6 +48,7 @@ import {
   type PlaceRow,
   type ViewerSocial,
 } from '../../places/browse';
+import { contributorLabel } from '../../places/labels';
 import { publicProcedure, router, userProcedure } from '../init';
 
 const okOutput = z.object({ ok: z.boolean() });
@@ -233,7 +226,7 @@ export const placesBrowseRouter = router({
     .query(({ ctx, input }) => {
       const now = ctx.clock.now();
       const row = ctx.h.db.select(PLACE_COLUMNS).from(places).where(eq(places.id, input.id)).get();
-      if (row === undefined || row.status !== 'active') {
+      if (row === undefined || (row.status !== 'active' && row.status !== 'closed')) {
         throw new TRPCError({ code: 'NOT_FOUND' });
       }
       const extras = loadPlaceExtras(ctx.h, [row.id]).get(row.id);
@@ -318,15 +311,8 @@ export const placesBrowseRouter = router({
         .limit(3)
         .all();
 
-      let createdByName: string | null = null;
-      if (row.source === 'user' && row.createdBy !== null) {
-        createdByName =
-          ctx.h.db
-            .select({ displayName: profiles.displayName })
-            .from(profiles)
-            .where(eq(profiles.userId, row.createdBy))
-            .get()?.displayName ?? null;
-      }
+      const createdByName =
+        row.createdBy === null ? null : contributorLabel(ctx.h, ctx.userId, row.createdBy);
 
       // WP2.7 fills tags and comments; the shapes are fixed here so the card
       // can already read them.
@@ -361,8 +347,7 @@ export const placesBrowseRouter = router({
         createdByName,
         hours: extras.hours === null ? null : extras.hours.map((interval) => ({ ...interval })),
         why: row.why,
-        // The guard above 404s anything but an active place.
-        status: 'active',
+        status: row.status,
         isCreator,
         canEdit: ctx.userId !== null,
         canRemove,

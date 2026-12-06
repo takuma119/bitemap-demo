@@ -119,6 +119,15 @@ interface StaticSearchIndex {
 /** One static index per (DB handle, town); keyed by place count and revision. */
 const staticCache = new WeakMap<DbHandle, Map<string, { key: string; index: StaticSearchIndex }>>();
 
+/**
+ * Drops a town's cached static index. Contributions call it after a write:
+ * the count/`updated_at` key alone misses edits made under a frozen clock.
+ */
+export function invalidateSearchIndex(h: DbHandle, townId: string | null): void {
+  if (townId === null) return;
+  staticCache.get(h)?.delete(townId);
+}
+
 function cuisineLabels(): IndexCuisineLabel[] {
   const labels: IndexCuisineLabel[] = [];
   for (const cuisine of CUISINES) {

@@ -90,3 +90,9 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Map overlays: stall bubbles come only from real meal data (open tables, friends' meals today). Never turn "the first N open places" into bubbles.
 - Parity seed (`seed:parity`): add rows in a per-WP file (`parity-<area>.ts`) called with one line from `seedParity`; never change existing parity rows or counts other screens depend on (v5's friends screen lists 3 friends; its wardrobe shows priced items unowned).
 - Account export: pair tables must export only my side where the other side is someone's private action (`reports` → `reporter_id`, `blocks` → `blocker_id`).
+
+## Known pitfalls (Phase 2, batch 4)
+
+- Test writers: when a test simulates a client loop that sends only some states to the server (throttled sends, sampled ticks), assert the server against the LAST STATE ACTUALLY SENT, never the loop's final local state (WP2.8 replay test).
+- Committed test-first tests from other WPs may be present and failing against stubs while you work; the brief's verify excludes them (`--exclude`). Never "fix" or skip them.
+- Two workers can run e2e at once only on different ports: the brief gives `PORT`/`WEB_PORT`/`PARITY_API_PORT`/`PARITY_WEB_PORT`; prefix every `pnpm e2e` you run with them.
