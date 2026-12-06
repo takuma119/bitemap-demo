@@ -5,7 +5,7 @@
  * the public session query says someone is signed in (a 401 would log a
  * console error).
  */
-import type { SpeciesKey, VisibilityMode } from '@bitemap/shared';
+import type { ColourKey, SpeciesKey, VisibilityMode } from '@bitemap/shared';
 import { useEffect, useState } from 'react';
 
 export interface MapMe {
@@ -13,6 +13,7 @@ export interface MapMe {
   level: number;
   bitesBalance: number;
   species: SpeciesKey;
+  colour: ColourKey;
   visibility: VisibilityMode;
   unread: { notifications: number };
 }

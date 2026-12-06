@@ -171,16 +171,18 @@ describe('contribution, dice and demo contract (WP2.2/2.6/2.7/2.8)', () => {
       await expect(group[name]!(input), name).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     }
 
-    for (const [name, input] of [
-      ['comments', { id: PLACE_ID }],
-      ['dice', { lat: 24.95, lng: 121.24 }],
-    ] as const) {
+    for (const [name, input] of [['comments', { id: PLACE_ID }]] as const) {
       await expect(places[name]!(input), name).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
     }
 
     // WP2.2 implements history as a public read: an anonymous call reaches the
     // domain and gets its not-found answer, not UNAUTHORIZED.
     await expect(places.history!({ id: PLACE_ID })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    // §17 dice is a public read and is implemented from WP2.6 on.
+    await expect(places.dice!({ lat: 24.95, lng: 121.24 })).resolves.toMatchObject({
+      widened: false,
+    });
   });
 });
 

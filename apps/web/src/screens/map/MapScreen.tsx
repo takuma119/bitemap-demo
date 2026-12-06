@@ -2,17 +2,27 @@
  * Map-screen chrome. The map itself lives in the single app-shell `MapHost`;
  * these views only draw the pills, the locate button and the bottom sheet.
  */
-import { CUISINES, QUICK_FILTERS, formatHHMM, taipeiMinute } from '@bitemap/shared';
-import type { CuisineKey } from '@bitemap/shared';
+import {
+  CUISINES,
+  NIGHT_LIST_RADIUS_M,
+  QUICK_FILTERS,
+  formatHHMM,
+  taipeiMinute,
+} from '@bitemap/shared';
+import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
 import { useSession } from '../../app/useSession';
-import { Coin, Icon, MePill, foodIconUrl } from '../../ui';
+import { useTRPC } from '../../lib/trpc';
+import { Coin, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
 import { useMapFilters } from '../../map/filters';
+import { browseOrigin } from './browse';
+import { MapDiceSheet } from './MapDiceSheet';
 import { MapHalfSheet } from './MapHalfSheet';
 import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
@@ -230,18 +240,72 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   );
 }
 
+/** Minutes from `nowMinute` until the close label, for the late-first order. */
+function closeDistance(place: PlaceSummary, nowMinute: number): number {
+  // 24-hour places have no close time and count as the latest.
+  if (place.closesAt === null) return Number.POSITIVE_INFINITY;
+  const [hours, minutes] = place.closesAt.split(':').map(Number);
+  const closeMinute = (hours ?? 0) * 60 + (minutes ?? 0);
+  const delta = (closeMinute - nowMinute + 1440) % 1440;
+  return delta === 0 ? 1440 : delta;
+}
+
+function nightRow(place: PlaceSummary, onOpen: (id: string) => void) {
+  return (
+    <button
+      type="button"
+      className="row"
+      key={place.id}
+      style={{ padding: '4px 0' }}
+      onClick={() => onOpen(place.id)}
+    >
+      <Tile cuisine={place.category} iconSize={32} />
+      <span className="tx">
+        <b>{place.name}</b>
+        <small>
+          <span className="open-t">營業中</span>
+          {place.closesAt === null ? '' : ` · 至 ${place.closesAt}`}
+          {` · 步行 ${place.walkMin} 分`}
+        </small>
+      </span>
+      <Icon name="chev" className="faint" />
+    </button>
+  );
+}
+
 function NightSheet() {
   const engine = useMapEngine();
-  const openCount = engine?.openCount ?? 0;
+  const trpc = useTRPC();
+  const navigate = useNavigate();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
   const minute = taipeiMinute(now);
-  const openPlaces = (engine?.places ?? []).filter((place) => place.open).slice(0, 3);
+  const origin = browseOrigin(engine);
+
+  const nearby = useQuery(
+    trpc.places.nearby.queryOptions({
+      ...origin,
+      radiusM: NIGHT_LIST_RADIUS_M,
+      openNow: true,
+      limit: 50,
+    }),
+  );
+
+  const places = [...(nearby.data?.items ?? [])];
+  places.sort((a, b) => {
+    const closeDelta = closeDistance(b, minute) - closeDistance(a, minute);
+    if (closeDelta !== 0) return closeDelta;
+    if (a.distanceM !== b.distanceM) return a.distanceM - b.distanceM;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const atLimit = nearby.data?.nextCursor !== null && nearby.data?.nextCursor !== undefined;
+  const count = atLimit ? '50+' : String(places.length);
+
   return (
-    <div className="sheet">
+    <div className="sheet bm-night">
       <span className="handle" />
       <div className="ng-head">
         <span className="ng-pill">
@@ -249,23 +313,18 @@ function NightSheet() {
           {formatHHMM(minute)} · 宵夜
         </span>
         <span className="ng-count">
-          附近 <b>{openCount}</b> 家營業中
+          附近 <b>{count}</b> 家營業中
         </span>
       </div>
       <div className="ng-note">
         <Icon name="moon" className="ic-s" />
         <span>23:00–07:00 大家的食靈都回家睡覺 · 明天 07:00 再出來</span>
       </div>
-      {openPlaces.map((place) => (
-        <div className="row" key={place.id} style={{ padding: '4px 0' }}>
-          <span className="tx">
-            <b>{place.name}</b>
-            <small>
-              <span className="open-t">營業中</span> · 步行 {place.walkMin} 分
-            </small>
-          </span>
-        </div>
-      ))}
+      <div className="bm-night-scroll">
+        {places.map((place) =>
+          nightRow(place, (id) => void navigate(`/map-place?id=${encodeURIComponent(id)}`)),
+        )}
+      </div>
     </div>
   );
 }
@@ -278,21 +337,34 @@ function AwaySheet() {
     <>
       <div className="fl" style={{ top: 54, left: 13 }}>
         <span className="pill aw-pill">你不在附近・先逛逛{short}</span>
+        {/* WP2.8: 用示範位置逛{short} */}
       </div>
       <LocateButton />
       <div className="sheet">
         <span className="handle" />
-        <button
-          type="button"
-          className="search"
-          aria-label="附近店家"
-          onClick={() => {
-            void navigate('/map-half');
-          }}
-        >
-          <Icon name="search" />
-          <span className="q">搜尋{short}店家</span>
-        </button>
+        <div className="srow">
+          <button
+            type="button"
+            className="search"
+            aria-label="搜尋"
+            onClick={() => {
+              void navigate('/map-search');
+            }}
+          >
+            <Icon name="search" />
+            <span className="q">搜尋{short}店家</span>
+          </button>
+          <button
+            type="button"
+            className="dice-btn"
+            aria-label="今天吃什麼"
+            onClick={() => {
+              void navigate('/map-dice');
+            }}
+          >
+            <Icon name="dice" className="ic-l" />
+          </button>
+        </div>
         <span className="aw-count">
           附近 <b>{engine?.openCount ?? 0}</b> 家營業中
         </span>
@@ -322,6 +394,8 @@ function MapSheet({
       );
     case 'map-search':
       return <MapSearchSheet />;
+    case 'map-dice':
+      return <MapDiceSheet />;
     default:
       return <GenericMapSheet screen={screen} />;
   }

@@ -3346,6 +3346,22 @@
 .ng-note .ic {
   margin-top: 1px;
 }
+/* The list gets its own scroll viewport so a busy night never pushes the
+   sheet past the screen; the header and count stay visible. */
+.bm-night-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 180px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.bm-night-scroll::-webkit-scrollbar {
+  display: none;
+}
+.bm-dice-card .tile[style*='--cat'] {
+  --c-cat-mix: 26%;
+}
 
 /* away (v3 town.css .mh-zone / .mh-awaypill / .mh-fig-bubble) */
 .aw-pill {

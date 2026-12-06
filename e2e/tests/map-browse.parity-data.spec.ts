@@ -190,9 +190,10 @@ for (const theme of THEMES) {
   });
 
   test(`map-half header, picks and rows (${theme}) match v5`, async ({ page }) => {
-    // 16 scrolled full-page screenshots on software-rasterised WebGL exceed the
-    // 30 s default once teardown is included.
-    test.setTimeout(60_000);
+    // 16 scrolled full-page screenshots on software-rasterised WebGL, now that
+    // the parity project also runs the dice/night screenshots; the shared
+    // machine can put this well past the 30 s default and the old 60 s cap.
+    test.setTimeout(180_000);
     const errors = watchErrors(page);
     await stubPresence(page);
     await openParityScreen(page, { path: '/map-half', theme });

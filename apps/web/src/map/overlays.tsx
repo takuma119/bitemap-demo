@@ -4,11 +4,18 @@
  * decluttered on `moveend` only (`rules.md` §16); creatures never participate
  * in the declutter and are never hidden by a label.
  */
-import { creatureParts, declutterLabels, type MapLabelCandidate } from '@bitemap/shared';
+import {
+  creatureParts,
+  declutterLabels,
+  type ColourKey,
+  type MapLabelCandidate,
+} from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useSession } from '../app/useSession';
+import { useMapMe } from '../screens/map/useMapMe';
 import { foodIconUrl } from '../ui/food';
 import { useMapEngine, type MapPlace } from './MapContext';
 import { DEFAULT_MAP_CENTER } from './cameras';
@@ -86,6 +93,7 @@ function creatureElement(
     className?: string;
     name?: string;
     bob?: boolean;
+    colour?: ColourKey;
   },
 ): HTMLElement {
   const wrapper = document.createElement('div');
@@ -94,7 +102,7 @@ function creatureElement(
   const parts = creatureParts(
     {
       species: species as Parameters<typeof creatureParts>[0]['species'],
-      colour: 'orig',
+      colour: opts.colour ?? 'orig',
       state: opts.state ?? 'idle',
       frame: 'visual',
     },
@@ -144,6 +152,14 @@ export function MapOverlays(): null {
   const selectedPlaceId = engine?.selectedPlaceId ?? null;
   const selectPlace = engine?.selectPlace;
 
+  // My real creature and name for the home and night markers; the ghosts stay
+  // placeholders until Phase 3.
+  const { session } = useSession();
+  const me = useMapMe(session !== null);
+  const meSpecies = me?.species ?? 'bun';
+  const meColour = me?.colour ?? 'orig';
+  const meLabel = me?.displayName ?? '小晴';
+
   // Tapping a label selects it and opens the place screen; the `?id=` query is
   // the contract every place-opening screen uses.
   const navigate = useNavigate();
@@ -191,7 +207,11 @@ export function MapOverlays(): null {
 
       if (mode === 'night') {
         add(
-          creatureElement('bun', 46, { state: 'sleep', name: '小晴 · Zz' }),
+          creatureElement(meSpecies, 46, {
+            state: 'sleep',
+            name: `${meLabel} · Zz`,
+            colour: meColour,
+          }),
           center.lng,
           center.lat,
           'bottom',
@@ -214,7 +234,12 @@ export function MapOverlays(): null {
           center.lat + 0.0002,
           'bottom',
         );
-        add(creatureElement('bun', 60, { className: 'me' }), center.lng, center.lat, 'bottom');
+        add(
+          creatureElement(meSpecies, 60, { className: 'me', colour: meColour }),
+          center.lng,
+          center.lat,
+          'bottom',
+        );
       }
 
       if (mode === 'away') {
@@ -303,7 +328,20 @@ export function MapOverlays(): null {
       map.off('resize', render);
       clear();
     };
-  }, [map, mapReady, places, mode, allPlaces, fix, town, selectedPlaceId, onSelect]);
+  }, [
+    map,
+    mapReady,
+    places,
+    mode,
+    allPlaces,
+    fix,
+    town,
+    selectedPlaceId,
+    onSelect,
+    meSpecies,
+    meColour,
+    meLabel,
+  ]);
 
   return null;
 }

@@ -71,9 +71,13 @@ export function MapSearchSheet() {
     inputRef.current?.focus();
   }, []);
 
-  const origin =
-    engine?.fix ??
-    (engine?.town ? { lat: engine.town.centerLat, lng: engine.town.centerLng } : null);
+  // Away (and no fix) searches are scoped to the town we are looking at, not
+  // to a real position far from it.
+  const townCentre =
+    engine?.town === null || engine?.town === undefined
+      ? null
+      : { lat: engine.town.centerLat, lng: engine.town.centerLng };
+  const origin = engine?.mode === 'away' ? townCentre : (engine?.fix ?? townCentre);
   const searchInput =
     origin === null ? { q: debounced } : { q: debounced, lat: origin.lat, lng: origin.lng };
 
