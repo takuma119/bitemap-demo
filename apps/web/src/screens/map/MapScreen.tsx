@@ -357,7 +357,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
   const engine = useMapEngine();
   const { session } = useSession();
   const signedIn = session !== null;
-  const me = useMapMe(signedIn);
+  const me = useMapMe(session !== null && session.onboardingDone);
   const mode = engine?.mode ?? (screen.id === 'map-night' ? 'night' : 'home');
   const isMain = screen.id === 'map-home' || screen.id === 'map-night' || screen.id === 'map-away';
 

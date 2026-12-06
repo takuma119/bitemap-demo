@@ -85,7 +85,7 @@ test('map search: 注音 results, the tip, recents and quick filters', async ({ 
   const errors = watchErrors(page);
   await mockMapTiles(page);
 
-  const userId = await onboardFreshUser(page, '0912 555 222', '小晴');
+  const userId = await onboardFreshUser(page, '0912 555 501', '小晴');
   await signIn(context, userId);
 
   const sessionLoaded = page.waitForResponse(

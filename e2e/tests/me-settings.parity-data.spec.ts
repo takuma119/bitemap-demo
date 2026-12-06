@@ -188,12 +188,11 @@ async function settingsItems(page: Page): Promise<ParityItem[]> {
 
 /**
  * 登出 is the one settings item below the fold: the app adds row groups v5 does
- * not have, so the screen's own scroller must reach the bottom first. That
- * scroll leaves the button on a different half-pixel phase than the v5 screen
- * (the button box, the 14 px icon inset, type and colours are otherwise
- * identical, and the pixels match exactly when shifted by that one pixel), so
- * the v5 crop origin is nudged by 1 px. It is compared on its own after the
- * scroll; nothing else about the item is relaxed.
+ * not have, so the screen's own scroller must reach the bottom first. The
+ * button box, the 14 px icon inset, type and colours match v5 once the box is
+ * cropped with the shared `Math.round` origin (the earlier half-pixel phase was
+ * a crop rounding artefact, not an app difference). It is compared on its own
+ * after the scroll; nothing else about the item is relaxed.
  */
 async function expectLogoutParity(page: Page, theme: Theme): Promise<void> {
   const view = page.locator('.ph-view[data-screen="settings"]');
@@ -219,7 +218,7 @@ async function expectLogoutParity(page: Page, theme: Theme): Promise<void> {
       app: appPng,
       appBox,
       v5: v5Png,
-      v5Box: { ...v5Box, y: v5Box.y + 1 },
+      v5Box,
     });
     console.log(`PARITY-ITEM settings ${theme} logout: ${result.pct.toFixed(2)}%`);
     expect(

@@ -164,7 +164,7 @@ test('a favourite stays on after a reload', async ({ page }) => {
   await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
 
-  await onboardFreshUser(page, '0912 555 222', '小晴');
+  await onboardFreshUser(page, '0912 555 401', '小晴');
   await page.goto('/');
 
   const id = await openFirstPlace(page);
@@ -190,7 +190,7 @@ test('a place report sends a note and shows the thank-you toast', async ({ page 
   await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
 
-  await onboardFreshUser(page, '0912 555 333', '小晴');
+  await onboardFreshUser(page, '0912 555 402', '小晴');
   await page.goto('/');
 
   await openFirstPlace(page);

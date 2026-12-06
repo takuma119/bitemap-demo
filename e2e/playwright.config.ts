@@ -78,6 +78,7 @@ export default defineConfig({
         NODE_ENV: 'test',
         DEV_AUTH: '1',
         DB_PATH: e2eDbPath,
+        FIXED_NOW_MS: String(PARITY_NOW_MS),
       }),
     },
     {
