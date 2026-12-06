@@ -444,6 +444,7 @@ describe('presence.update: joystick replay', () => {
     const rng = mulberry32(0x77616c6b);
     const durationMs = 10 * 60 * 1_000;
     let pos: LatLng = pointOf(spot);
+    let lastSent: LatLng = pointOf(spot);
     let t = 0;
     let lastSendAt = 0;
     let sends = 0;
@@ -457,12 +458,13 @@ describe('presence.update: joystick replay', () => {
       if (t - lastSendAt >= STEP_MS) {
         const elapsed = t - lastSendAt;
         await sendFix(server, userId, pos, { spoofed: true, advanceMs: elapsed });
+        lastSent = pos;
         lastSendAt = t;
         sends += 1;
       }
     }
 
     expect(sends).toBeGreaterThan(1);
-    expectPosition(await server.caller(userId).demo.get(), pos);
+    expectPosition(await server.caller(userId).demo.get(), lastSent);
   });
 });
