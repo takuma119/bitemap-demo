@@ -30,6 +30,8 @@ export interface Context {
   h: DbHandle;
   presence: PresenceStore;
   clock: Clock;
+  /** The global mock-world switch (`MOCK_WORLD`); `undefined` counts as on. */
+  mockWorld?: boolean;
   /** Auth wiring; absent only in hand-built test contexts. */
   sms?: SmsAdapter;
   sessions?: SessionStore;
@@ -44,6 +46,8 @@ export interface CreateContextDeps {
   h: DbHandle;
   presence: PresenceStore;
   clock: Clock;
+  /** `MOCK_WORLD`; absent means on. */
+  mockWorld?: boolean;
   sms: SmsAdapter;
   otpPepper: string;
   otpFixedCode: string | null;
@@ -73,6 +77,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       h: deps.h,
       presence: deps.presence,
       clock: deps.clock,
+      mockWorld: deps.mockWorld,
       sms: deps.sms,
       sessions: deps.sessionStore,
       otpPepper: deps.otpPepper,

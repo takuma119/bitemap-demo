@@ -149,6 +149,38 @@ describe('EventHub', () => {
     expect(hub.listenerCount('u')).toBe(0);
   });
 
+  it('broadcasts to every listening user and skips users without a listener', async () => {
+    const hub = new EventHub({ clock: createClock() });
+    const a = hub.subscribeUser('a')[Symbol.asyncIterator]();
+    const b = hub.subscribeUser('b')[Symbol.asyncIterator]();
+    await a.next();
+    await b.next();
+
+    const changed: ServerEvent = { type: 'place.changed', placeId: 'p1', what: 'info' };
+    hub.broadcast(changed);
+
+    for (const stream of [a, b]) {
+      const received = await stream.next();
+      expect(received.value?.event).toEqual(changed);
+    }
+
+    // `c` had no stream at broadcast time: it must not get the event.
+    const cController = new AbortController();
+    const c = hub.subscribeUser('c', { signal: cController.signal })[Symbol.asyncIterator]();
+    await c.next();
+    const nothing = await Promise.race([
+      c.next(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 60)),
+    ]);
+    expect(nothing).toBeNull();
+    expect(hub.listenerCount('a')).toBe(1);
+
+    cController.abort();
+    await c.return?.();
+    await a.return?.();
+    await b.return?.();
+  });
+
   it('unregisters the listener when the consumer aborts', async () => {
     const hub = new EventHub({ clock: createClock() });
     const controller = new AbortController();

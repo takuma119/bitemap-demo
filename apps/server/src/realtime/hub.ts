@@ -89,6 +89,18 @@ export class EventHub {
     return this.idFor(entry.seq);
   }
 
+  /**
+   * Publishes an event to every user who currently has a listener, through
+   * `publishToUser`, so each of their rings records it too. Users with no open
+   * stream are skipped (`place.changed` is broadcast, not stored for later).
+   */
+  broadcast(event: ServerEvent): void {
+    for (const [userId, state] of this.users) {
+      if (state.streams.size === 0) continue;
+      this.publishToUser(userId, event);
+    }
+  }
+
   /** Number of streams currently attached to a user (tests and the dev route). */
   listenerCount(userId: string): number {
     return this.users.get(userId)?.streams.size ?? 0;

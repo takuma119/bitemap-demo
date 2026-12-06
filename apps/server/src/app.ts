@@ -54,6 +54,8 @@ export interface BuildAppOptions {
   authRateLimit?: { max: number; timeWindowMs: number };
   /** Trust `X-Forwarded-For`; off by default (TRUST_PROXY). */
   trustProxy?: boolean;
+  /** Global mock world (`MOCK_WORLD`); defaults to on. */
+  mockWorld?: boolean;
 }
 
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
@@ -64,6 +66,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   }
 
   const clock = opts.clock ?? realClock;
+  const mockWorld = opts.mockWorld ?? true;
   const cookieSecure = opts.cookieSecure ?? nodeEnv === 'production';
   const ownDb = opts.db === undefined;
   if (ownDb && nodeEnv === 'production') {
@@ -176,6 +179,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         h,
         presence,
         clock,
+        mockWorld,
         sms,
         otpPepper,
         otpFixedCode,

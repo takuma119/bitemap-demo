@@ -49,6 +49,7 @@ const app = buildApp({
   otpPepper: env.OTP_PEPPER,
   otpFixedCode: env.OTP_FIXED_CODE,
   trustProxy: env.TRUST_PROXY,
+  mockWorld: env.mockWorld,
 });
 
 let closing = false;

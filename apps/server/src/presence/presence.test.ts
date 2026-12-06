@@ -1,10 +1,11 @@
-import { createFakeClock, type FakeClock } from '@bitemap/shared';
+import { PRESENCE_TTL_MS, createFakeClock, type FakeClock } from '@bitemap/shared';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildApp, sanitizeRequestUrl } from '../app';
 import { createTestDb, type DbHandle } from '../db';
 import { seedBase } from '../seed/base';
+import { PresenceStore } from './store';
 
 const NOW = 1_800_000_000_000;
 const HOST = '127.0.0.1:5181';
@@ -142,6 +143,48 @@ describe('presence.update', () => {
     expect(all).not.toContain('121.240987');
     expect(all.toLowerCase()).not.toContain('"lat"');
     expect(all.toLowerCase()).not.toContain('"lng"');
+  });
+});
+
+describe('PresenceStore spoof baselines', () => {
+  it('has no baseline for an unknown user', () => {
+    const store = new PresenceStore({ clock: createFakeClock(NOW) });
+    expect(store.getSpoofBaseline('nobody')).toBeNull();
+  });
+
+  it('keeps a baseline long after the fix TTL would have expired it', () => {
+    const clock = createFakeClock(NOW);
+    const store = new PresenceStore({ clock });
+    store.record('user-demo', {
+      lat: 24.957228,
+      lng: 121.240428,
+      accuracy: 12,
+      heading: null,
+      speed: null,
+      at: NOW,
+      spoofed: true,
+    });
+    store.setSpoofBaseline('user-demo', { lat: 24.957228, lng: 121.240428, at: NOW });
+
+    clock.advance(PRESENCE_TTL_MS * 4);
+
+    expect(store.getSpoofBaseline('user-demo')).toEqual({
+      lat: 24.957228,
+      lng: 121.240428,
+      at: NOW,
+    });
+    expect(store.latest('user-demo')).toBeNull();
+  });
+
+  it('clears on request and when the user is removed', () => {
+    const store = new PresenceStore({ clock: createFakeClock(NOW) });
+    store.setSpoofBaseline('a', { lat: 1, lng: 2, at: NOW });
+    store.clearSpoofBaseline('a');
+    expect(store.getSpoofBaseline('a')).toBeNull();
+
+    store.setSpoofBaseline('b', { lat: 1, lng: 2, at: NOW });
+    store.remove('b');
+    expect(store.getSpoofBaseline('b')).toBeNull();
   });
 });
 

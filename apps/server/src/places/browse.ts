@@ -70,6 +70,9 @@ export interface PlaceRow {
   ratingCount: number | null;
   hoursCheckedAt: number | null;
   status: 'active' | 'closed' | 'hidden' | 'deleted';
+  /** The creator's note; becomes the why line (§21.1). */
+  why: string | null;
+  createdAt: number;
 }
 
 export interface StatsRow {
@@ -106,6 +109,8 @@ export const PLACE_COLUMNS = {
   ratingCount: places.ratingCount,
   hoursCheckedAt: places.hoursCheckedAt,
   status: places.status,
+  why: places.why,
+  createdAt: places.createdAt,
 } as const;
 
 /** Loads hours, stats and tag votes for a page's places in a few queries. */

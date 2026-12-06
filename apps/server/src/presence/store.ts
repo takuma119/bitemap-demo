@@ -24,6 +24,13 @@ interface UserPresence {
   lastAcceptedAt: number | null;
 }
 
+/** The last accepted spoofed fix, used to police the demo joystick's speed (§18). */
+export interface SpoofBaseline {
+  lat: number;
+  lng: number;
+  at: number;
+}
+
 export type RecordPresenceResult = { accepted: true } | { accepted: false; retryAfterMs: number };
 
 export interface PresenceStoreOptions {
@@ -37,6 +44,12 @@ export interface PresenceStoreOptions {
 /** Per-user rate-limited fix buffer. */
 export class PresenceStore {
   private readonly byUser = new Map<string, UserPresence>();
+  /**
+   * Per-user spoof baselines for the demo joystick. Keep them out of
+   * `byUser`: the fix TTL must not expire them, since a demo position can sit
+   * still for hours and its next fix still has to be speed-checked.
+   */
+  private readonly spoofBaselines = new Map<string, SpoofBaseline>();
   private readonly clock: Clock;
   private readonly ttlMs: number;
   private readonly minIntervalMs: number;
@@ -88,9 +101,25 @@ export class PresenceStore {
     return entry.fixes;
   }
 
+  /** The last spoofed fix used as a speed baseline, or null when there is none. */
+  getSpoofBaseline(userId: string): SpoofBaseline | null {
+    return this.spoofBaselines.get(userId) ?? null;
+  }
+
+  /** Records the last spoofed fix accepted from a user. */
+  setSpoofBaseline(userId: string, baseline: SpoofBaseline): void {
+    this.spoofBaselines.set(userId, { lat: baseline.lat, lng: baseline.lng, at: baseline.at });
+  }
+
+  /** Drops the spoof baseline (示範位置 turned off, or the client resumed). */
+  clearSpoofBaseline(userId: string): void {
+    this.spoofBaselines.delete(userId);
+  }
+
   /** Forgets a user entirely (account deletion); later lookups return null. */
   remove(userId: string): void {
     this.byUser.delete(userId);
+    this.spoofBaselines.delete(userId);
   }
 
   private purge(entry: UserPresence, now: number): void {

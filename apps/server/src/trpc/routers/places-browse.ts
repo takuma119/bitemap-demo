@@ -3,8 +3,11 @@
  * favourite and report.
  */
 import {
+  CROWD_TAGS,
+  CROWD_TAG_MIN_VOTES,
   DAY_MS,
   MINUTE_MS,
+  PLACE_REMOVE_WINDOW_MS,
   TODAY_PICKS_RADIUS_M,
   bboxAround,
   favoriteInput,
@@ -25,7 +28,15 @@ import { and, desc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { DbHandle } from '../../db';
-import { favorites, placePhotos, placeReports, places, profiles, visits } from '../../db/schema';
+import {
+  favorites,
+  placePhotos,
+  placeReports,
+  places,
+  profiles,
+  users,
+  visits,
+} from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
 import {
   PLACE_COLUMNS,
@@ -317,6 +328,26 @@ export const placesBrowseRouter = router({
             .get()?.displayName ?? null;
       }
 
+      // WP2.7 fills tags and comments; the shapes are fixed here so the card
+      // can already read them.
+      const tags = CROWD_TAGS.map((tag) => {
+        const votes = extras.tagVotes[tag.key] ?? 0;
+        return {
+          key: tag.key,
+          votes,
+          mine: false,
+          shown: votes >= CROWD_TAG_MIN_VOTES,
+        };
+      });
+
+      const isCreator = ctx.userId !== null && ctx.userId === row.createdBy;
+      const isAdmin =
+        ctx.userId === null
+          ? false
+          : ctx.h.db.select({ role: users.role }).from(users).where(eq(users.id, ctx.userId)).get()
+              ?.role === 'admin';
+      const canRemove = isAdmin || (isCreator && now - row.createdAt <= PLACE_REMOVE_WINDOW_MS);
+
       return {
         ...summary,
         address: row.address,
@@ -328,6 +359,16 @@ export const placesBrowseRouter = router({
         latestFriendStamp,
         photos: photoRows.map((photo) => ({ id: photo.id, url: photoUrl(photo.path) })),
         createdByName,
+        hours: extras.hours === null ? null : extras.hours.map((interval) => ({ ...interval })),
+        why: row.why,
+        // The guard above 404s anything but an active place.
+        status: 'active',
+        isCreator,
+        canEdit: ctx.userId !== null,
+        canRemove,
+        tags,
+        comments: [],
+        commentCount: 0,
       };
     }),
 

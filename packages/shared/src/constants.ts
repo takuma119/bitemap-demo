@@ -416,6 +416,8 @@ export const NEARBY_PAGE_SIZE = 20;
 export const QUICK_PRICE_MAX = 150;
 /** The `下雨不想走遠` quick filter's walk-minute cap. */
 export const QUICK_NEAR_WALK_MIN = 3;
+/** Radius of the map-night sheet's nearby list, in metres. */
+export const NIGHT_LIST_RADIUS_M = 1_500;
 
 // §16 Map label decluttering
 /** Maximum labels on the map at once. */
@@ -444,6 +446,12 @@ export const DEMO_CLOCK_SPEED_X = 16;
 export const DEMO_CLOCK_NORMAL_X = 1;
 /** Dwell time for a user on the ×16 demo clock (180 s / 16). */
 export const DEMO_DWELL_MS = DWELL_MS / DEMO_CLOCK_SPEED_X;
+/** Knob radius fraction below which the demo joystick is idle. */
+export const DEMO_JOYSTICK_DEADZONE = 0.15;
+/** Knob radius fraction at or above which the demo joystick is at the rim. */
+export const DEMO_JOYSTICK_RIM = 0.9;
+/** A spoofed fix without an in-memory baseline is accepted only this close to the stored demo position, in metres. */
+export const DEMO_RESUME_RADIUS_M = 50;
 
 // §19 Notifications
 /** How long before `meet_at` the reminder fires. */
@@ -572,6 +580,16 @@ export const PHOTO_CLIENT_MAX_DIMENSION_PX = 1_600;
 export const PHOTO_MAX_BYTES = 2_097_152;
 /** Newest photos shown on a place card. */
 export const PHOTO_CARD_COUNT = 3;
+/** A place's creator may remove it this long after creating it. */
+export const PLACE_REMOVE_WINDOW_MS = DAY_MS;
+/** Comments per `places.comments` page. */
+export const COMMENTS_PAGE_SIZE = 20;
+/** Map long-press that opens `place-new`, in ms. */
+export const LONG_PRESS_MS = 500;
+/** Finger movement that turns a long-press into a drag, in px. */
+export const LONG_PRESS_MOVE_PX = 8;
+/** The name a contributor appears under to non-friends (`rules.md` §21). */
+export const ANON_CONTRIBUTOR_NAME = 'BiteMap 使用者';
 
 // §3 (data-and-api) Realtime events
 /** Realtime events are replayable from the in-memory ring for this long. */
@@ -582,6 +600,8 @@ export const EVENT_RING_MAX = 500;
 export const SSE_PING_MS = 15_000;
 /** Client reconnects after this long without data on an SSE connection. */
 export const SSE_RECONNECT_INACTIVE_MS = 25_000;
+/** `place.changed` is coalesced to at most one event per place per this window. */
+export const PLACE_CHANGED_COALESCE_MS = 2_000;
 
 // §22 Account
 /** The display name a deleted profile's tombstone carries. */

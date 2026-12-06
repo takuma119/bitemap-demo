@@ -5,6 +5,7 @@ import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } fr
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
 import { publicProcedure, router, userProcedure } from './init';
+import { demoRouter } from './routers/demo';
 import { meRouter } from './routers/me';
 import { placesRouter } from './routers/places';
 import { presenceRouter } from './routers/presence';
@@ -129,6 +130,7 @@ export const appRouter = router({
   towns: townsRouter,
   presence: presenceRouter,
   places: placesRouter,
+  demo: demoRouter,
   events: router({
     stream: userProcedure.input(streamInput).subscription(async function* ({ ctx, input, signal }) {
       for await (const item of ctx.hub.subscribeUser(ctx.userId, {

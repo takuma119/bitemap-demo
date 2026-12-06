@@ -6,6 +6,8 @@ import { places, towns } from '../../db/schema';
 import { PLACE_COLUMNS, loadPlaceExtras, placeMatches, type PlaceRow } from '../../places/browse';
 import { mergeRouters, publicProcedure, router } from '../init';
 import { placesBrowseRouter } from './places-browse';
+import { placesContribRouter } from './places-contrib';
+import { placesDiceRouter } from './places-dice';
 import { placesSearchRouter } from './places-search';
 
 const bboxInput = z.object({
@@ -169,4 +171,6 @@ export const placesRouter = mergeRouters(
   }),
   placesBrowseRouter,
   placesSearchRouter,
+  placesDiceRouter,
+  placesContribRouter,
 );

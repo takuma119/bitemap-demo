@@ -6,12 +6,15 @@
 import { z } from 'zod';
 
 import {
+  COMMENT_CARD_COUNT,
   NEARBY_PAGE_SIZE,
   NEARBY_RADIUS_M,
   QUICK_NEAR_WALK_MIN,
   QUICK_PRICE_MAX,
 } from './constants';
 import type { QuickFilterKey } from './catalogs';
+import { crowdTagCount, placeComment, weeklyHoursInput } from './contrib-base';
+import { placeStatusInput } from './contrib-api';
 import { cuisineKey, crowdTag, hhmm, id, latLng, reportKind } from './schemas';
 
 /** §15.1 filters shared by the nearby list, map labels and the quick chips. */
@@ -94,6 +97,21 @@ export const placeDetail = placeSummary.extend({
   latestFriendStamp: z.object({ name: z.string(), minutesAgo: z.number().int().min(0) }).nullable(),
   photos: z.array(z.object({ id, url: z.string() })).max(3),
   createdByName: z.string().nullable(),
+  /** The place's weekly hours, or `null` when unknown (不確定). */
+  hours: weeklyHoursInput,
+  /** The creator's note, shown as the why line. */
+  why: z.string().nullable(),
+  status: placeStatusInput,
+  isCreator: z.boolean(),
+  /** Signed in: the fields may be edited (§21.2). */
+  canEdit: z.boolean(),
+  /** Creator within `PLACE_REMOVE_WINDOW_MS`, or an admin (§21.2). */
+  canRemove: z.boolean(),
+  /** All six crowd tags in catalog order (§21.3). */
+  tags: z.array(crowdTagCount).length(6),
+  /** The latest comments shown on the card (§21.4). */
+  comments: z.array(placeComment).max(COMMENT_CARD_COUNT),
+  commentCount: z.number().int().min(0),
 });
 
 export type PlaceDetail = z.infer<typeof placeDetail>;
@@ -121,6 +139,24 @@ export const picksOutput = z.object({
 });
 
 export type PicksOutput = z.infer<typeof picksOutput>;
+
+/** §17 dice: the §15.1 filters plus this session's exclusions and the widen option. */
+export const diceInput = placeFilters.extend({
+  lat: latLng.shape.lat,
+  lng: latLng.shape.lng,
+  exclude: z.array(id).max(100).default([]),
+  widen: z.boolean().optional(),
+});
+
+export type DiceInput = z.infer<typeof diceInput>;
+
+export const diceOutput = z.object({
+  place: placeSummary.nullable(),
+  poolSize: z.number().int().min(0),
+  widened: z.boolean(),
+});
+
+export type DiceOutput = z.infer<typeof diceOutput>;
 
 export const favoriteInput = z.object({ id, on: z.boolean() });
 
