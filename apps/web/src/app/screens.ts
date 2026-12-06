@@ -105,3 +105,15 @@ export const TAB_TARGETS: Record<TabKey, string> = {
 export function tabOf(id: string): TabKey | null {
   return SCREEN_BY_ID.get(id)?.tab ?? null;
 }
+
+/** True when the screen (or its overlay base) draws the shared map. */
+export function isMapScreen(id: string): boolean {
+  let current: ScreenMeta | undefined = SCREEN_BY_ID.get(id);
+  const seen = new Set<string>();
+  while (current !== undefined && !seen.has(current.id)) {
+    if (current.id.startsWith('map-')) return true;
+    seen.add(current.id);
+    current = current.base === undefined ? undefined : SCREEN_BY_ID.get(current.base);
+  }
+  return false;
+}

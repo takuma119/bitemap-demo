@@ -47,7 +47,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server exec tsx src/index.ts',
+        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts',
       url: serverHealthURL,
       reuseExistingServer: false,
       timeout: 60_000,

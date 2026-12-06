@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { mockMapTiles } from '../lib/mock-tiles';
+
 /**
  * Each config names its health endpoint: the dev config serves the SPA from
  * Vite with the API behind the proxy, the prod config serves both on one
@@ -30,10 +32,11 @@ test('the web app boots without console errors', async ({ page }) => {
     pageErrors.push(error.message);
   });
 
+  await mockMapTiles(page);
   await page.goto('/');
   await expect(page).toHaveTitle('BiteMap');
-  await expect(page.getByText('地圖首頁', { exact: true })).toBeVisible();
-  await expect(page.getByText('WP 待做', { exact: true })).toBeVisible();
+  await expect(page.locator('.ph-view[data-screen="map-home"]')).toBeVisible();
+  await expect(page.locator('[data-map-ready="1"]')).toBeVisible({ timeout: 15_000 });
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

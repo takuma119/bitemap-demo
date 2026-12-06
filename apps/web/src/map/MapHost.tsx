@@ -1,0 +1,337 @@
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { isNight } from '@bitemap/shared';
+import maplibregl from 'maplibre-gl';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { useForceDark, useTheme } from '../app/theme';
+import { useTRPC } from '../lib/trpc';
+import {
+  CAMERA_PRESETS,
+  DEFAULT_MAP_CENTER,
+  easeToPreset,
+  pitchForBrowseZoom,
+  prefersReducedMotion,
+} from './cameras';
+import {
+  MapContext,
+  type MapEngine,
+  type MapPlace,
+  type MapTown,
+  type MapViewMode,
+} from './MapContext';
+import {
+  GeolocationService,
+  shouldSendPresence,
+  type GeoFix,
+  type GeoPermission,
+} from './geolocation';
+import { MapOverlays } from './overlays';
+import { MAP_LOCAL_IDEOGRAPH_FONT, buildMapStyle, type MapStyleMode } from './styles';
+
+export interface MapHostProps {
+  /** True when the current route draws a map. */
+  visible: boolean;
+  /** A route-level override (`map-night`, `map-away`). */
+  screenId?: string;
+  children?: ReactNode;
+}
+
+interface WindowWithMap {
+  __bmMapFirstRenderMs?: number;
+  __bmMapStartMs?: number;
+  __bmMap?: maplibregl.Map;
+  __bmMapCreateCount?: number;
+}
+
+const MAP_WINDOW = typeof window === 'undefined' ? undefined : (window as WindowWithMap);
+
+/** Detects WebGL without creating a map; any failure means "no WebGL". */
+export function webglSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    return canvas.getContext('webgl2') !== null || canvas.getContext('webgl') !== null;
+  } catch {
+    return false;
+  }
+}
+
+function readAllPlaces(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('allPlaces') === '1';
+}
+
+function mapCenter(fix: GeoFix | null, town: MapTown | null, mode: MapViewMode) {
+  if (mode === 'away' && town !== null) {
+    return { lat: town.centerLat, lng: town.centerLng };
+  }
+  return fix === null ? { ...DEFAULT_MAP_CENTER } : { lat: fix.lat, lng: fix.lng };
+}
+
+export function MapHost({ visible, screenId, children }: MapHostProps) {
+  const trpc = useTRPC();
+  const theme = useTheme();
+  const webgl = useMemo(() => webglSupported(), []);
+  const allPlaces = useMemo(() => readAllPlaces(), []);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const geoRef = useRef<GeolocationService | null>(null);
+
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [fix, setFix] = useState<GeoFix | null>(null);
+  const [permission, setPermission] = useState<GeoPermission>('prompt');
+  const [now, setNow] = useState(() => Date.now());
+
+  // Profile-scoped work waits for a real session: `me.whoami` also answers for
+  // synthetic dev-session users that have no `users` row, and every profile
+  // query for them would 404.
+  const session = useQuery({
+    ...trpc.auth.session.queryOptions(),
+    enabled: visible,
+    retry: false,
+  });
+  const userId = session.data?.userId ?? null;
+
+  const placesInput = useMemo(
+    () => ({
+      lat: fix?.lat ?? DEFAULT_MAP_CENTER.lat,
+      lng: fix?.lng ?? DEFAULT_MAP_CENTER.lng,
+      limit: 200,
+    }),
+    [fix?.lat, fix?.lng],
+  );
+  const placesQuery = useQuery(trpc.places.forMap.queryOptions(placesInput));
+
+  const nightWindow = isNight(now);
+  const inTown = placesQuery.data?.inTown ?? null;
+  const town = placesQuery.data?.town ?? null;
+  const places = (placesQuery.data?.items ?? []) as MapPlace[];
+
+  const mode: MapViewMode =
+    screenId === 'map-night'
+      ? 'night'
+      : screenId === 'map-away'
+        ? 'away'
+        : nightWindow
+          ? 'night'
+          : fix !== null && inTown === false
+            ? 'away'
+            : 'home';
+
+  const styleMode: MapStyleMode = mode === 'night' ? 'dark' : theme.resolved;
+
+  useForceDark(mode === 'night');
+
+  // Tick the clock only to notice the 23:00/07:00 boundary while open.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // One MapLibre instance for the whole app; never one per screen.
+  const initialStyleMode = useRef(styleMode);
+  useEffect(() => {
+    if (!webgl || !visible || mapRef.current !== null || containerRef.current === null) return;
+
+    const startedAt = performance.now();
+    if (MAP_WINDOW !== undefined) MAP_WINDOW.__bmMapStartMs = startedAt;
+    const instance = new maplibregl.Map({
+      container: containerRef.current,
+      style: buildMapStyle(initialStyleMode.current),
+      center: [DEFAULT_MAP_CENTER.lng, DEFAULT_MAP_CENTER.lat],
+      zoom: CAMERA_PRESETS.browse.zoom,
+      pitch: CAMERA_PRESETS.browse.pitch,
+      bearing: CAMERA_PRESETS.browse.bearing,
+      attributionControl: false,
+      localIdeographFontFamily: MAP_LOCAL_IDEOGRAPH_FONT,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+    });
+    instance.touchZoomRotate.disableRotation();
+    // Failed tile/glyph requests are expected when offline; never let MapLibre
+    // drop them into the console (`evented.ts` logs unhandled ErrorEvents).
+    instance.on('error', () => undefined);
+
+    let announced = false;
+    const markReady = (): void => {
+      if (announced) return;
+      announced = true;
+      instance.getContainer().dataset.mapReady = '1';
+      if (MAP_WINDOW !== undefined) {
+        // Engine first-render time, independent of Vite's module fetch.
+        MAP_WINDOW.__bmMapFirstRenderMs = performance.now() - startedAt;
+        MAP_WINDOW.__bmMap = instance;
+        MAP_WINDOW.__bmMapCreateCount = (MAP_WINDOW.__bmMapCreateCount ?? 0) + 1;
+      }
+      setMapReady(true);
+    };
+    void instance.once('render', markReady);
+    instance.on('load', markReady);
+
+    mapRef.current = instance;
+    setMap(instance);
+  }, [webgl, visible]);
+
+  // Tear the shared instance down only when the shell unmounts.
+  useEffect(
+    () => () => {
+      mapRef.current?.remove();
+      mapRef.current = null;
+    },
+    [],
+  );
+
+  // The container is display:none off map screens; resize when it comes back.
+  useEffect(() => {
+    if (visible && map !== null) map.resize();
+  }, [visible, map]);
+
+  const lastStyleMode = useRef(styleMode);
+  useEffect(() => {
+    if (map === null || lastStyleMode.current === styleMode) return;
+    lastStyleMode.current = styleMode;
+    map.setStyle(buildMapStyle(styleMode));
+  }, [map, styleMode]);
+
+  // Ease to the camera preset for the current presentation.
+  useEffect(() => {
+    if (map === null || !mapReady) return;
+    const center = mapCenter(fix, town, mode);
+    const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
+    easeToPreset(map, preset, center, { durationMs: 650 });
+  }, [map, mapReady, mode, fix, town]);
+
+  // Browse maps tilt into the street camera past zoom 19.
+  useEffect(() => {
+    if (map === null) return;
+    const onZoomEnd = (): void => {
+      const nextPitch = pitchForBrowseZoom(map.getZoom(), map.getPitch());
+      if (nextPitch !== null) {
+        map.easeTo({
+          pitch: nextPitch,
+          duration: prefersReducedMotion() ? 0 : 320,
+        });
+      }
+    };
+    map.on('zoomend', onZoomEnd);
+    return () => {
+      map.off('zoomend', onZoomEnd);
+    };
+  }, [map]);
+
+  // Geolocation watches only while a map screen is visible; onboarding screens
+  // run their own explicit locate flow.
+  useEffect(() => {
+    if (!visible) return;
+    const service = new GeolocationService({
+      onFix: (next) => setFix(next),
+      onPermission: (next) => setPermission(next),
+    });
+    geoRef.current = service;
+    service.start();
+    return () => {
+      service.stop();
+      geoRef.current = null;
+    };
+  }, [visible]);
+
+  // presence.update is throttled client-side (server also rate-limits).
+  const mutation = useMutation(trpc.presence.update.mutationOptions());
+  const mutate = mutation.mutate;
+  const lastSent = useRef<number | null>(null);
+  const lastFix = useRef<GeoFix | null>(null);
+  useEffect(() => {
+    if (fix === null || userId === null) return;
+    const at = Date.now();
+    if (!shouldSendPresence(lastSent.current, lastFix.current, fix, at)) return;
+    lastSent.current = at;
+    lastFix.current = fix;
+    mutate({
+      lat: fix.lat,
+      lng: fix.lng,
+      accuracy: fix.accuracy,
+      heading: fix.heading,
+      speed: fix.speed,
+      at: Math.round(fix.at),
+    });
+  }, [fix, userId, mutate]);
+
+  const locate = useCallback(() => {
+    const current = mapRef.current;
+    if (fix !== null) {
+      if (current !== null) {
+        easeToPreset(current, CAMERA_PRESETS.browse, { lat: fix.lat, lng: fix.lng });
+      }
+      return;
+    }
+    geoRef.current?.locate();
+  }, [fix]);
+
+  const openCount = places.filter((place) => place.open).length;
+
+  const engine = useMemo<MapEngine>(
+    () => ({
+      map,
+      mapReady,
+      mode,
+      styleMode,
+      places,
+      town,
+      inTown,
+      fix,
+      permission,
+      allPlaces,
+      openCount,
+      locate,
+    }),
+    [
+      map,
+      mapReady,
+      mode,
+      styleMode,
+      places,
+      town,
+      inTown,
+      fix,
+      permission,
+      allPlaces,
+      openCount,
+      locate,
+    ],
+  );
+
+  return (
+    <MapContext.Provider value={engine}>
+      <div
+        className="bm-map-host"
+        data-map-mode={mode}
+        data-map-permission={permission}
+        hidden={!visible}
+      >
+        {webgl ? (
+          <div ref={containerRef} className="bm-map-canvas" />
+        ) : (
+          <div className="bm-map-fallback" data-testid="map-webgl-fallback">
+            <h2 className="bm-fallback-title">附近店家</h2>
+            <p className="muted">這個裝置無法顯示地圖，先用清單逛逛。</p>
+            <ul className="bm-fallback-list">
+              {places.map((place) => (
+                <li key={place.id} className="bm-fallback-item">
+                  {place.name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+      <MapOverlays />
+      {children}
+    </MapContext.Provider>
+  );
+}

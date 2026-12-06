@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestDb, type DbHandle } from '../db';
 import type { MealState } from '../db/enums';
 import { createMeal, createUser, insertRow, validRow } from '../db/test-fixtures';
+import { PresenceStore } from '../presence/store';
 import { EventHub } from '../realtime/hub';
 import type { Context } from '../trpc/context';
 import { guestOrUserProcedure, router } from '../trpc/init';
@@ -116,6 +117,7 @@ describe('guestOrUserProcedure', () => {
       res: {} as Context['res'],
       hub: new EventHub({ clock }),
       h,
+      presence: new PresenceStore({ clock }),
       clock,
       ...overrides,
     };

@@ -22,6 +22,7 @@ export function OnboardCreatureScreen() {
   const me = useQuery({
     ...trpc.me.get.queryOptions(),
     enabled: !parity && session.data != null,
+    retry: false,
   });
 
   const [displayName, setDisplayName] = useState(parity ? '小晴' : creature.displayName);

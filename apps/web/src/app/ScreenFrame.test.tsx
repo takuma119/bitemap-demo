@@ -52,7 +52,7 @@ describe('<ScreenFrame />', () => {
     const base = container.querySelector('.ph-base');
     expect(base).not.toBeNull();
     expect(base).toHaveAttribute('inert');
-    expect(base?.textContent).toContain('地圖首頁');
+    expect(base?.querySelector('.bm-map-ui')).not.toBeNull();
     expect(base?.querySelector('nav.ph-tabs')).not.toBeNull();
 
     const scrim = container.querySelector('.scrim');

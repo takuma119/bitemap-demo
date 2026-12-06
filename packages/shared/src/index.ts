@@ -4,6 +4,7 @@ export * from './catalogs';
 export * from './clock';
 export * from './creature/compose';
 export * from './constants';
+export * from './declutter';
 export * from './geo';
 export * from './hours';
 export * from './ids';

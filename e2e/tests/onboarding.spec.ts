@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-const CYCLE_GATE = { latitude: 24.9572279, longitude: 121.2404276 };
+import { mockMapTiles } from '../lib/mock-tiles';
 
-interface TrpcResponse {
-  status: number;
-  body: unknown;
-}
+const CYCLE_GATE = { latitude: 24.9572279, longitude: 121.2404276 };
 
 interface TrpcData<T> {
   result: { data: T };
@@ -17,20 +14,6 @@ interface MeData {
   town: { slug: string; name: string } | null;
   tasteTags: string[];
   onboardingDone: boolean;
-}
-
-async function trpcPost(page: Page, path: string, input: unknown): Promise<TrpcResponse> {
-  return page.evaluate(
-    async ({ path, input }) => {
-      const response = await fetch(`/api/trpc/${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      return { status: response.status, body: (await response.json()) as unknown };
-    },
-    { path, input },
-  );
 }
 
 async function me(page: Page): Promise<MeData> {
@@ -54,6 +37,7 @@ function watchErrors(page: Page): string[] {
 
 /** Phone → dev OTP → creature. Leaves the page on the creature step. */
 async function signUpToCreature(page: Page, phone: string): Promise<void> {
+  await mockMapTiles(page);
   await page.goto('/onboard-phone');
   await page.locator('#ob-ph').fill(phone);
   await page.getByRole('button', { name: '傳送驗證碼' }).click();
@@ -145,8 +129,24 @@ test('a returning user skips onboarding and a phone sign-in goes straight to the
   await page.goto('/onboard-phone');
   await page.waitForURL((url) => url.pathname === '/', { timeout: 10_000 });
 
-  const loggedOut = await trpcPost(page, 'auth.logout', null);
-  expect(loggedOut.status).toBe(200);
+  // Log out and reload in one round trip: idling on the map screen lets the
+  // SSE stream reconnect without a session and log a 401.
+  await page
+    .evaluate(async () => {
+      const response = await fetch('/api/trpc/auth.logout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: 'null',
+      });
+      if (!response.ok) throw new Error(`logout failed: ${response.status}`);
+      window.location.replace('/onboard-phone');
+    })
+    .catch((error: unknown) => {
+      // The navigation may destroy the evaluate context before it returns;
+      // the logout request has already succeeded by then.
+      if (!/Execution context was destroyed|navigation/i.test(String(error))) throw error;
+    });
+  await page.waitForURL('**/onboard-phone', { timeout: 10_000 });
 
   // OTP resend is rate-limited for 60 s; wait out the window recorded above.
   const remaining = 62_000 - (Date.now() - otpSentAt);

@@ -6,6 +6,8 @@ import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/sessio
 import type { Context } from './context';
 import { publicProcedure, router, userProcedure } from './init';
 import { meRouter } from './routers/me';
+import { placesRouter } from './routers/places';
+import { presenceRouter } from './routers/presence';
 import { townsRouter } from './routers/towns';
 
 const streamInput = z
@@ -125,6 +127,8 @@ export const appRouter = router({
   }),
   me: meRouter,
   towns: townsRouter,
+  presence: presenceRouter,
+  places: placesRouter,
   events: router({
     stream: userProcedure.input(streamInput).subscription(async function* ({ ctx, input, signal }) {
       for await (const item of ctx.hub.subscribeUser(ctx.userId, {

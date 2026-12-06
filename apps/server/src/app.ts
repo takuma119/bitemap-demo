@@ -8,11 +8,7 @@ import {
   type Clock,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
-import Fastify, {
-  type FastifyInstance,
-  type FastifyRequest,
-  type FastifyServerOptions,
-} from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -28,6 +24,7 @@ import {
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { realClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
+import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
 import { createContextFactory } from './trpc/context';
@@ -58,38 +55,6 @@ export interface BuildAppOptions {
   trustProxy?: boolean;
 }
 
-/**
- * Coordinates must never reach the access log. tRPC GET queries put their
- * input in the URL, so `towns.nearest` gets its input value replaced.
- */
-function redactSensitiveUrl(url: string): string {
-  if (!url.includes('towns.nearest')) return url;
-  const index = url.indexOf('input=');
-  if (index === -1) return url;
-  return `${url.slice(0, index)}input=[redacted]`;
-}
-
-function withRedactedLogging(
-  option: FastifyServerOptions['logger'],
-): FastifyServerOptions['logger'] {
-  if (option === undefined || option === false) return false;
-  const base = typeof option === 'object' ? option : {};
-  return {
-    ...base,
-    serializers: {
-      ...(base.serializers ?? {}),
-      req(request: FastifyRequest) {
-        return {
-          method: request.method,
-          url: redactSensitiveUrl(request.url),
-          hostname: request.hostname,
-          remoteAddress: request.ip,
-        };
-      },
-    },
-  };
-}
-
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const nodeEnv = opts.nodeEnv ?? 'development';
   const devAuth = opts.devAuth ?? false;
@@ -109,6 +74,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const h = opts.db ?? createTestDb();
   const sessionStore = opts.sessionStore ?? new DbSessionStore(h, clock);
   const hub = new EventHub({ clock });
+  const presence = new PresenceStore({ clock });
   const sms = opts.sms ?? new DevSmsAdapter({ clock });
   const otpPepper = opts.otpPepper ?? DEV_OTP_PEPPER;
   const otpFixedCode = opts.otpFixedCode ?? null;
@@ -118,7 +84,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   };
 
   const app = Fastify({
-    logger: withRedactedLogging(opts.logger),
+    logger: withLogRedaction(opts.logger),
     trustProxy: opts.trustProxy ?? false,
   });
   if (ownDb) {
@@ -187,6 +153,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         sessionStore,
         hub,
         h,
+        presence,
         clock,
         sms,
         otpPepper,
@@ -310,6 +277,75 @@ function registerSpaRoutes(app: FastifyInstance, webDist: string): void {
     void reply.type('text/html; charset=utf-8').header('Cache-Control', 'no-cache');
     void reply.sendFile('index.html');
   });
+}
+
+/** tRPC procedures whose query strings may carry a coordinate or a phone number. */
+const PRIVATE_TRPC_PROCEDURES = ['presence', 'towns.nearest', 'places.forMap'] as const;
+
+const TRPC_PATH_PREFIX = '/api/trpc/';
+
+/** True when a tRPC path (single call or comma-separated batch) touches a private procedure. */
+function isPrivateTrpcPath(path: string): boolean {
+  if (!path.startsWith(TRPC_PATH_PREFIX)) return false;
+  const procedures = path.slice(TRPC_PATH_PREFIX.length).split(',');
+  return procedures.some((procedure) =>
+    PRIVATE_TRPC_PROCEDURES.some((name) => procedure.startsWith(name)),
+  );
+}
+
+/** pino redaction paths for credentials and coordinate fields. */
+const REDACT_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.headers["set-cookie"]',
+  'res.headers["set-cookie"]',
+  '*.lat',
+  '*.lng',
+] as const;
+
+interface SerializableRequest {
+  method?: string;
+  url?: string;
+  hostname?: string;
+  ip?: string;
+  headers?: Record<string, unknown>;
+}
+
+/** Strips the query string from tRPC calls that can carry PII. */
+export function sanitizeRequestUrl(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined;
+  const queryAt = url.indexOf('?');
+  if (queryAt === -1) return url;
+  const path = url.slice(0, queryAt);
+  return isPrivateTrpcPath(path) ? path : url;
+}
+
+/** Custom `req` serializer: method/path/host only, with private queries removed. */
+function redactRequest(req: SerializableRequest): Record<string, unknown> {
+  return {
+    method: req.method,
+    url: sanitizeRequestUrl(req.url),
+    hostname: req.hostname,
+    remoteAddress: req.ip,
+  };
+}
+
+/**
+ * Merges the coordinate/credential redaction into the caller's pino logger.
+ * A bare `true` keeps Fastify's default level while still adding the hooks.
+ */
+function withLogRedaction(logger: FastifyServerOptions['logger']): FastifyServerOptions['logger'] {
+  if (logger === undefined || logger === false) return logger;
+  const base: Record<string, unknown> = logger === true ? { level: 'info' } : { ...logger };
+  const existing =
+    typeof base.serializers === 'object' && base.serializers !== null
+      ? (base.serializers as Record<string, unknown>)
+      : {};
+  return {
+    ...base,
+    redact: { paths: [...REDACT_PATHS], censor: '[redacted]' },
+    serializers: { ...existing, req: redactRequest },
+  };
 }
 
 function sameOrigin(origin: string, host: string | undefined): boolean {

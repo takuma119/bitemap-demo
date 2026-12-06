@@ -74,6 +74,16 @@ export const NEARBY_RADIUS_M = 1_500;
 export const PRESENCE_TTL_MS = 15 * 60_000;
 /** Worst fix accuracy still usable as presence evidence, in metres. */
 export const MAX_PRESENCE_FIX_ACCURACY_M = 100;
+/** At most one accepted `presence.update` per user in this window. */
+export const PRESENCE_UPDATE_MIN_INTERVAL_MS = 5_000;
+/** A client fix sent after moving more than this many metres since the last one. */
+export const PRESENCE_MOVE_THRESHOLD_M = 15;
+/** Client presence cadence while moving. */
+export const PRESENCE_SEND_MOVING_MS = 10_000;
+/** Client presence cadence while dwelling or navigating. */
+export const PRESENCE_SEND_DWELL_MS = 15_000;
+/** Client presence cadence while still. */
+export const PRESENCE_SEND_STILL_MS = 30_000;
 /** Minimum subjects per zone before a zone bubble appears. */
 export const ZONE_MIN_COUNT = 3;
 /** Decimal places for precisely shared coordinates (≈ 11 m). */

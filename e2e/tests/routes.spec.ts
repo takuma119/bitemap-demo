@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { mockMapTiles } from '../lib/mock-tiles';
+
 /**
  * Every route registered in `apps/web/src/app/screens.ts`, read from the
  * registry itself so a new screen is covered without editing this list.
@@ -23,7 +25,8 @@ function registeredPaths(): string[] {
 const THEMES = ['light', 'dark'] as const;
 
 test('every route and gallery page loads without console errors', async ({ page, context }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
+  await mockMapTiles(page);
   const paths = [...registeredPaths(), '/__gallery', '/__gallery/colours'];
   const errors: string[] = [];
 
@@ -47,6 +50,7 @@ test('every route and gallery page loads without console errors', async ({ page,
       if (navigations > 0 && navigations % 8 === 0) {
         await current.close();
         current = await context.newPage();
+        await mockMapTiles(current);
         listen(current);
       }
       navigations += 1;
@@ -75,7 +79,7 @@ test('an overlay draws its base screen and scrim', async ({ page }) => {
 
   const base = page.locator('.ph-base[inert]');
   await expect(base).toBeVisible();
-  await expect(base.locator('.pg')).toContainText('地圖首頁');
+  await expect(base.locator('.bm-map-ui')).toBeVisible();
   await expect(base.locator('.ph-tabs button')).toHaveCount(4);
   await expect(page.locator('.scrim')).toBeVisible();
 

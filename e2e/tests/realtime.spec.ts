@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
+import { mockMapTiles } from '../lib/mock-tiles';
+
 declare global {
   interface Window {
     __bmEvents?: Array<{ id: string; type: string; n?: number }>;
@@ -78,6 +80,7 @@ test('a dropped stream resumes from its tracked id and other users see nothing',
 
   try {
     await enableDebugEvents(pageA);
+    await mockMapTiles(pageA);
     await signIn(contextA, 'e2e-a');
     await pageA.goto('/');
     await waitForReady(pageA);
@@ -97,6 +100,7 @@ test('a dropped stream resumes from its tracked id and other users see nothing',
     const pageB = await contextB.newPage();
     try {
       await enableDebugEvents(pageB);
+      await mockMapTiles(pageB);
       await signIn(contextB, 'e2e-b');
       await pageB.goto('/');
       await waitForReady(pageB);
@@ -126,6 +130,7 @@ test('a signed-out page holds no stream and the raw endpoint answers 401', async
   });
 
   try {
+    await mockMapTiles(page);
     await page.goto('/');
     await expect(page.locator('.ph-view[data-screen="map-home"]')).toBeVisible();
     await page.waitForTimeout(5_000);

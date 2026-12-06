@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { MapScreen } from '../screens/map/MapScreen';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { Page, TabBar } from '../ui';
@@ -14,6 +15,16 @@ function Placeholder({ screen, hasTab = false }: { screen: ScreenMeta; hasTab?: 
     <Page title={screen.zh} back={false} tab={hasTab}>
       <p className="muted bm-placeholder">WP 待做</p>
     </Page>
+  );
+}
+
+function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean }) {
+  // Only the map screens themselves draw map chrome; an overlay renders its
+  // own content above the base map screen.
+  return screen.id.startsWith('map-') ? (
+    <MapScreen screen={screen} />
+  ) : (
+    <Placeholder screen={screen} hasTab={hasTab} />
   );
 }
 
@@ -78,7 +89,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
         {base ? (
           <>
             <div className="ph-base" inert>
-              <Placeholder screen={base} hasTab={base.tab !== null} />
+              <ScreenBody screen={base} hasTab={base.tab !== null} />
               {base.tab ? (
                 <TabBar
                   current={base.tab}
@@ -95,7 +106,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
             />
           </>
         ) : null}
-        <Placeholder screen={found} hasTab={!base && found.tab !== null} />
+        <ScreenBody screen={found} hasTab={!base && found.tab !== null} />
       </div>
       {!base && found.tab ? (
         <TabBar

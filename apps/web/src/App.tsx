@@ -1,11 +1,12 @@
 import type { ComponentType } from 'react';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
 import type { RouteObject } from 'react-router';
 
 import './styles';
 import { ScreenFrame } from './app/ScreenFrame';
-import { SCREENS } from './app/screens';
+import { SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
+import { MapHost } from './map/MapHost';
 import { OnboardingProvider } from './screens/onboarding';
 
 // The theme module sets `data-parity` from `?parity=1` before this module runs.
@@ -20,10 +21,29 @@ function lazy(loader: () => Promise<{ default: ComponentType }>): () => Promise<
   return async () => ({ Component: (await loader()).default });
 }
 
-const routes: RouteObject[] = SCREENS.map((screen) => ({
-  path: screen.path,
-  element: <ScreenFrame id={screen.id} />,
-}));
+/**
+ * One MapHost for the whole app: it owns the only WebGL context and stays
+ * mounted across map-screen navigation. Non-map routes hide it.
+ */
+function MapLayout() {
+  const location = useLocation();
+  const screenId = SCREENS.find((screen) => screen.path === location.pathname)?.id;
+  return (
+    <MapHost visible={screenId !== undefined && isMapScreen(screenId)} screenId={screenId}>
+      <Outlet />
+    </MapHost>
+  );
+}
+
+const routes: RouteObject[] = [
+  {
+    element: <MapLayout />,
+    children: SCREENS.map((screen) => ({
+      path: screen.path,
+      element: <ScreenFrame id={screen.id} />,
+    })),
+  },
+];
 
 // Unknown paths land on map-home, as V5 falls back to map-home.
 routes.push({ path: '*', element: <Navigate to="/" replace /> });

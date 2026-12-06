@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createTestDb, type DbHandle } from '../../db';
 import { createUserWithProfile } from '../../db/test-fixtures';
+import { PresenceStore } from '../../presence/store';
 import { EventHub } from '../../realtime/hub';
 import { seedBase } from '../../seed/base';
 import { seedMock } from '../../seed/mock';
@@ -38,6 +39,7 @@ function callerFor(h: DbHandle, userId: string | null) {
     res: {} as Context['res'],
     hub: new EventHub({ clock }),
     h,
+    presence: new PresenceStore({ clock }),
     clock,
   };
   return appRouter.createCaller(ctx);

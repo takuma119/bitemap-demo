@@ -13,6 +13,7 @@ import {
 } from '../auth/session';
 import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
+import type { PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
 
 /** Per-request context shared by every procedure. */
@@ -27,6 +28,7 @@ export interface Context {
   res: FastifyReply;
   hub: EventHub;
   h: DbHandle;
+  presence: PresenceStore;
   clock: Clock;
   /** Auth wiring; absent only in hand-built test contexts. */
   sms?: SmsAdapter;
@@ -40,6 +42,7 @@ export interface CreateContextDeps {
   sessionStore: SessionStore;
   hub: EventHub;
   h: DbHandle;
+  presence: PresenceStore;
   clock: Clock;
   sms: SmsAdapter;
   otpPepper: string;
@@ -68,6 +71,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       res,
       hub: deps.hub,
       h: deps.h,
+      presence: deps.presence,
       clock: deps.clock,
       sms: deps.sms,
       sessions: deps.sessionStore,
