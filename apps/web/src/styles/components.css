@@ -954,6 +954,51 @@
   font-weight: 600;
   flex: 1;
 }
+/* WP2.5: a real input keeps v5's `.search` box; the × is the back button. */
+.bm-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  padding: 0;
+  color: var(--c-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.bm-search-input::placeholder {
+  color: var(--c-ink-3);
+  font-weight: 400;
+}
+.bm-search-back {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: var(--c-inset);
+}
+.bm-recent {
+  padding: 0 4px 0 11px;
+  gap: 2px;
+}
+.bm-recent-q {
+  font: inherit;
+  color: inherit;
+}
+.bm-recent-x {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--c-ink-3);
+}
+.bm-sec-empty,
+.bm-search-state {
+  font-size: 14px;
+  margin: 2px 2px 0;
+}
+.bm-search-state .link {
+  margin-left: 6px;
+}
 .dice-btn {
   width: 50px;
   height: 50px;
