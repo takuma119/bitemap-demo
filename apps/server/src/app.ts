@@ -280,7 +280,14 @@ function registerSpaRoutes(app: FastifyInstance, webDist: string): void {
 }
 
 /** tRPC procedures whose query strings may carry a coordinate or a phone number. */
-const PRIVATE_TRPC_PROCEDURES = ['presence', 'towns.nearest', 'places.forMap'] as const;
+const PRIVATE_TRPC_PROCEDURES = [
+  'presence',
+  'towns.nearest',
+  'places.forMap',
+  'places.nearby',
+  'places.get',
+  'places.picks',
+] as const;
 
 const TRPC_PATH_PREFIX = '/api/trpc/';
 

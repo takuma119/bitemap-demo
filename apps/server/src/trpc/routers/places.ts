@@ -1,15 +1,9 @@
-import {
-  haversineM,
-  openState,
-  placeFilters,
-  walkMinutes,
-  type HoursInterval,
-  type LatLng,
-} from '@bitemap/shared';
-import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { haversineM, openState, placeFilters, walkMinutes, type LatLng } from '@bitemap/shared';
+import { and, eq, gte, lte } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { placeHours, placeStats, places, towns } from '../../db/schema';
+import { places, towns } from '../../db/schema';
+import { PLACE_COLUMNS, loadPlaceExtras, placeMatches, type PlaceRow } from '../../places/browse';
 import { mergeRouters, publicProcedure, router } from '../init';
 import { placesBrowseRouter } from './places-browse';
 import { placesSearchRouter } from './places-search';
@@ -83,53 +77,59 @@ export const placesRouter = mergeRouters(
       const cycu = townRows.find((town) => town.slug === 'cycu') ?? townRows[0] ?? null;
       const town = explicitTown ?? nearest ?? cycu;
 
-      const filters = [eq(places.status, 'active')];
+      const where = [eq(places.status, 'active')];
       if (input.bbox !== undefined) {
-        filters.push(
+        where.push(
           gte(places.lat, input.bbox.south),
           lte(places.lat, input.bbox.north),
           gte(places.lng, input.bbox.west),
           lte(places.lng, input.bbox.east),
         );
       } else if (town !== null) {
-        filters.push(eq(places.townId, town.id));
+        where.push(eq(places.townId, town.id));
       }
 
       const rows = ctx.h.db
-        .select({
-          id: places.id,
-          name: places.name,
-          category: places.category,
-          lat: places.lat,
-          lng: places.lng,
-          score: placeStats.score,
-          revisitRate: placeStats.revisitRate,
-        })
+        .select(PLACE_COLUMNS)
         .from(places)
-        .leftJoin(placeStats, eq(placeStats.placeId, places.id))
-        .where(and(...filters))
-        .orderBy(desc(placeStats.score), places.id)
-        .limit(input.limit ?? 200)
-        .all();
-
-      const ids = rows.map((row) => row.id);
-      const hourRows =
-        ids.length === 0
-          ? []
-          : ctx.h.db.select().from(placeHours).where(inArray(placeHours.placeId, ids)).all();
-      const hoursByPlace = new Map<string, HoursInterval[]>();
-      for (const row of hourRows) {
-        const list = hoursByPlace.get(row.placeId) ?? [];
-        list.push({ weekday: row.weekday, openMin: row.openMin, closeMin: row.closeMin });
-        hoursByPlace.set(row.placeId, list);
-      }
+        .where(and(...where))
+        .all() as PlaceRow[];
+      const extras = loadPlaceExtras(
+        ctx.h,
+        rows.map((row) => row.id),
+      );
 
       const origin: LatLng =
         point ??
         (town === null ? { lat: 0, lng: 0 } : { lat: town.centerLat, lng: town.centerLng });
+
+      const ranked: Array<{
+        row: PlaceRow;
+        entry: NonNullable<ReturnType<typeof extras.get>>;
+        distanceM: number;
+      }> = [];
+      for (const row of rows) {
+        const entry = extras.get(row.id);
+        if (entry === undefined) continue;
+        const distanceM = haversineM(origin, { lat: row.lat, lng: row.lng });
+        if (
+          input.filters !== undefined &&
+          !placeMatches(row, entry, input.filters, now, distanceM)
+        ) {
+          continue;
+        }
+        ranked.push({ row, entry, distanceM });
+      }
+      ranked.sort((a, b) => {
+        const scoreDelta = (b.entry.stats?.score ?? 0) - (a.entry.stats?.score ?? 0);
+        if (scoreDelta !== 0) return scoreDelta;
+        return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
+      });
+      ranked.splice(input.limit ?? 200);
+
       let openCount = 0;
-      const items = rows.map((row) => {
-        const state = openState(hoursByPlace.get(row.id) ?? [], now);
+      const items = ranked.map(({ row, entry, distanceM }) => {
+        const state = openState(entry.hours, now);
         const open = state?.open ?? false;
         if (open) openCount += 1;
         return {
@@ -140,8 +140,8 @@ export const placesRouter = mergeRouters(
           lng: row.lng,
           open,
           closesAt: state?.closesAt ?? null,
-          score: row.score ?? 0,
-          walkMin: walkMinutes(haversineM(origin, { lat: row.lat, lng: row.lng })),
+          score: entry.stats?.score ?? 0,
+          walkMin: walkMinutes(distanceM),
         };
       });
 

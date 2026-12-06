@@ -35,6 +35,7 @@ import {
   users,
 } from '../db/schema';
 import { seedBase } from './base';
+import { seedParityBrowse } from './parity-browse';
 import { SCHOOL, TOWN } from '../../seed/town';
 
 /** Noon on Monday 2026-12-07 in Taipei, the instant the v5 prototype shows. */
@@ -1139,6 +1140,9 @@ export function seedParity(h: DbHandle): void {
         createdAt: timeOn(0, 11 * 60 + 50),
       })
       .run();
+
+    // WP2.4 browse parity: friend stamps and nearby intents (add rows only).
+    seedParityBrowse(tx, PARITY_NOW_MS);
   });
 }
 

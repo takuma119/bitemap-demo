@@ -42,25 +42,11 @@ function callerFor(h: DbHandle, userId: string | null) {
   return appRouter.createCaller(ctx);
 }
 
-describe('places contract stubs', () => {
-  it('answers every stub with NOT_IMPLEMENTED for a signed-in user', async () => {
+describe('places contract', () => {
+  it('answers the WP2.5 search stubs with NOT_IMPLEMENTED', async () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
-    const id = PLACE_ID;
 
-    await expect(caller.places.nearby({ lat: 24.95, lng: 121.24 })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.get({ id })).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    await expect(caller.places.picks({ lat: 24.95, lng: 121.24 })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.favorite({ id, on: true })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.report({ id, kind: 'other' })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
     await expect(caller.places.search({ q: '拉麵' })).rejects.toMatchObject({
       code: 'NOT_IMPLEMENTED',
     });
@@ -75,19 +61,17 @@ describe('places contract stubs', () => {
     });
   });
 
-  it('keeps the public stubs public and the user stubs signed-in only', async () => {
+  it('keeps the public browse calls public and the user calls signed-in only', async () => {
     const caller = callerFor(makeDb(), null);
     const id = PLACE_ID;
 
-    await expect(caller.places.nearby({ lat: 24.95, lng: 121.24 })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
+    await expect(caller.places.nearby({ lat: 24.95, lng: 121.24 })).resolves.toMatchObject({
+      items: [],
+      nextCursor: null,
     });
-    await expect(caller.places.get({ id })).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    await expect(caller.places.picks({ lat: 24.95, lng: 121.24 })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
-    });
-    await expect(caller.places.search({ q: '拉麵' })).rejects.toMatchObject({
-      code: 'NOT_IMPLEMENTED',
+    await expect(caller.places.get({ id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(caller.places.picks({ lat: 24.95, lng: 121.24 })).resolves.toMatchObject({
+      items: [],
     });
 
     for (const call of [
@@ -101,7 +85,7 @@ describe('places contract stubs', () => {
     }
   });
 
-  it('describes forMap filters without applying them yet', async () => {
+  it('accepts forMap filters', async () => {
     const caller = callerFor(makeDb(), null);
     await expect(
       caller.places.forMap({ filters: { openNow: true, cuisines: ['ramen'] } }),
