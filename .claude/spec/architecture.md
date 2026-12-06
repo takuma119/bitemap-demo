@@ -74,7 +74,7 @@ Why: one language and shared types end to end keeps parallel workers from drifti
 
 ## 6. Map and geo
 
-- **Engine (D1):** MapLibre GL JS (current v5.x). **Tiles:** OpenFreeMap vector tiles (OpenMapTiles schema, free, no key) behind a configurable style URL. Verify their current usage terms in WP2.3; the self-hosted fallback is Protomaps PMTiles for Taiwan.
+- **Engine (D1):** MapLibre GL JS (v5.24.1). **Tiles:** OpenFreeMap vector tiles (`https://tiles.openfreemap.org/planet`, OpenMapTiles schema, free, no key) behind `VITE_TILE_SOURCE_URL`. Terms verified in WP2.3 (2026-12-05): commercial and general use permitted at no fee, provided as-is without SLA, requires OSM/OpenMapTiles attribution (`OpenFreeMap © OpenMapTiles Data from OpenStreetMap`), no bulk scraping (if offline downloads are added later: ≤ 3,000 tiles, ≤ 50 MB, ≤ 4 parallel requests, unique `User-Agent`). Self-hosted fallback: Protomaps PMTiles for Taiwan.
 - **Style:** our own style JSON, light ("town-day") and night ("v3 night"). Palette from the v5 tokens and scene art (`design.md` §7): warm paper land, soft white roads, low extruded buildings in cream, pastel parks and water, no POI icons, sparse street names. CJK labels use `localIdeographFontFamily` (system/Noto Sans TC) so no CJK glyph downloads are needed.
 - **Cameras:** presets for browse (diorama), street, navigation and away (`design.md` §7). Zooming past ~19 on a browse map eases into the street camera (user's camera note).
 - **Overlays:** DOM markers with simple decluttering (`rules.md` §16). Later polish: 3D toy stalls and trees through a three.js custom layer (WP6.8, optional).
