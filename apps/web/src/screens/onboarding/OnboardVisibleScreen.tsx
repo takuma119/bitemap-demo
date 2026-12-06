@@ -57,6 +57,7 @@ export function OnboardVisibleScreen() {
   const [note, setNote] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   const locate = () => {
     if (parity) return;
@@ -75,6 +76,25 @@ export function OnboardVisibleScreen() {
       () => setLocation({ status: 'denied' }),
       { timeout: 10_000, maximumAge: 0 },
     );
+  };
+
+  /** Far from every town: turn 示範位置 on at 校門口 and re-check the town. */
+  const walkDemo = async () => {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    setMessage(null);
+    try {
+      const state = await client.demo.get.query();
+      const spot = state.spots[0];
+      if (spot === undefined) throw new Error('no demo spot');
+      await client.demo.setLocation.mutate({ on: true, spotId: spot.id });
+      const result = await client.towns.nearest.query({ lat: spot.lat, lng: spot.lng });
+      setLocation({ status: 'done', result });
+    } catch {
+      setMessage('開啟示範位置失敗，請再試一次');
+    } finally {
+      setDemoBusy(false);
+    }
   };
 
   const join = async (townId: string) => {
@@ -140,6 +160,7 @@ export function OnboardVisibleScreen() {
   })();
 
   const town = location.status === 'done' ? location.result : null;
+  const farFromTown = location.status === 'done' && (town === null || !town.inTown);
 
   return (
     <div className="pg">
@@ -198,6 +219,17 @@ export function OnboardVisibleScreen() {
               )}
             </span>
           </div>
+          {!parity && farFromTown ? (
+            <button
+              className="b coral sm full"
+              type="button"
+              disabled={demoBusy}
+              onClick={() => void walkDemo()}
+            >
+              <Icon name="pin" className="ic-s" />
+              用示範位置逛{town?.town.short ?? '中原'}
+            </button>
+          ) : null}
           <div className="b2">
             <button
               className="b line sm"

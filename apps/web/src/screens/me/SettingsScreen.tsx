@@ -8,7 +8,8 @@ import { useTRPC } from '../../lib/trpc';
 import { useTheme } from '../../app/theme';
 import { setSessionState } from '../../app/useSession';
 import type { ThemeMode } from '../../app/theme';
-import { Icon, Page, Seg, Toggle } from '../../ui';
+import { readJoystickPreference } from '../../map/Joystick';
+import { Icon, Page, Radio, Seg, Toggle } from '../../ui';
 import type { IconName } from '../../ui';
 import { visibilityLabel } from './labels';
 
@@ -43,6 +44,8 @@ export function SettingsScreen() {
   const { mode, setMode } = useTheme();
   const [message, setMessage] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [joystickOn, setJoystickOn] = useState(readJoystickPreference);
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   // Disable my own profile query before the session disappears, so clearing
@@ -61,6 +64,44 @@ export function SettingsScreen() {
       onError: () => setMessage('儲存失敗，請再試一次'),
     }),
   );
+
+  // 示範位置 and 計時加快 (`rules.md` §18); hidden when the mock world is off.
+  const demo = useQuery({
+    ...trpc.demo.get.queryOptions(),
+    retry: false,
+    enabled: !leaving && session.data != null,
+  });
+
+  const invalidateDemo = () => {
+    void queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
+    void queryClient.invalidateQueries({ queryKey: trpc.demo.get.queryKey() });
+  };
+
+  const setDemoLocation = useMutation(
+    trpc.demo.setLocation.mutationOptions({
+      onSuccess: () => {
+        invalidateDemo();
+        setDemoOpen(false);
+      },
+      onError: () => setMessage('儲存失敗，請再試一次'),
+    }),
+  );
+
+  const setClockSpeed = useMutation(
+    trpc.demo.setClockSpeed.mutationOptions({
+      onSuccess: invalidateDemo,
+      onError: () => setMessage('儲存失敗，請再試一次'),
+    }),
+  );
+
+  const toggleJoystick = (next: boolean) => {
+    setJoystickOn(next);
+    try {
+      window.localStorage.setItem('bm.joystick', next ? '1' : '0');
+    } catch {
+      // Storage blocked: the toggle still holds for this session.
+    }
+  };
 
   const logout = useMutation(
     trpc.auth.logout.mutationOptions({
@@ -108,6 +149,8 @@ export function SettingsScreen() {
   }
 
   const data = me.data;
+  const demoData = demo.data;
+  const demoAvailable = demoData?.available === true;
 
   const row = ({ icon, title, subtitle, go, sky, coral, end, chevron, onClick }: RowSpec) => {
     const style = coral ? { color: 'var(--c-coral-text)' } : undefined;
@@ -174,21 +217,63 @@ export function SettingsScreen() {
             onChange={(next) => setMock.mutate({ on: next })}
           />
         </div>
-        <div className="hr" />
-        {[
-          ['示範位置', data.demo.spotName ?? '關閉'],
-          ['搖桿移動', '關閉'],
-          ['計時加快', `×${data.demo.clockSpeed}`],
-        ].map(([label, value]) => (
-          <div
-            key={label}
-            style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}
-          >
-            <span>{label}</span>
-            <span className="muted">{value}</span>
-          </div>
-        ))}
+        {demoAvailable && demoData !== undefined ? (
+          <>
+            <div className="hr" />
+            <button type="button" className="bm-demo-row" onClick={() => setDemoOpen(true)}>
+              <span>示範位置</span>
+              <span className="muted">
+                {demoData.on ? (demoData.spotName ?? '自訂位置') : '關閉'}
+              </span>
+            </button>
+            <div className="bm-demo-row">
+              <span>搖桿移動</span>
+              <span className="muted">
+                <Toggle
+                  checked={joystickOn}
+                  disabled={!demoData.on}
+                  label="搖桿移動"
+                  onChange={toggleJoystick}
+                />
+              </span>
+            </div>
+            <div className="bm-demo-row">
+              <span>計時加快</span>
+              <span className="muted">
+                <Seg
+                  options={[
+                    { value: '1', label: '×1' },
+                    { value: '16', label: '×16' },
+                  ]}
+                  value={String(demoData.clockSpeed)}
+                  onChange={(next) => setClockSpeed.mutate({ x: next === '16' ? 16 : 1 })}
+                />
+              </span>
+            </div>
+          </>
+        ) : null}
       </div>
+      {demoOpen && demoAvailable && demoData !== undefined ? (
+        <div className="modal bot bm-demo-modal" role="dialog" aria-label="示範位置">
+          <b>示範位置</b>
+          <Radio
+            title="關閉"
+            selected={!demoData.on}
+            onSelect={() => setDemoLocation.mutate({ on: false })}
+          />
+          {demoData.spots.map((spot) => (
+            <Radio
+              key={spot.id}
+              title={spot.name}
+              selected={demoData.on && demoData.spotName === spot.name}
+              onSelect={() => setDemoLocation.mutate({ on: true, spotId: spot.id })}
+            />
+          ))}
+          <button className="b line full" type="button" onClick={() => setDemoOpen(false)}>
+            取消
+          </button>
+        </div>
+      ) : null}
       <div className="rows">
         {[
           {

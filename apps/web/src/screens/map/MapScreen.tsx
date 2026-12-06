@@ -10,13 +10,13 @@ import {
   taipeiMinute,
 } from '@bitemap/shared';
 import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
 import { useSession } from '../../app/useSession';
-import { useTRPC } from '../../lib/trpc';
+import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Coin, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
@@ -123,6 +123,7 @@ function QuickChipIcon({ icon }: { icon: string }) {
 
 function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   const navigate = useNavigate();
+  const engine = useMapEngine();
   const filters = useMapFilters();
   const people = useNearbyPeopleCount();
   const [showGhosts, setShowGhosts] = useState(readShowGhosts);
@@ -159,6 +160,14 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
           誰看得到我 · {visibilityText(me)}
         </button>
       </div>
+      {engine?.demo?.available === true && engine.demo.on ? (
+        <div className="fl" style={{ top: 164, left: 16 }}>
+          <button type="button" className="pill sky" onClick={() => void navigate('/settings')}>
+            <Icon name="pin" className="ic-s" />
+            示範位置 · {engine.demo.spotName ?? '自訂位置'}
+          </button>
+        </div>
+      ) : null}
       <div className="fl" style={{ bottom: 235, left: 16 }}>
         <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
           <Icon name="msg" className="ic-s" />
@@ -329,15 +338,51 @@ function NightSheet() {
   );
 }
 
-function AwaySheet() {
+function AwaySheet({ signedIn }: { signedIn: boolean }) {
   const engine = useMapEngine();
   const navigate = useNavigate();
+  const trpc = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
   const short = engine?.town?.short ?? '中原';
+
+  const setDemoLocation = useMutation(
+    trpc.demo.setLocation.mutationOptions({
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.demo.get.queryKey() });
+        void queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
+      },
+    }),
+  );
+
+  const startDemo = async () => {
+    try {
+      const state = await client.demo.get.query();
+      const spot = state.spots[0];
+      if (spot === undefined) return;
+      setDemoLocation.mutate({ on: true, spotId: spot.id });
+    } catch {
+      // Signed out or the mock world is off: the map simply stays away.
+    }
+  };
+
   return (
     <>
       <div className="fl" style={{ top: 54, left: 13 }}>
-        <span className="pill aw-pill">你不在附近・先逛逛{short}</span>
-        {/* WP2.8: 用示範位置逛{short} */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+          <span className="pill aw-pill">你不在附近・先逛逛{short}</span>
+          {signedIn ? (
+            <button
+              type="button"
+              className="b coral sm"
+              disabled={setDemoLocation.isPending}
+              onClick={() => void startDemo()}
+            >
+              <Icon name="pin" className="ic-s" />
+              用示範位置逛{short}
+            </button>
+          ) : null}
+        </div>
       </div>
       <LocateButton />
       <div className="sheet">
@@ -438,7 +483,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
   return (
     <div className="bm-map-ui" data-map-view={mode}>
       {screen.id === 'map-away' || (isMain && mode === 'away') ? (
-        <AwaySheet />
+        <AwaySheet signedIn={signedIn} />
       ) : isMain && mode === 'night' ? (
         <NightSheet />
       ) : isMain ? (

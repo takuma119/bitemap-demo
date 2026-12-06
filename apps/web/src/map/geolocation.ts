@@ -21,6 +21,8 @@ export interface GeoFix {
   speed: number | null;
   /** Client fix time (ms epoch). */
   at: number;
+  /** True for a synthetic 示範位置 fix (`rules.md` §18). */
+  spoofed?: boolean;
 }
 
 export interface PresenceCadenceOptions {
@@ -82,6 +84,8 @@ export class GeolocationService {
   private watchId: number | null = null;
   private started = false;
   private visible = true;
+  /** 示範位置 pauses the real watch without forgetting the permission state. */
+  private paused = false;
   private readonly visibilityHandler = (): void => {
     this.setVisible(document.visibilityState !== 'hidden');
   };
@@ -117,8 +121,23 @@ export class GeolocationService {
     }
   }
 
+  /** Stops the real watch while a synthetic demo position supplies fixes. */
+  pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    this.endWatch();
+  }
+
+  /** Restores the real watch after 示範位置 turns off. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.beginWatch();
+  }
+
   /** Requests a one-off fix; used by the locate button. */
   locate(): void {
+    if (this.paused) return;
     if (typeof navigator === 'undefined' || navigator.geolocation === undefined) return;
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -163,7 +182,7 @@ export class GeolocationService {
   }
 
   private beginWatch(): void {
-    if (!this.started || !this.visible || this.watchId !== null) return;
+    if (!this.started || this.paused || !this.visible || this.watchId !== null) return;
     if (navigator.geolocation === undefined) return;
     this.watchId = navigator.geolocation.watchPosition(
       (position) => {

@@ -1264,6 +1264,52 @@
 .tog.on::after {
   transform: translateX(20px);
 }
+/* 設定's demo rows keep v5's one-line height while holding real controls. */
+.bm-demo-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 21px;
+  width: 100%;
+  font-size: 15px;
+  text-align: left;
+}
+.bm-demo-row .muted {
+  display: inline-flex;
+  align-items: center;
+}
+.bm-demo-row .tog {
+  width: 38px;
+  height: 20px;
+  border-radius: 10px;
+}
+.bm-demo-row .tog::after {
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+}
+.bm-demo-row .tog.on::after {
+  transform: translateX(18px);
+}
+.bm-demo-row .seg {
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  background: none;
+}
+.bm-demo-row .seg button {
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.bm-demo-modal {
+  gap: 8px;
+}
+.bm-demo-modal .radio {
+  padding: 10px 12px;
+}
 .radio {
   display: flex;
   align-items: center;
@@ -3530,6 +3576,33 @@
   bottom: calc(var(--tab-h) + 153px);
   z-index: 20;
   color: var(--c-leaf);
+}
+/* 示範位置 joystick (WP2.8): a 96 px rb-style base with a 40 px knob. */
+.bm-joystick {
+  position: absolute;
+  left: 16px;
+  bottom: calc(var(--tab-h) + 200px);
+  z-index: 31;
+  width: 96px;
+  height: 96px;
+  touch-action: none;
+  background: color-mix(in srgb, var(--c-card) 78%, transparent);
+}
+.bm-joystick-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  box-shadow: var(--c-shadow-float);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bm-joystick-knob.dragging {
+  transition: none;
+}
+.bm-demo-pill {
+  position: absolute;
+  z-index: 20;
 }
 .lbl.closed {
   opacity: 0.62;

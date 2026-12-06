@@ -206,16 +206,14 @@ export function MapOverlays(): null {
             : { ...DEFAULT_MAP_CENTER };
 
       if (mode === 'night') {
-        add(
-          creatureElement(meSpecies, 46, {
-            state: 'sleep',
-            name: `${meLabel} · Zz`,
-            colour: meColour,
-          }),
-          center.lng,
-          center.lat,
-          'bottom',
-        );
+        const sleeping = creatureElement(meSpecies, 46, {
+          state: 'sleep',
+          name: `${meLabel} · Zz`,
+          colour: meColour,
+        });
+        sleeping.dataset.lat = String(center.lat);
+        sleeping.dataset.lng = String(center.lng);
+        add(sleeping, center.lng, center.lat, 'bottom');
       } else if (mode === 'home') {
         GHOST_OFFSETS.forEach((offset, index) => {
           add(
@@ -234,12 +232,11 @@ export function MapOverlays(): null {
           center.lat + 0.0002,
           'bottom',
         );
-        add(
-          creatureElement(meSpecies, 60, { className: 'me', colour: meColour }),
-          center.lng,
-          center.lat,
-          'bottom',
-        );
+        const meElement = creatureElement(meSpecies, 60, { className: 'me', colour: meColour });
+        // The e2e location tests read the marker's ground truth from the DOM.
+        meElement.dataset.lat = String(center.lat);
+        meElement.dataset.lng = String(center.lng);
+        add(meElement, center.lng, center.lat, 'bottom');
       }
 
       if (mode === 'away') {

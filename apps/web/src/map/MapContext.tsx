@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { JoystickKnob, LatLng } from '@bitemap/shared';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 import type { GeoFix, GeoPermission } from './geolocation';
@@ -57,6 +58,16 @@ export interface MapEngine {
   selectedPlaceId: string | null;
   /** Select a place (or clear with null); map-place's `?id=` is the contract. */
   selectPlace: (id: string | null) => void;
+  /** 示範位置 state from `demo.get`; null until it resolves or when signed out. */
+  demo?: {
+    available: boolean;
+    on: boolean;
+    spotName: string | null;
+    lat: number | null;
+    lng: number | null;
+  } | null;
+  /** Advance the spoofed position by joystick movement; returns the new point. */
+  moveDemo?: (knob: JoystickKnob, dtMs: number) => LatLng | null;
 }
 
 export const MapContext = createContext<MapEngine | null>(null);

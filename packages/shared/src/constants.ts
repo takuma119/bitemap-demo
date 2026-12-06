@@ -452,6 +452,8 @@ export const DEMO_JOYSTICK_DEADZONE = 0.15;
 export const DEMO_JOYSTICK_RIM = 0.9;
 /** A spoofed fix without an in-memory baseline is accepted only this close to the stored demo position, in metres. */
 export const DEMO_RESUME_RADIUS_M = 50;
+/** Reported accuracy of a synthetic demo fix, in metres. */
+export const DEMO_FIX_ACCURACY_M = 5;
 
 // §19 Notifications
 /** How long before `meet_at` the reminder fires. */

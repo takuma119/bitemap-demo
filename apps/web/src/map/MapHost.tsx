@@ -1,7 +1,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { isNight } from '@bitemap/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isNight, type JoystickKnob } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
@@ -23,12 +23,9 @@ import {
   type MapViewMode,
 } from './MapContext';
 import { toPlaceFilters, useMapFilters } from './filters';
-import {
-  GeolocationService,
-  shouldSendPresence,
-  type GeoFix,
-  type GeoPermission,
-} from './geolocation';
+import { DemoLocationSource, type DemoLocationState } from './demoLocation';
+import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
+import { Joystick } from './Joystick';
 import { MapOverlays } from './overlays';
 import { MAP_LOCAL_IDEOGRAPH_FONT, buildMapStyle, type MapStyleMode } from './styles';
 
@@ -79,9 +76,11 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const { openNow, cuisines, quick } = useMapFilters();
   const webgl = useMemo(() => webglSupported(), []);
   const allPlaces = useMemo(() => readAllPlaces(), []);
+  const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const geoRef = useRef<GeolocationService | null>(null);
+  const demoSourceRef = useRef<DemoLocationSource | null>(null);
+  const latestDemoRef = useRef<DemoLocationState | null>(null);
 
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -98,6 +97,17 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     retry: false,
   });
   const userId = session.data?.userId ?? null;
+
+  // 示範位置 is server state; the map opts into it while this screen is visible.
+  const demoQuery = useQuery({
+    ...trpc.demo.get.queryOptions(),
+    enabled: visible && userId !== null,
+    retry: false,
+  });
+  const demoState = demoQuery.data ?? null;
+  useEffect(() => {
+    latestDemoRef.current = demoState;
+  }, [demoState]);
 
   const placesInput = useMemo(
     () => ({
@@ -215,7 +225,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     if (map === null || !mapReady) return;
     const center = mapCenter(fix, town, mode);
     const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
-    easeToPreset(map, preset, center, { durationMs: 650 });
+    // A joystick walk emits fixes every frame: follow instantly, as real GPS
+    // would, instead of restarting a 650 ms ease each time.
+    const durationMs = fix?.spoofed === true ? 0 : 650;
+    easeToPreset(map, preset, center, { durationMs });
   }, [map, mapReady, mode, fix, town]);
 
   // Browse maps tilt into the street camera past zoom 19.
@@ -236,25 +249,49 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     };
   }, [map]);
 
-  // Geolocation watches only while a map screen is visible; onboarding screens
-  // run their own explicit locate flow.
+  // One source decides GPS vs 示範位置; it watches only while a map screen is
+  // visible (onboarding runs its own explicit locate flow).
   useEffect(() => {
     if (!visible) return;
-    const service = new GeolocationService({
+    const source = new DemoLocationSource({
       onFix: (next) => setFix(next),
       onPermission: (next) => setPermission(next),
+      readDemo: async () => {
+        const state = await queryClient.fetchQuery(trpc.demo.get.queryOptions());
+        return state;
+      },
     });
-    geoRef.current = service;
-    service.start();
+    demoSourceRef.current = source;
+    source.setDemo(latestDemoRef.current);
+    source.start();
     return () => {
-      service.stop();
-      geoRef.current = null;
+      source.stop();
+      demoSourceRef.current = null;
     };
-  }, [visible]);
+  }, [visible, queryClient, trpc]);
+
+  // Server state changes (settings, another tab) switch the source live.
+  useEffect(() => {
+    demoSourceRef.current?.setDemo(demoState);
+  }, [demoState]);
 
   // presence.update is throttled client-side (server also rate-limits).
   const mutation = useMutation(trpc.presence.update.mutationOptions());
   const mutate = mutation.mutate;
+  const presenceError = mutation.error;
+  useEffect(() => {
+    if (presenceError === null) return;
+    const message = (presenceError as { message?: string }).message ?? '';
+    if (message !== 'spoof-speed' && message !== 'spoof-off' && message !== 'mock-world-off') {
+      return;
+    }
+    void demoSourceRef.current
+      ?.recover()
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: trpc.demo.get.queryKey() });
+      })
+      .catch(() => undefined);
+  }, [presenceError, queryClient, trpc]);
   const lastSent = useRef<number | null>(null);
   const lastFix = useRef<GeoFix | null>(null);
   useEffect(() => {
@@ -270,6 +307,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       heading: fix.heading,
       speed: fix.speed,
       at: Math.round(fix.at),
+      spoofed: fix.spoofed === true,
     });
   }, [fix, userId, mutate]);
 
@@ -281,8 +319,12 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       }
       return;
     }
-    geoRef.current?.locate();
+    demoSourceRef.current?.locate();
   }, [fix]);
+
+  const moveDemo = useCallback((knob: JoystickKnob, dtMs: number) => {
+    return demoSourceRef.current?.move(knob, dtMs) ?? null;
+  }, []);
 
   const flyTo = useCallback((lat: number, lng: number, zoom?: number) => {
     const current = mapRef.current;
@@ -319,6 +361,20 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
 
   const openCount = places.filter((place) => place.open).length;
 
+  const demo = useMemo(
+    () =>
+      demoState === null
+        ? null
+        : {
+            available: demoState.available,
+            on: demoState.on,
+            spotName: demoState.spotName,
+            lat: demoState.lat,
+            lng: demoState.lng,
+          },
+    [demoState],
+  );
+
   const engine = useMemo<MapEngine>(
     () => ({
       map,
@@ -336,6 +392,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       flyTo,
       selectedPlaceId,
       selectPlace,
+      demo,
+      moveDemo,
     }),
     [
       map,
@@ -353,6 +411,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       flyTo,
       selectedPlaceId,
       selectPlace,
+      demo,
+      moveDemo,
     ],
   );
 
@@ -381,6 +441,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
         )}
       </div>
       <MapOverlays />
+      {visible ? <Joystick /> : null}
       {children}
     </MapContext.Provider>
   );
