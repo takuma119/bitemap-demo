@@ -6,15 +6,19 @@ import type { Page } from '@playwright/test';
 
 import { mockMapTiles } from '../lib/mock-tiles';
 
+function screensSource(): string {
+  return readFileSync(
+    fileURLToPath(new URL('../../apps/web/src/app/screens.ts', import.meta.url)),
+    'utf8',
+  );
+}
+
 /**
  * Every route registered in `apps/web/src/app/screens.ts`, read from the
  * registry itself so a new screen is covered without editing this list.
  */
 function registeredPaths(): string[] {
-  const source = readFileSync(
-    fileURLToPath(new URL('../../apps/web/src/app/screens.ts', import.meta.url)),
-    'utf8',
-  );
+  const source = screensSource();
   const ids = [...source.matchAll(/^\s*screen\('([^']+)'/gm)]
     .map((match) => match[1])
     .filter((id): id is string => id !== undefined);
@@ -22,12 +26,23 @@ function registeredPaths(): string[] {
   return ids.map((id) => (id === 'map-home' ? '/' : `/${id}`));
 }
 
+/** The app-only routes (`EXTRA_SCREENS`), which have explicit paths. */
+function extraPaths(): string[] {
+  const paths = [
+    ...screensSource().matchAll(/^\s*extra\('[^']+',\s*'[^']*',[^,]+,\s*'([^']+)'\)/gm),
+  ]
+    .map((match) => match[1])
+    .filter((path): path is string => path !== undefined);
+  expect(paths.length, 'screens.ts must list the 4 app-only screens').toBe(4);
+  return paths;
+}
+
 const THEMES = ['light', 'dark'] as const;
 
 test('every route and gallery page loads without console errors', async ({ page, context }) => {
   test.setTimeout(300_000);
   await mockMapTiles(page);
-  const paths = [...registeredPaths(), '/__gallery', '/__gallery/colours'];
+  const paths = [...registeredPaths(), ...extraPaths(), '/__gallery', '/__gallery/colours'];
   const errors: string[] = [];
 
   // A fresh renderer every few loads: 90+ full dev-server reloads on one page

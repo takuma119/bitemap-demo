@@ -1,6 +1,7 @@
 import {
   budgetBand as budgetBandSchema,
   colour as colourSchema,
+  levelForXp,
   species as speciesSchema,
   tasteTag as tasteTagSchema,
   visibility as visibilitySchema,
@@ -30,6 +31,8 @@ export const meRouter = router({
   get: userProcedure.query(({ ctx }) => {
     const profile = ctx.h.db.select().from(profiles).where(eq(profiles.userId, ctx.userId)).get();
     if (profile === undefined) return profileMissing();
+
+    const progress = levelForXp(profile.totalXp);
 
     const town =
       profile.townId === null
@@ -71,6 +74,9 @@ export const meRouter = router({
       tasteTags,
       onboardingDone: profile.onboardingDoneAt !== null,
       totalXp: profile.totalXp,
+      level: progress.level,
+      xpIntoLevel: progress.xpIntoLevel,
+      xpToNext: progress.xpToNext,
       bitesBalance: profile.bitesBalance,
       titleKey: profile.titleKey,
     };

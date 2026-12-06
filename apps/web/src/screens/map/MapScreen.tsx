@@ -9,6 +9,9 @@ import { useNavigate } from 'react-router';
 import type { ScreenMeta } from '../../app/screens';
 import { Icon } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
+import { MapHalfSheet } from './MapHalfSheet';
+import { MapPlaceSheet } from './MapPlaceSheet';
+import { MapSearchSheet } from '../search/MapSearchSheet';
 
 function LocateButton() {
   const engine = useMapEngine();
@@ -131,6 +134,19 @@ function AwaySheet() {
   );
 }
 
+function MapSheet({ screen }: { screen: ScreenMeta }) {
+  switch (screen.id) {
+    case 'map-half':
+      return <MapHalfSheet />;
+    case 'map-place':
+      return <MapPlaceSheet />;
+    case 'map-search':
+      return <MapSearchSheet />;
+    default:
+      return <GenericMapSheet screen={screen} />;
+  }
+}
+
 function GenericMapSheet({ screen }: { screen: ScreenMeta }) {
   const engine = useMapEngine();
   const navigate = useNavigate();
@@ -171,7 +187,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
       ) : isMain ? (
         <HomeSheet />
       ) : (
-        <GenericMapSheet screen={screen} />
+        <MapSheet screen={screen} />
       )}
     </div>
   );

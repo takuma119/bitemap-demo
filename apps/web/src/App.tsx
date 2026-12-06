@@ -4,7 +4,7 @@ import type { RouteObject } from 'react-router';
 
 import './styles';
 import { ScreenFrame } from './app/ScreenFrame';
-import { SCREENS, isMapScreen } from './app/screens';
+import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
 import { MapHost } from './map/MapHost';
 import { OnboardingProvider } from './screens/onboarding';
@@ -27,7 +27,7 @@ function lazy(loader: () => Promise<{ default: ComponentType }>): () => Promise<
  */
 function MapLayout() {
   const location = useLocation();
-  const screenId = SCREENS.find((screen) => screen.path === location.pathname)?.id;
+  const screenId = ALL_SCREENS.find((screen) => screen.path === location.pathname)?.id;
   return (
     <MapHost visible={screenId !== undefined && isMapScreen(screenId)} screenId={screenId}>
       <Outlet />
@@ -38,7 +38,7 @@ function MapLayout() {
 const routes: RouteObject[] = [
   {
     element: <MapLayout />,
-    children: SCREENS.map((screen) => ({
+    children: ALL_SCREENS.map((screen) => ({
       path: screen.path,
       element: <ScreenFrame id={screen.id} />,
     })),

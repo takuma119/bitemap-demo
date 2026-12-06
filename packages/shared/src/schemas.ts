@@ -13,6 +13,7 @@ import {
   SPECIES_KEYS,
   TASTE_TAG_KEYS,
   VISIBILITY_MODE_KEYS,
+  isReservedHandle,
 } from './catalogs';
 import { parseHHMM } from './time';
 
@@ -107,6 +108,20 @@ export const handle = z
 
 export type Handle = z.infer<typeof handle>;
 
+/** Optional private gender (§22); `null` clears it. */
+export const gender = z.enum(['female', 'male', 'other']);
+
+export type Gender = z.infer<typeof gender>;
+
+/** LINE ID: 4–20 of `a-z 0-9 _ . -`, trimmed and lowercased (§22). */
+export const lineId = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9._-]{4,20}$/, 'expected 4–20 lowercase letters, digits, _ . or -');
+
+export type LineId = z.infer<typeof lineId>;
+
 /** Catalog key enums; each accepts exactly its catalog's keys. */
 export const cuisineKey = z.enum(CUISINE_KEYS);
 export const foodKey = z.enum(FOOD_KEYS);
@@ -120,3 +135,19 @@ export const visibility = z.enum(VISIBILITY_MODE_KEYS);
 export const crowdTag = z.enum(CROWD_TAG_KEYS);
 export const reportKind = z.enum(REPORT_KIND_KEYS);
 export const placeEditField = z.enum(PLACE_EDIT_FIELD_KEYS);
+
+/** `me.update` input (§22); a reserved handle is rejected here. */
+export const profileUpdateInput = z.object({
+  displayName: displayName.optional(),
+  handle: handle.refine((value) => !isReservedHandle(value), '這個 ID 不能使用').optional(),
+  gender: gender.nullable().optional(),
+  lineId: lineId.nullable().optional(),
+  phoneSearchable: z.boolean().optional(),
+});
+
+export type ProfileUpdateInput = z.infer<typeof profileUpdateInput>;
+
+/** `me.deleteAccount` confirmation (§22): the user must type 刪除. */
+export const deleteAccountInput = z.object({ confirm: z.literal('刪除') });
+
+export type DeleteAccountInput = z.infer<typeof deleteAccountInput>;

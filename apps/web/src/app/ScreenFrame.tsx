@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { MapScreen } from '../screens/map/MapScreen';
+import { ME_SCREENS } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { Page, TabBar } from '../ui';
@@ -66,6 +67,15 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
     return (
       <div className="ph-view" data-screen={found.id}>
         <Screen />
+      </div>
+    );
+  }
+
+  const MeScreen = ME_SCREENS[found.id];
+  if (MeScreen) {
+    return (
+      <div className="ph-view" data-screen={found.id}>
+        <MeScreen />
       </div>
     );
   }

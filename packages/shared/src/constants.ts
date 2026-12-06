@@ -378,6 +378,10 @@ export const SEARCH_MAX_CUISINES = 3;
 export const SEARCH_MAX_LOCATIONS = 3;
 /** Recent searches kept per user. */
 export const RECENT_SEARCHES_LIMIT = 10;
+/** Recent searches shown in the empty search state. */
+export const RECENT_SEARCHES_SHOWN = 5;
+/** Radius around a spot in which places count for 地點 open counts. */
+export const SEARCH_SPOT_RADIUS_M = 300;
 
 // §15 Today's picks (今日精選)
 /** 早餐 slot starts at 05:00. */
@@ -400,6 +404,16 @@ export const TODAY_PICKS_WEIGHT_REVISIT = 0.6;
 export const TODAY_PICKS_WEIGHT_RATING = 0.25;
 /** Today's-picks weight: walk minutes (subtracted). */
 export const TODAY_PICKS_WEIGHT_WALK = 0.15;
+/** Walk minutes that normalise W = walkMin / this (1.2 km on foot). */
+export const TODAY_PICKS_WALK_NORM_MIN = 20;
+
+// §15.1 Nearby list and filters
+/** Places per nearby page. */
+export const NEARBY_PAGE_SIZE = 20;
+/** The `$150 內吃飽` quick filter's price cap. */
+export const QUICK_PRICE_MAX = 150;
+/** The `下雨不想走遠` quick filter's walk-minute cap. */
+export const QUICK_NEAR_WALK_MIN = 3;
 
 // §16 Map label decluttering
 /** Maximum labels on the map at once. */

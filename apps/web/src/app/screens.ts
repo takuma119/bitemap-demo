@@ -89,8 +89,26 @@ export const SCREENS: ScreenMeta[] = [
   screen('onboard-visible', '位置與可見度', null),
 ];
 
+/**
+ * App-only screens the v5 prototype lacks (`screens.md` §7); kept out of
+ * `SCREENS` so the prototype-drift test still sees exactly the 45 v5 ids.
+ */
+function extra(id: string, zh: string, tab: TabKey | null, path: string): ScreenMeta {
+  return { id, zh, path, tab };
+}
+
+export const EXTRA_SCREENS: ScreenMeta[] = [
+  extra('profile-edit', '編輯個人資料', 'me', '/profile-edit'),
+  extra('delete-account', '刪除帳號', 'me', '/delete-account'),
+  extra('legal-privacy', '隱私權政策', 'me', '/legal/privacy'),
+  extra('legal-terms', '服務條款', 'me', '/legal/terms'),
+];
+
+/** Every routable screen: the 45 v5 screens plus the app-only ones. */
+export const ALL_SCREENS: ScreenMeta[] = [...SCREENS, ...EXTRA_SCREENS];
+
 export const SCREEN_BY_ID: ReadonlyMap<string, ScreenMeta> = new Map(
-  SCREENS.map((entry) => [entry.id, entry]),
+  ALL_SCREENS.map((entry) => [entry.id, entry]),
 );
 
 /** Where each tab goes (prototype TABS targets). */

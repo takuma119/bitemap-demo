@@ -319,12 +319,29 @@ Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in,
   - Otherwise: exact > prefix > substring > keyword > fuzzy (edit distance 1 for queries ≥ 3 chars). Simplified input is converted to Traditional first.
 - Sections: 店家 ≤ 5 (match class, then distance), 料理 ≤ 3 with town counts, 地點 ≤ 3 with open counts.
 - **Tests** on a 30-name fixture: ㄋㄖㄇ → 牛肉麵 places first; ㄌㄇ → 拉麵職人; 拉麵 → ramen places plus the 料理 group; 拉面 → 拉麵; an empty query → recent searches.
+- **Matcher details (lead, 2026-12-06, WP2.5).** Pure function `search(index, q, {origin?, recent?})` in `apps/server/src/places/matcher.ts`; the server builds the index (one town) and passes each place's keyword terms explicitly.
+  - Normalise: NFKC, lowercase, trim, collapse inner whitespace, then Simplified → Traditional (OpenCC `cn → tw`, `opencc-js`). Empty after normalising → no sections; `recent` = the given recent list (newest first), at most `RECENT_SEARCHES_SHOWN` (5).
+  - 注音 query: after removing tone marks (ˉ ˊ ˇ ˋ ˙) and spaces, every character is in U+3105–U+312F. A place matches iff its `search_initials` contains the query; class `initials-prefix` when the run starts at index 0, else `initials`. Other queries never match by initials.
+  - Other queries, best class per place: `exact` (`search_name` = q) > `prefix` > `substring` > `keyword` (q is a substring of one of the place's keyword terms: its cuisine's zh name, that cuisine's keywords, its street name, the names of zones containing it) > `fuzzy` (|q| ≥ 3 and some substring of `search_name` is within Levenshtein distance 1 of q).
+  - 店家 order: class, then distance from `origin` ascending (when given), then `search_name` by code point, then id; at most 5.
+  - 注音 tip: for a 注音 query with ≥ 1 place, `{query, match}` where `match` is the Han characters of the best place's name whose initials form the first occurrence of the run (「注音也找得到：ㄋㄖㄇ → 牛肉麵」).
+  - 料理: one candidate per label (each cuisine's zh name and each of its keywords). A label matches when it contains q, or q (≥ 2 chars) contains it; for a 注音 query, when the label's initials contain q. Entry `{category, label, count}`, count = places of that cuisine in the index. Order: label = q, then label starts with q, then the rest; then count descending, then label; at most 3.
+  - 地點: candidates are the town's streets (distinct street names from place addresses), zones and spots, each with `openCount` (street: open places on it; zone: open places inside its radius; spot: open places within `SEARCH_SPOT_RADIUS_M` = 300 m). Match: name contains q (注音: the name's initials contain q). Order: exact, prefix, substring; then openCount descending, then name; at most 3.
+  - Recent searches (`places.addRecentSearch`): store the trimmed text as typed; re-adding the same text moves it to the top; keep the newest 10 per user; `recentSearches()` returns the newest 5; `clearRecentSearch({q})` deletes one, without `q` all. The client adds one when the user opens a result or submits a non-empty query.
 
 ## 15. Today's picks (今日精選)
 
 - Slot by Taipei time: 早餐 05:00–10:29, 午餐 10:30–13:59, 下午 14:00–16:59, 晚餐 17:00–20:59, 宵夜 21:00–04:59.
 - Places within 1.2 km open during the rest of the slot, ranked by `0.6·R + 0.25·G − 0.15·W`, distinct cuisines, top 4.
 - Hint: today's meal time there (friends' meals or open tables) or 「今天」/「今晚」. Header 「依再訪率」, or 「依評分」 in cold start.
+- **Details (lead, 2026-12-06, WP2.4).** R = `place_stats.score` (in cold start: `coldStartScore / max coldStartScore` over the candidates); G = rating / 5 (0 without a rating); W = walkMin / `TODAY_PICKS_WALK_NORM_MIN` (20, the walk minutes of 1.2 km). Candidates: active places within 1.2 km (haversine) that are open at some minute of `[now, slot end)`. Distinct cuisines: take places in score order and skip a cuisine already picked; ties by id. Hint: the earliest meal at the place today with `meet_at ≥ now` that the viewer can see (friends' meals, open tables) as 「HH:MM」; else 「今晚」 when the place is open at some minute of `[21:00, 24:00)` today; else 「今天」.
+
+### 15.1 Nearby list and filters (lead, 2026-12-06, WP2.4)
+
+- `places.nearby`: active places within `radiusM` (default `NEARBY_RADIUS_M`) of the given point, any town.
+- Filters (shared `placeFilters`; the same evaluation serves `places.forMap` labels and, later, dice): `cuisines` (category in the set; empty = all), `openNow` (open now; unknown hours excluded), `priceMax` (`price_max` known and ≤ n), `late` (§13 late place), `solo` (crowd tag 一個人吃 ≥ 3 votes or `solo_share` ≥ 0.5, §21.3), `noQueue` (crowd tag 不用排隊 ≥ 3 votes), `walkMaxMin` (walk minutes ≤ n). Quick filters map onto them: 宵夜 → late, 一個人吃 → solo, $150 內吃飽 → priceMax 150, 不用排隊 → noQueue, 下雨不想走遠 → walkMaxMin 3.
+- Order: open → unknown hours → closed, then score descending, then distance ascending, then id. Keyset pagination: the cursor is an opaque encoding of the last row's sort tuple; the next page holds the rows strictly after it.
+- Social line (signed-in viewer; else none), parts joined with 「 · 」: 「{friend} 上週來過」 (the friend with the latest counted visit there in `[today−6, today]`); then 「{n} 人想約飯 {HH:MM}」 (the earliest visible meal there today with `meet_at ≥ now`, state choosing/decided; n = joined members), or, when there is no such meal, 「附近 {n} 人想約飯」 (active intents with `food_key` = the place's cuisine by users in the place's town: audience nearby, or any audience for friends; me and blocked users excluded; n ≥ 1). Personas count only while my 示範資料 is on.
 
 ## 16. Map label decluttering
 
@@ -491,3 +508,15 @@ Users add to and correct the map (user, 2026-12-05). Contributions go live immed
 - An uploaded JPEG carrying EXIF GPS comes back with no metadata at all.
 - Auto-hide at 3 distinct reporters; the same reporter twice counts once.
 - The contribution reward fires once, only for another user's first counted stamp.
+
+## 22. Account: profile, export, deletion (lead, 2026-12-06, WP1.3)
+
+- **Profile fields** (`me.update`): display name 1–10 chars after trim; handle per the shared `handle` schema (3–20 of `a-z 0-9 _ .`, stored lowercase, unique), not reserved (`RESERVED_HANDLES`: admin, administrator, bitemap, support, help, system, root, official, staff, moderator, mod, me, settings, api, null, undefined, plus anything starting with `deleted`); a taken handle → CONFLICT 「這個 ID 已經有人用了」. Gender female / male / other / null: private, returned only by `me.get`, used only for 限女生 eligibility (D8). LINE ID: optional, `^[a-z0-9._-]{4,20}$` after trim and lowercase, null clears; shown later only to people I've had a 成局 with. Phone appears masked as 「+886 912 *** 678」.
+- **Export** (`GET /api/me/export`, signed in, else 401): a JSON attachment `{exportedAt, userId, tables: {<table>: rows[]}}` with every row that references me, from one registry (`USER_DATA_TABLES`: table → link columns, incl. `u:<id>` member/sender keys). Omitted secrets: `sessions.token_hash`, `school_verifications.code_hash`, `push_subscriptions.p256dh/auth`; `otp_codes` (phone-keyed, short-lived hashes) is excluded entirely. `Cache-Control: no-store`. A test introspects the live schema and fails when a user-linked column is neither in the registry nor on the documented exclusion list.
+- **Delete** (`me.deleteAccount({confirm: '刪除'})`), one transaction:
+  - `users`: status deleted, `deleted_at` now, `phone_e164` NULL (the phone can sign up again as a new user).
+  - `profiles` becomes a tombstone: display name 「已刪除的使用者」, handle `deleted` + 12 random base32 chars, gender, LINE ID, school, home zone and demo coordinates NULL, `phone_searchable` 0, visibility hidden.
+  - Deleted: sessions, identities, taste tags, school verifications, safety contacts, push subscriptions, precise shares (mine, and me as a target), recent searches, favourites, notifications, friendships, friend requests and message requests (both directions), blocks (both directions), intents, check-ins, ledger, user items, tag votes, and the old phone's OTP rows.
+  - Kept but anonymised: messages I sent (rows and bodies stay; the sender resolves to the tombstone, shown as 「已刪除的使用者」), my conversation memberships (`left_at` = now), visits (kept for stats; comment cleared and hidden), place edits, places I created, reports and audit rows (they point at the tombstone), my photos (status deleted, files removed).
+  - Meals in choosing/decided: my membership → left; meals I host → cancelled.
+  - My in-memory presence is dropped; the response clears the session cookie and the old token stops working.

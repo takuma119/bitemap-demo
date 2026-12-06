@@ -114,6 +114,22 @@ export const FOOD_KEYS = [...CUISINE_KEYS, 'any'] as const;
 
 export type FoodKey = (typeof FOOD_KEYS)[number];
 
+/**
+ * §14 search keywords per cuisine: the cuisine's own zh name is added by the
+ * matcher separately, so these are dish and synonym terms only.
+ */
+export const CUISINE_KEYWORDS: Record<CuisineKey, readonly string[]> = {
+  breakfast: ['蛋餅', '早餐', '三明治'],
+  bento: ['便當', '雞腿飯', '排骨飯'],
+  noodles: ['牛肉麵', '牛肉湯', '麵', '湯麵', '乾麵'],
+  snack: ['雞排', '鹽酥雞', '滷味', '臭豆腐'],
+  dessert: ['豆花', '甜點', '冰'],
+  ramen: ['拉麵', '豚骨', '沾麵'],
+  curry: ['咖哩', '咖哩飯'],
+  coffee: ['咖啡', '拿鐵'],
+  drink: ['珍奶', '手搖', '茶', '奶茶'],
+};
+
 // §7 Intents, onboarding 口味 — ten taste tags (nine cuisines + 宵夜型).
 export const TASTE_TAG_KEYS = [
   'ramen',
@@ -616,6 +632,52 @@ export const REPORT_KINDS: readonly ReportKindDef[] = [
   { key: 'inappropriate', zh: '不當內容' },
   { key: 'other', zh: '其他' },
 ];
+
+// §14 map search — the five 現在想吃 quick filters, in V5 order.
+export const QUICK_FILTER_KEYS = ['late', 'solo', 'under150', 'noQueue', 'near'] as const;
+
+export type QuickFilterKey = (typeof QUICK_FILTER_KEYS)[number];
+
+export interface QuickFilterDef {
+  readonly key: QuickFilterKey;
+  readonly zh: string;
+  /** Icon key from `apps/web/src/ui/icons.ts` (or v5's coin glyph). */
+  readonly icon: string;
+}
+
+export const QUICK_FILTERS: readonly QuickFilterDef[] = [
+  { key: 'late', zh: '宵夜', icon: 'moon' },
+  { key: 'solo', zh: '一個人吃', icon: 'user' },
+  { key: 'under150', zh: '$150 內吃飽', icon: 'coin' },
+  { key: 'noQueue', zh: '不用排隊', icon: 'walk' },
+  { key: 'near', zh: '下雨不想走遠', icon: 'pin' },
+];
+
+// §22 handles that may never be taken.
+export const RESERVED_HANDLES: readonly string[] = [
+  'admin',
+  'administrator',
+  'bitemap',
+  'support',
+  'help',
+  'system',
+  'root',
+  'official',
+  'staff',
+  'moderator',
+  'mod',
+  'me',
+  'settings',
+  'api',
+  'null',
+  'undefined',
+];
+
+/** True when a handle is reserved (exact after lowercasing, or `deleted…`). */
+export function isReservedHandle(handle: string): boolean {
+  const lower = handle.toLowerCase();
+  return RESERVED_HANDLES.includes(lower) || lower.startsWith('deleted');
+}
 
 // data-and-api §1 place_edits.field.
 export const PLACE_EDIT_FIELD_KEYS = [

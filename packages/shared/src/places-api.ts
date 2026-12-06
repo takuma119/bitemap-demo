@@ -1,0 +1,191 @@
+/**
+ * Contract types for the `places` router (§14 search, §15 picks, §15.1 nearby)
+ * and the map search screen. WP2.4 and WP2.5 implement the procedures; these
+ * schemas fix the wire shape both sides code against.
+ */
+import { z } from 'zod';
+
+import {
+  NEARBY_PAGE_SIZE,
+  NEARBY_RADIUS_M,
+  QUICK_NEAR_WALK_MIN,
+  QUICK_PRICE_MAX,
+} from './constants';
+import type { QuickFilterKey } from './catalogs';
+import { cuisineKey, crowdTag, hhmm, id, latLng, reportKind } from './schemas';
+
+/** §15.1 filters shared by the nearby list, map labels and the quick chips. */
+export const placeFilters = z.object({
+  cuisines: z.array(cuisineKey).max(9).optional(),
+  openNow: z.boolean().optional(),
+  priceMax: z.number().int().min(1).max(10000).optional(),
+  late: z.boolean().optional(),
+  solo: z.boolean().optional(),
+  noQueue: z.boolean().optional(),
+  walkMaxMin: z.number().int().min(1).max(60).optional(),
+});
+
+export type PlaceFilters = z.infer<typeof placeFilters>;
+
+/** The filter a search quick chip applies (§14 map-search). */
+export function quickFilterToFilters(key: QuickFilterKey): PlaceFilters {
+  switch (key) {
+    case 'late':
+      return { late: true };
+    case 'solo':
+      return { solo: true };
+    case 'under150':
+      return { priceMax: QUICK_PRICE_MAX };
+    case 'noQueue':
+      return { noQueue: true };
+    case 'near':
+      return { walkMaxMin: QUICK_NEAR_WALK_MIN };
+  }
+}
+
+export const placeSummary = z.object({
+  id,
+  name: z.string(),
+  category: cuisineKey,
+  lat: latLng.shape.lat,
+  lng: latLng.shape.lng,
+  open: z.boolean().nullable(),
+  closesAt: hhmm.nullable(),
+  opensNext: hhmm.nullable(),
+  walkMin: z.number().int().min(0),
+  distanceM: z.number().min(0),
+  priceMin: z.number().int().nullable(),
+  priceMax: z.number().int().nullable(),
+  revisit: z
+    .object({ rate: z.number().min(0).max(1), visitors: z.number().int().min(0) })
+    .nullable(),
+  rating: z.number().min(0).max(5).nullable(),
+  ratingCount: z.number().int().min(0).nullable(),
+  topTag: z.object({ key: crowdTag, votes: z.number().int().min(0) }).nullable(),
+  social: z.string().nullable(),
+  score: z.number(),
+});
+
+export type PlaceSummary = z.infer<typeof placeSummary>;
+
+export const nearbyInput = placeFilters.extend({
+  lat: latLng.shape.lat,
+  lng: latLng.shape.lng,
+  radiusM: z.number().int().min(100).max(5000).default(NEARBY_RADIUS_M),
+  cursor: z.string().max(256).optional(),
+  limit: z.number().int().min(1).max(50).default(NEARBY_PAGE_SIZE),
+});
+
+export type NearbyInput = z.infer<typeof nearbyInput>;
+
+export const nearbyOutput = z.object({
+  items: z.array(placeSummary),
+  nextCursor: z.string().nullable(),
+});
+
+export type NearbyOutput = z.infer<typeof nearbyOutput>;
+
+export const placeDetail = placeSummary.extend({
+  address: z.string().nullable(),
+  source: z.enum(['mock', 'user', 'admin']),
+  hoursCheckedDaysAgo: z.number().int().min(0).nullable(),
+  favourite: z.boolean(),
+  friendsVisited: z.number().int().min(0),
+  latestFriendStamp: z.object({ name: z.string(), minutesAgo: z.number().int().min(0) }).nullable(),
+  photos: z.array(z.object({ id, url: z.string() })).max(3),
+  createdByName: z.string().nullable(),
+});
+
+export type PlaceDetail = z.infer<typeof placeDetail>;
+
+export const placeGetInput = z.object({
+  id,
+  lat: latLng.shape.lat.optional(),
+  lng: latLng.shape.lng.optional(),
+});
+
+export type PlaceGetInput = z.infer<typeof placeGetInput>;
+
+export const picksInput = z.object({
+  lat: latLng.shape.lat,
+  lng: latLng.shape.lng,
+});
+
+export type PicksInput = z.infer<typeof picksInput>;
+
+export const picksOutput = z.object({
+  slot: z.enum(['breakfast', 'lunch', 'afternoon', 'dinner', 'late']),
+  slotZh: z.string(),
+  header: z.enum(['依再訪率', '依評分']),
+  items: z.array(z.object({ place: placeSummary, hint: z.string() })),
+});
+
+export type PicksOutput = z.infer<typeof picksOutput>;
+
+export const favoriteInput = z.object({ id, on: z.boolean() });
+
+export type FavoriteInput = z.infer<typeof favoriteInput>;
+
+export const placeReportInput = z.object({
+  id,
+  kind: reportKind,
+  note: z.string().trim().max(200).optional(),
+});
+
+export type PlaceReportInput = z.infer<typeof placeReportInput>;
+
+export const searchInput = z.object({
+  q: z.string().max(50),
+  lat: latLng.shape.lat.optional(),
+  lng: latLng.shape.lng.optional(),
+});
+
+export type SearchInput = z.infer<typeof searchInput>;
+
+/** §14 match classes, best first. */
+export const matchClass = z.enum([
+  'initials-prefix',
+  'initials',
+  'exact',
+  'prefix',
+  'substring',
+  'keyword',
+  'fuzzy',
+]);
+
+export type MatchClass = z.infer<typeof matchClass>;
+
+export const searchOutput = z.object({
+  query: z.string(),
+  bopomofo: z.boolean(),
+  tip: z.object({ query: z.string(), match: z.string() }).nullable(),
+  places: z.array(placeSummary.extend({ matchClass })),
+  cuisines: z.array(
+    z.object({ category: cuisineKey, label: z.string(), count: z.number().int().min(0) }),
+  ),
+  locations: z.array(
+    z.object({
+      kind: z.enum(['street', 'zone', 'spot']),
+      id: z.string(),
+      name: z.string(),
+      lat: latLng.shape.lat,
+      lng: latLng.shape.lng,
+      openCount: z.number().int().min(0),
+    }),
+  ),
+  recent: z.array(z.string()),
+});
+
+export type SearchOutput = z.infer<typeof searchOutput>;
+
+export const recentSearchInput = z.object({
+  q: z.string().trim().min(1).max(50),
+});
+
+export type RecentSearchInput = z.infer<typeof recentSearchInput>;
+
+export const clearRecentSearchInput = z.object({
+  q: z.string().trim().min(1).max(50).optional(),
+});
+
+export type ClearRecentSearchInput = z.infer<typeof clearRecentSearchInput>;
