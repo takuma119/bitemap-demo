@@ -291,9 +291,10 @@ Each uses existing classes and tokens and goes to the user for a look before the
 | id | What | Built from |
 |---|---|---|
 | `notifications` | Bell list: invites, requests, meal updates, stamps dried, level-ups; mark read | `page` + `rows` |
-| `place-new` | 新增店家: 店名 / 吃什麼 / 在哪裡 (pin on a mini map) / 價位 / 營業時間 / 一句介紹, then the 「是這家嗎？」 duplicate dialog | meal-new's question cards (`q-h` + answer pill) |
+| `place-new` | 新增店家: 店名 / 吃什麼 / 在哪裡 (pin on a mini map; built as a centre pin over the shared map above the sheet, since there's no second WebGL context, lead 2026-12-06) / 價位 / 營業時間 / 一句介紹, then the 「是這家嗎？」 duplicate dialog | meal-new's question cards (`q-h` + answer pill) |
 | `place-edit` | Edit name, cuisine, pin (≤ 50 m), price, hours (per-weekday wheel rows with 「每天一樣」), 歇業; plus 「最近修改」 history with 還原 for the creator | `page` + cards + wheel |
-| `comments-list` | All comments on a place (creature + name or alias, date, 檢舉) | `page` + `rows` |
+| `comments-list` | All comments on a place (creature + name or alias, date, 檢舉; 檢舉 arrives with comment moderation in WP5.2) | `page` + `rows` |
+| `place-pin` | Move a place's pin (≤ 50 m ring) for `place-edit`, on the shared map (lead, 2026-12-06, WP2.2) | map overlay + centre pin |
 | `photo-viewer` | Full-screen photo with uploader, date, 檢舉 / 刪除 | scrim + `modal` |
 | `joystick` overlay | 示範位置's on-map joystick | round button style (`rb`) |
 | `place-report` | 時間不對 / 已歇業 / 位置不對 / 其他 + note | `modal bot` + chips |

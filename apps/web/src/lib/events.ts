@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import type { ServerEvent } from '@bitemap/server';
 
@@ -10,6 +10,14 @@ declare global {
 }
 
 type EventOf<T extends ServerEvent['type']> = Extract<ServerEvent, { type: T }>;
+
+/** The prefix key tRPC builds for one `places` procedure (`trpc.*.queryKey()`). */
+function placesKey(procedure: string): QueryKey {
+  return [['places', procedure]];
+}
+
+/** Changes that make the map labels and place lists stale, not just the card. */
+const LIST_CHANGING: ReadonlySet<string> = new Set(['info', 'status', 'hours', 'tags']);
 
 type EventHandlers = {
   [K in ServerEvent['type']]: (queryClient: QueryClient, event: EventOf<K>) => void;
@@ -68,8 +76,12 @@ export const eventHandlers: EventHandlers = {
   precise: () => {
     /* WP3.7: move or remove the friend's live pin */
   },
-  'place.changed': () => {
-    /* WP2.2: refetch the open place card and the place lists */
+  'place.changed': (queryClient, event) => {
+    void queryClient.invalidateQueries({ queryKey: placesKey('get') });
+    if (!LIST_CHANGING.has(event.what)) return;
+    for (const procedure of ['nearby', 'forMap', 'picks', 'search']) {
+      void queryClient.invalidateQueries({ queryKey: placesKey(procedure) });
+    }
   },
 };
 

@@ -3,8 +3,6 @@
  * favourite and report.
  */
 import {
-  CROWD_TAGS,
-  CROWD_TAG_MIN_VOTES,
   DAY_MS,
   MINUTE_MS,
   PLACE_REMOVE_WINDOW_MS,
@@ -48,7 +46,9 @@ import {
   type PlaceRow,
   type ViewerSocial,
 } from '../../places/browse';
+import { loadCommentCard } from '../../places/comments';
 import { contributorLabel } from '../../places/labels';
+import { crowdTagCounts } from '../../places/tags';
 import { publicProcedure, router, userProcedure } from '../init';
 
 const okOutput = z.object({ ok: z.boolean() });
@@ -314,16 +314,11 @@ export const placesBrowseRouter = router({
       const createdByName =
         row.createdBy === null ? null : contributorLabel(ctx.h, ctx.userId, row.createdBy);
 
-      // WP2.7 fills tags and comments; the shapes are fixed here so the card
-      // can already read them.
-      const tags = CROWD_TAGS.map((tag) => {
-        const votes = extras.tagVotes[tag.key] ?? 0;
-        return {
-          key: tag.key,
-          votes,
-          mine: false,
-          shown: votes >= CROWD_TAG_MIN_VOTES,
-        };
+      const tags = crowdTagCounts(ctx.h, row.id, ctx.userId, extras.tagVotes);
+      const { comments, commentCount } = loadCommentCard(ctx.h, {
+        placeId: row.id,
+        viewerId: ctx.userId,
+        mockWorld: ctx.mockWorld,
       });
 
       const isCreator = ctx.userId !== null && ctx.userId === row.createdBy;
@@ -352,8 +347,8 @@ export const placesBrowseRouter = router({
         canEdit: ctx.userId !== null,
         canRemove,
         tags,
-        comments: [],
-        commentCount: 0,
+        comments,
+        commentCount,
       };
     }),
 

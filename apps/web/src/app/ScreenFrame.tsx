@@ -2,6 +2,7 @@ import { Component, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
@@ -42,6 +43,7 @@ function Placeholder({ screen, hasTab = false }: { screen: ScreenMeta; hasTab?: 
 function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean }) {
   // Only the map screens themselves draw map chrome; an overlay renders its
   // own content above the base map screen.
+  if (screen.id === 'comments-list') return <CommentsListScreen />;
   return screen.id.startsWith('map-') ? (
     <MapScreen screen={screen} />
   ) : (

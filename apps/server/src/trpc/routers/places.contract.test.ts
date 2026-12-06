@@ -171,9 +171,11 @@ describe('contribution, dice and demo contract (WP2.2/2.6/2.7/2.8)', () => {
       await expect(group[name]!(input), name).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     }
 
-    for (const [name, input] of [['comments', { id: PLACE_ID }]] as const) {
-      await expect(places[name]!(input), name).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    }
+    // WP2.7 implements comments as a public read: an anonymous call reaches
+    // the place lookup and gets its not-found answer.
+    await expect(places.comments!({ id: PLACE_ID })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
 
     // WP2.2 implements history as a public read: an anonymous call reaches the
     // domain and gets its not-found answer, not UNAUTHORIZED.

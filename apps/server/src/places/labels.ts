@@ -39,3 +39,20 @@ export function contributorLabel(h: DbHandle, viewerId: string | null, authorId:
   }
   return ANON_CONTRIBUTOR_NAME;
 }
+
+/**
+ * The same label rule as `contributorLabel`, for callers that already loaded
+ * the author's profile row and the viewer's friend ids in one query (the
+ * comment list must not turn into an N+1).
+ */
+export function contributorLabelOf(
+  viewerId: string | null,
+  authorId: string,
+  displayName: string,
+  friendIds: ReadonlySet<string>,
+): string {
+  if (viewerId !== null && (viewerId === authorId || friendIds.has(authorId))) {
+    return displayName;
+  }
+  return ANON_CONTRIBUTOR_NAME;
+}

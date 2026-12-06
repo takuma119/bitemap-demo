@@ -1,5 +1,6 @@
-/** 店家卡片 (WP2.4): a place's detail sheet, report sheet and share/favourite. */
-import type { PlaceDetail, ReportKind } from '@bitemap/shared';
+/** 店家卡片 (WP2.4, crowd tags and 大家說 in WP2.7). */
+import { CROWD_TAGS, CROWD_TAG_MIN_VOTES, taipeiDay } from '@bitemap/shared';
+import type { CrowdTag, PlaceComment, PlaceDetail, ReportKind } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -7,7 +8,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
-import { Chip, Icon, foodIconUrl } from '../../ui';
+import { Chip, Creature, Icon, foodIconUrl } from '../../ui';
 import { browseOrigin, formatRatingCount } from './browse';
 
 const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
@@ -108,6 +109,36 @@ function PlacePhotos({ place }: { place: PlaceDetail }) {
   );
 }
 
+/** `M/D` in Taipei, as the comment rows print it. */
+function commentDay(at: number): string {
+  const [, month, day] = taipeiDay(at).split('-');
+  return `${Number(month)}/${Number(day)}`;
+}
+
+function CommentRow({ comment, size = 34 }: { comment: PlaceComment; size?: number }) {
+  return (
+    <div className="bm-comment-row">
+      <Creature
+        species={comment.species}
+        colour={comment.colour}
+        hat={comment.hat}
+        acc={comment.acc}
+        frame="visual"
+        size={size}
+      />
+      <div className="bm-comment-tx">
+        <span className="bm-comment-by">
+          {comment.name}
+          <span className="muted">{commentDay(comment.at)}</span>
+        </span>
+        <p>{comment.text}</p>
+      </div>
+    </div>
+  );
+}
+
+const CROWD_TAG_ZH = new Map(CROWD_TAGS.map((tag) => [tag.key, tag.zh]));
+
 export function MapPlaceSheet() {
   const trpc = useTRPC();
   const navigate = useNavigate();
@@ -118,9 +149,10 @@ export function MapPlaceSheet() {
   const signedIn = session !== null;
   const id = new URLSearchParams(location.search).get('id');
   const origin = browseOrigin(engine);
+  const detailInput = { id: id ?? '', ...origin };
 
   const detail = useQuery({
-    ...trpc.places.get.queryOptions({ id: id ?? '', ...origin }),
+    ...trpc.places.get.queryOptions(detailInput),
     enabled: id !== null && id.length > 0,
     retry: false,
   });
@@ -140,6 +172,47 @@ export function MapPlaceSheet() {
     }),
   );
   const report = useMutation(trpc.places.report.mutationOptions());
+
+  const detailKey = trpc.places.get.queryKey(detailInput);
+  const vote = useMutation(
+    trpc.places.vote.mutationOptions({
+      onMutate: async ({ tagKey, on }) => {
+        await queryClient.cancelQueries({ queryKey: detailKey });
+        const previous = queryClient.getQueryData<PlaceDetail>(detailKey);
+        if (previous !== undefined) {
+          queryClient.setQueryData<PlaceDetail>(detailKey, {
+            ...previous,
+            tags: previous.tags.map((tag) =>
+              tag.key === tagKey
+                ? {
+                    ...tag,
+                    mine: on,
+                    votes: Math.max(0, tag.votes + (on ? 1 : -1)),
+                    shown: tag.votes + (on ? 1 : -1) >= CROWD_TAG_MIN_VOTES,
+                  }
+                : tag,
+            ),
+          });
+        }
+        return { previous };
+      },
+      onError: (_error, _input, context) => {
+        if (context?.previous !== undefined) {
+          queryClient.setQueryData<PlaceDetail>(detailKey, context.previous);
+        }
+        setToast('投票失敗，請再試一次');
+      },
+      onSuccess: (data) => {
+        const current = queryClient.getQueryData<PlaceDetail>(detailKey);
+        if (current !== undefined) {
+          queryClient.setQueryData<PlaceDetail>(detailKey, { ...current, tags: data.tags });
+        }
+      },
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() });
+      },
+    }),
+  );
 
   const isFavourite = favourite ?? detail.data?.favourite ?? false;
 
@@ -199,6 +272,15 @@ export function MapPlaceSheet() {
     setReportKind(null);
     setNote('');
     setReportOpen(true);
+  };
+
+  const toggleTag = (tagKey: CrowdTag, on: boolean) => {
+    if (id === null) return;
+    if (!signedIn) {
+      void navigate('/onboard-phone');
+      return;
+    }
+    vote.mutate({ id, tagKey, on });
   };
 
   const toggleFavourite = () => {
@@ -321,6 +403,42 @@ export function MapPlaceSheet() {
           )}
         </div>
         <PlacePhotos place={place} />
+        <div className="bm-contrib">
+          <div className="chips">
+            {place.tags.map((tag) => {
+              const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
+              return (
+                <Chip
+                  key={tag.key}
+                  selected={tag.mine}
+                  disabled={place.status === 'closed'}
+                  onClick={() => toggleTag(tag.key, !tag.mine)}
+                >
+                  {tag.shown ? `${zh} · ${tag.votes} 人` : zh}
+                </Chip>
+              );
+            })}
+          </div>
+          <div className="bm-comments">
+            <div className="sec-t" style={{ marginTop: 0 }}>
+              大家說
+            </div>
+            {place.comments.length === 0 ? (
+              <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
+            ) : (
+              place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
+            )}
+            {place.commentCount > 0 ? (
+              <button
+                type="button"
+                className="link u bm-comment-more"
+                onClick={() => void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)}
+              >
+                看全部
+              </button>
+            ) : null}
+          </div>
+        </div>
         <div className="pl-act">
           <button
             type="button"

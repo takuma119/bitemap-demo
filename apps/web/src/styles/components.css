@@ -3093,6 +3093,54 @@
   gap: 8px;
 }
 
+/* place card: crowd tags and 大家說 (WP2.7). New sections sit below the v5
+   card content; parity captures hide them so the v5 crop keeps its size. */
+.bm-contrib {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bm-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bm-comment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--c-line);
+}
+.bm-comment-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.bm-comment-tx {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.bm-comment-by {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 650;
+}
+.bm-comment-tx p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.bm-comment-more {
+  align-self: flex-start;
+}
+:root[data-parity] .bm-contrib {
+  display: none;
+}
+
 /* street (v2): the ramen bubble is v2's width */
 .bubble.st2 {
   width: 170px;

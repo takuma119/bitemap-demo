@@ -99,7 +99,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
   - `edit({id, changes:{name?, category?, lat?, lng?, priceMin?, priceMax?, hours?, status?}})` U · `confirmHours({id})` U · `history({id})` P · `revertEdit({editId})` place creator/admin · `remove({id})` creator ≤ 24 h/admin
   - `vote({id, tagKey, on})` U · `comments({id, cursor})` P · `photos({id})` P · `removePhoto({photoId})` uploader/admin
 - REST: `POST /api/places/:id/photos` U (multipart, ≤ 2 MB; re-encoded, metadata stripped) · `GET /media/<file>` (photo files, long cache)
-- `get` also returns tag counts plus my votes, the latest 3 comments, photos, the creator label, `hours_checked_at` and what I may edit.
+- `get` also returns tag counts plus my votes, the latest 3 comments, photos, the creator label, `hours_checked_at` and what I may edit. As built (WP2.2/2.7): `hours`, `why`, `status` (`get` serves active and closed places), `isCreator`, `canEdit`, `canRemove`, `tags[6]{key, votes, mine, shown}`, `comments[≤3]`, `commentCount`. Errors carry a `CONTRIB_ERRORS` message (`packages/shared/src/contrib-api.ts`).
 
 **presence**
 - `update({lat, lng, accuracy, heading?, speed?, at})` U → `{townId|null, inTown, visit?: VisitState, navEta?}`. Feeds the presence store and the visit engine (§9). Rate-limited to 1 per 5 s per user.
@@ -158,7 +158,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `list({cursor})` · `markRead({ids} | {all:true})` · `pushSubscribe({subscription})` · `pushUnsubscribe({endpoint})` U
 
 **demo** (any signed-in user while `MOCK_WORLD=on`; `rules.md` §18)
-- `setLocation({on, spotId? | lat,lng})` · `setClockSpeed({x: 1|16})`. The joystick runs client-side: it moves the spoofed position and sends normal `presence.update` fixes flagged `spoofed`.
+- `get()` → `{available, on, lat, lng, spotName, clockSpeed, spots[]}` (WP2.8) · `setLocation({on, spotId? | lat,lng})` · `setClockSpeed({x: 1|16})`. The joystick runs client-side: it moves the spoofed position and sends normal `presence.update` fixes flagged `spoofed`.
 
 **admin** (A)
 - `reports.queue/resolve` · `users.ban/unban` · `places.update/hide/restore/merge` · `photos.hide/restore` · `comments.hide/restore` · `edits.release` (held edits) · `stats.rebuild` · `mock.status` (mock vs real counts, driver state)
@@ -187,7 +187,7 @@ Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream open
 | `ready` | `{}` | stream marker: its id is the client's resume cursor |
 | `resync` | `{}` | stream marker: invalidate every query, then apply the events that follow |
 | `debug` | `{n}` | dev/test only (`/api/dev/emit` with `DEV_AUTH=1`) |
-| `place.changed` | `{placeId, what: info|hours|tags|comments|photos|status}` | refetch `places.get` if that card is open; invalidate `nearby`/`search` for info/status. Broadcast to every connected tab, coalesced to ≤ 1 per place per 2 s (fine at v1 scale) |
+| `place.changed` | `{placeId, what: info|hours|tags|comments|photos|status}` | refetch `places.get` if that card is open; invalidate `nearby`/`search` for info/status. Broadcast to every connected tab, coalesced to ≤ 1 per place per 2 s (fine at v1 scale): the first goes out at once, later ones in the window merge into one trailing event (`what` = `info` when they differ) |
 
 ## 4. Shared types (packages/shared)
 

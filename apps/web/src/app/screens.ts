@@ -102,6 +102,7 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('delete-account', '刪除帳號', 'me', '/delete-account'),
   extra('legal-privacy', '隱私權政策', 'me', '/legal/privacy'),
   extra('legal-terms', '服務條款', 'me', '/legal/terms'),
+  extra('comments-list', '大家說', null, '/comments-list'),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */

@@ -19,7 +19,11 @@ import {
   voteOutput,
 } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
+import { eq } from 'drizzle-orm';
 
+import type { DbHandle } from '../../db';
+import { places } from '../../db/schema';
+import { decodeCommentCursor, listPlaceComments } from '../../places/comments';
 import {
   ContribFailure,
   confirmPlaceHours,
@@ -30,6 +34,7 @@ import {
   revertPlaceEdit,
   type ContribFailureCode,
 } from '../../places/contrib';
+import { voteCrowdTag } from '../../places/tags';
 import { publicProcedure, router, userProcedure } from '../init';
 
 const FAILURE_CODE: Record<ContribFailureCode, TRPCError['code']> = {
@@ -54,8 +59,16 @@ function contribute<T>(run: () => T): T {
   }
 }
 
-function notImplemented(): never {
-  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+/** Throws the API's not-found error for a place that does not serve a card. */
+function assertPlaceVisible(ctx: { h: DbHandle }, id: string): void {
+  const row = ctx.h.db
+    .select({ status: places.status })
+    .from(places)
+    .where(eq(places.id, id))
+    .get();
+  if (row === undefined || (row.status !== 'active' && row.status !== 'closed')) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: 'not-found' });
+  }
 }
 
 export const placesContribRouter = router({
@@ -122,10 +135,30 @@ export const placesContribRouter = router({
   vote: userProcedure
     .input(voteInput)
     .output(voteOutput)
-    .mutation(() => notImplemented()),
+    .mutation(({ ctx, input }) =>
+      contribute(() =>
+        voteCrowdTag(
+          { h: ctx.h, hub: ctx.hub, clock: ctx.clock, userId: ctx.userId },
+          input.id,
+          input.tagKey,
+          input.on,
+        ),
+      ),
+    ),
 
   comments: publicProcedure
     .input(commentsInput)
     .output(commentsOutput)
-    .query(() => notImplemented()),
+    .query(({ ctx, input }) => {
+      assertPlaceVisible(ctx, input.id);
+      const cursor = input.cursor === undefined ? undefined : decodeCommentCursor(input.cursor);
+      if (cursor === null) throw new TRPCError({ code: 'BAD_REQUEST', message: 'invalid cursor' });
+      return listPlaceComments(ctx.h, {
+        placeId: input.id,
+        viewerId: ctx.userId,
+        mockWorld: ctx.mockWorld,
+        limit: input.limit,
+        cursor,
+      });
+    }),
 });

@@ -40,7 +40,7 @@ const ALL_PATHS = [...registeredPaths(), ...extraPaths(), '/__gallery', '/__gall
 
 test('screens.ts lists the expected screens', () => {
   expect(screenIds().length, 'screens.ts must list the 45 v5 screens').toBe(45);
-  expect(extraPaths().length, 'screens.ts must list the 4 app-only screens').toBe(4);
+  expect(extraPaths().length, 'screens.ts must list the 5 app-only screens').toBe(5);
 });
 
 for (const path of ALL_PATHS) {

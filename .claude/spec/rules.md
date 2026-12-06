@@ -356,7 +356,7 @@ Pool: open now (unknown hours excluded), ≤ 10 min walk from me (or the viewpor
 For trying BiteMap away from 中原, where the mock world lives. Available to every user while `MOCK_WORLD=on`.
 
 - **示範位置:** pick a town spot; the client swaps its GPS for that position and sends fixes flagged `spoofed`.
-  - **搖桿移動:** an on-map joystick moves the position at walking speed (1.4 m/s), or 5 m/s when the knob is pushed to the rim; the map follows as with real GPS. The server rejects a spoofed fix implying more than 6 m/s since the previous one, except the jump made by `demo.setLocation`.
+  - **搖桿移動:** an on-map joystick moves the position at walking speed (1.4 m/s), or 5 m/s when the knob is pushed to the rim; the map follows as with real GPS. The server rejects a spoofed fix implying more than 6 m/s since the previous one, except the jump made by `demo.setLocation`. (lead, 2026-12-06, WP2.8) Speed uses server receive times, never the client's `at`: the baseline is the last accepted spoofed fix, or the `setLocation` point at the time of the call; every accepted spoofed fix becomes the stored demo position (`profiles.demo_lat/lng`). With no in-memory baseline (server restart) a fix is accepted only within `DEMO_RESUME_RADIUS_M` (50 m) of the stored position. Errors: `spoof-off`, `mock-world-off` (FORBIDDEN), `spoof-speed` (BAD_REQUEST; the client snaps back to `demo.get`'s position). Joystick knob: idle below 0.15 of the radius, walking speed up to 0.9, rim speed from 0.9.
   - Offered on map-away and at the onboarding location step when you're far from every town (「用示範位置逛{short}」).
 - **計時加快 ×1 / ×16:** scales only this user's dwell timer (§9: 11.25 s) and the mock driver's delays for interactions involving this user (§20.3). Meal times, intents and expiries stay real.
 - Spoofed fixes behave like real ones everywhere (presence, arrival, stamps); visits made with them are flagged `spoofed`. The server accepts spoofed fixes only from users who have 示範位置 on.
@@ -449,7 +449,7 @@ All starter content is `is_mock` and disappears for that user when 示範資料 
 
 ## 21. User contributions [test-first: duplicates, limits, edits, moderation, photo metadata]
 
-Users add to and correct the map (user, 2026-12-05). Contributions go live immediately; quality comes from duplicate checks, limits, history, crowd reports and admin tools. Creators and commenters appear by name to friends and as 「BiteMap 使用者」 / their daily alias to everyone else.
+Users add to and correct the map (user, 2026-12-05). Contributions go live immediately; quality comes from duplicate checks, limits, history, crowd reports and admin tools. Creators and commenters appear by name to friends and as 「BiteMap 使用者」 / their daily alias to everyone else. (lead, 2026-12-06) Until the §4 daily alias exists, everyone else sees 「BiteMap 使用者」 for editors, creators and commenters (`contributorLabel`).
 
 ### 21.1 Add a place (`places.create`)
 
@@ -461,16 +461,16 @@ Users add to and correct the map (user, 2026-12-05). Contributions go live immed
   - weekly hours, optional (「不確定」 allowed)
   - a note of ≤ 30 chars, optional; it becomes the why line
 - **Duplicates:** an active place within 80 m whose normalised name is equal, contains or is contained, or within edit distance 2 → return those candidates instead of creating. The client asks 「是這家嗎？」; the user opens one or re-sends with `force`.
-- **Limits:** 10 new places per user per Taipei day; 3 for accounts younger than 24 h.
+- **Limits:** 10 new places per user per Taipei day; 3 for accounts younger than 24 h. Every place created that day counts, whatever its status now (removing doesn't refund); duplicate answers don't count. Errors: `outside-town`, `daily-limit`.
 - The place is `source = user` with `created_by`, live for everyone, searchable immediately, and labelled 「由{name}新增」 on its card.
 - **Reward:** +20 Bites (reason `contribution`, capped) to the creator the first time **someone else** gets a counted stamp there.
 
 ### 21.2 Edit a place (`places.edit`)
 
-- Editable: name, cuisine, position (≤ 50 m per edit), price range, hours, status. Marking a place closed (歇業) takes 2 distinct users.
-- Edits apply immediately and are logged in `place_edits` (field, old, new, user, time). Anyone sees the latest 20 changes. The place's creator and admins can revert any edit.
+- Editable: name, cuisine, position (≤ 50 m per edit), price range, hours, status. Marking a place closed (歇業) takes 2 distinct users. (lead, 2026-12-06) Each request is an open `place_reports` row of kind `closed`, so a 「已歇業」 report from the report sheet counts too; at 2 distinct users the status changes (logged as an edit by the second user) and those reports become `done`. Reopening takes one user.
+- Edits apply immediately and are logged in `place_edits` (field, old, new, user, time). Anyone sees the latest 20 changes (held edits and 「營業時間正確」 confirmations aren't listed). The place's creator and admins can revert any edit, newest first per field: reverting an edit while a newer applied edit of the same field exists is refused (`stale-revert`). A revert restores the exact old value, marks the edit 已還原 and adds no new row.
 - 「營業時間正確」 confirms the hours (logged, no change) and resets 「{n} 天前確認」; editing hours resets it too.
-- **Limits:** 30 edits and 30 confirmations per user per day. Edits by shadow-restricted users (§5) are held until an admin reviews them. Mock places are editable like any other.
+- **Limits:** 30 edits and 30 confirmations per user per day (an edit = one changed field; a call that would pass 30 is refused whole). Edits by shadow-restricted users (§5) are held until an admin reviews them. Mock places are editable like any other.
 
 ### 21.3 Crowd tags
 
@@ -480,7 +480,7 @@ Users add to and correct the map (user, 2026-12-05). Contributions go live immed
 ### 21.4 Comments
 
 - Only users with a counted stamp at the place can comment: the stamp's 寫一句留言, ≤ 30 chars, one per visit.
-- The card shows the latest 3 with creature and name (or alias), plus 「看全部」.
+- The card shows the latest 3 with creature and name (or alias), plus 「看全部」. Order: newest `comment_at`, then visit id. Comments by mock people are hidden when my 示範資料 is off or `MOCK_WORLD=off`.
 - 3 distinct reporters hide a comment; admins restore or delete it.
 
 ### 21.5 Photos
