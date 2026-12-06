@@ -12,6 +12,7 @@ import {
   tasteTag as tasteTagSchema,
   visibility as visibilitySchema,
 } from '@bitemap/shared';
+import type { AccKey, ColourKey, HatKey, SpeciesKey } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -143,6 +144,25 @@ export const meRouter = router({
         .get(ctx.userId, ctx.userId, ctx.userId, includeMock) as { c: number } | undefined,
     );
 
+    const friendFaces = sqlite
+      .prepare(
+        `SELECT p.species AS species, p.colour AS colour, p.hat AS hat, p.acc AS acc
+           FROM friendships f
+           JOIN users u
+             ON u.id = CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END
+           JOIN profiles p ON p.user_id = u.id
+          WHERE (f.user_low = ? OR f.user_high = ?)
+            AND (u.is_mock = 0 OR ? = 1)
+          ORDER BY p.display_name ASC, u.id ASC
+          LIMIT 2`,
+      )
+      .all(ctx.userId, ctx.userId, ctx.userId, includeMock) as {
+      species: SpeciesKey;
+      colour: ColourKey;
+      hat: HatKey | null;
+      acc: AccKey | null;
+    }[];
+
     const ateWith = countOne(
       sqlite
         .prepare(
@@ -248,6 +268,7 @@ export const meRouter = router({
       title,
       bitesToday,
       school,
+      friendFaces,
       gender: profile.gender,
       lineId: profile.lineId,
       phoneMasked: maskPhone(user?.phone_e164 ?? null),

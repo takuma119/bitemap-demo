@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
 import { Creature, Field, Icon } from '../../ui';
 import { useTRPC } from '../../lib/trpc';
@@ -146,7 +146,14 @@ export function OnboardPhoneScreen() {
           textAlign: 'center',
         }}
       >
-        繼續即表示同意服務條款與隱私權政策
+        繼續即表示同意
+        <Link to="/legal/terms" style={{ color: 'inherit', textDecoration: 'underline' }}>
+          服務條款
+        </Link>
+        與
+        <Link to="/legal/privacy" style={{ color: 'inherit', textDecoration: 'underline' }}>
+          隱私權政策
+        </Link>
       </div>
     </div>
   );

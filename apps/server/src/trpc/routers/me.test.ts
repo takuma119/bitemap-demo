@@ -285,6 +285,36 @@ describe('me.get', () => {
     expect(me.counts.ateWith).toBe(1);
   });
 
+  it('returns up to two friend faces ordered by display name, personas only while 示範資料 is on', async () => {
+    const h = makeDb();
+    const fixture = buildCountsFixture(h);
+    setProfile(h, fixture.b, {
+      display_name: '小美',
+      species: 'taro',
+      colour: 'orig',
+      hat: null,
+      acc: null,
+    });
+    setProfile(h, fixture.c, {
+      display_name: '阿哲',
+      species: 'corn',
+      colour: 'orig',
+      hat: 'ramen',
+      acc: null,
+    });
+    const caller = callerFor(h, fixture.a);
+
+    let me = await caller.me.get();
+    expect(me.friendFaces).toEqual([
+      { species: 'taro', colour: 'orig', hat: null, acc: null },
+      { species: 'corn', colour: 'orig', hat: 'ramen', acc: null },
+    ]);
+
+    await caller.me.setMockVisible({ on: false });
+    me = await caller.me.get();
+    expect(me.friendFaces).toEqual([{ species: 'taro', colour: 'orig', hat: null, acc: null }]);
+  });
+
   it('reports no demo spot when the position is off or far from a spot', async () => {
     const h = makeDb();
     const fixture = buildCountsFixture(h);

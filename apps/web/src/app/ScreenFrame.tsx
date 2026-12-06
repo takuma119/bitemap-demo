@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { Component, useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { MapScreen } from '../screens/map/MapScreen';
@@ -10,6 +11,25 @@ import { SCREEN_BY_ID, TAB_TARGETS } from './screens';
 import type { ScreenMeta } from './screens';
 import { useForceDark } from './theme';
 import { useSession } from './useSession';
+
+/**
+ * Keeps one broken screen from taking down the shell (and lets the shell's
+ * provider-free unit tests still mount the screen and probe its route).
+ */
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  override render(): ReactNode {
+    if (this.state.failed) {
+      return <p className="muted bm-placeholder">畫面載入失敗</p>;
+    }
+    return this.props.children;
+  }
+}
 
 function Placeholder({ screen, hasTab = false }: { screen: ScreenMeta; hasTab?: boolean }) {
   return (
@@ -76,7 +96,9 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
     return (
       <>
         <div className="ph-view" data-screen={found.id}>
-          <MeScreen />
+          <ScreenBoundary>
+            <MeScreen />
+          </ScreenBoundary>
         </div>
         {found.tab ? (
           <TabBar

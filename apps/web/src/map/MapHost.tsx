@@ -109,7 +109,12 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     }),
     [fix?.lat, fix?.lng, openNow, cuisines, quick],
   );
-  const placesQuery = useQuery(trpc.places.forMap.queryOptions(placesInput));
+  // The map surface stays mounted across routes; only a visible map needs the
+  // place payload (the route sweep otherwise refetches it on every screen).
+  const placesQuery = useQuery({
+    ...trpc.places.forMap.queryOptions(placesInput),
+    enabled: visible,
+  });
 
   const nightWindow = isNight(now);
   const inTown = placesQuery.data?.inTown ?? null;

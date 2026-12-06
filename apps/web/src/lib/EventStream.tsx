@@ -10,8 +10,10 @@ export function EventStream(): null {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const router = useMemo(() => createEventRouter(queryClient), [queryClient]);
-  const whoami = useQuery(trpc.me.whoami.queryOptions());
-  const userId = whoami.data?.userId ?? null;
+  // Gate the stream on the same session query the route guard uses, so a
+  // logout that clears the cache drops the subscription before it reconnects.
+  const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
+  const userId = session.data?.userId ?? null;
 
   useSubscription(
     trpc.events.stream.subscriptionOptions(

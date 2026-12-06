@@ -1,10 +1,277 @@
 /** 設定 (WP1.3): appearance, 示範資料, account rows, legal and sign out. */
-import { Page } from '../../ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+
+import { useTRPC } from '../../lib/trpc';
+import { useTheme } from '../../app/theme';
+import type { ThemeMode } from '../../app/theme';
+import { Icon, Page, Seg, Toggle } from '../../ui';
+import type { IconName } from '../../ui';
+import { visibilityLabel } from './labels';
+
+const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
+  { value: 'system', label: '系統' },
+  { value: 'light', label: '淺色' },
+  { value: 'dark', label: '深色' },
+];
+
+/** 「LINE、Google」, or 尚未綁定 when no identity is linked. */
+function linkedLabel(providers: readonly ('line' | 'google')[]): string {
+  if (providers.length === 0) return '尚未綁定';
+  return providers.map((provider) => (provider === 'line' ? 'LINE' : 'Google')).join('、');
+}
+
+interface RowSpec {
+  icon: IconName;
+  title: string;
+  subtitle: ReactNode;
+  go?: string;
+  sky?: boolean;
+  coral?: boolean;
+  end?: ReactNode;
+  chevron?: boolean;
+  onClick?: () => void;
+}
 
 export function SettingsScreen() {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { mode, setMode } = useTheme();
+  const [message, setMessage] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+
+  const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
+  // Disable my own profile query before the session disappears, so clearing
+  // the cache cannot refetch it with the dead cookie (a console 401).
+  const me = useQuery({
+    ...trpc.me.get.queryOptions(),
+    retry: false,
+    enabled: !leaving && session.data != null,
+  });
+
+  const setMock = useMutation(
+    trpc.me.setMockVisible.mutationOptions({
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
+      },
+      onError: () => setMessage('儲存失敗，請再試一次'),
+    }),
+  );
+
+  const logout = useMutation(
+    trpc.auth.logout.mutationOptions({
+      onSuccess: async () => {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        queryClient.setQueryData(trpc.auth.session.queryKey(), null);
+        void navigate('/onboard-phone');
+      },
+      onError: () => {
+        setLeaving(false);
+        setMessage('登出失敗，請再試一次');
+      },
+    }),
+  );
+
+  const doLogout = () => {
+    setLeaving(true);
+    logout.mutate();
+  };
+
+  if (session.data === null) {
+    return (
+      <Page title="設定" hasTab scId="set-sc">
+        <span className="muted">請先登入</span>
+      </Page>
+    );
+  }
+
+  if (me.isPending) {
+    return (
+      <Page title="設定" hasTab scId="set-sc">
+        <span className="muted">載入中…</span>
+      </Page>
+    );
+  }
+
+  if (me.isError || me.data === undefined) {
+    return (
+      <Page title="設定" hasTab scId="set-sc">
+        <span className="muted">載入失敗，請再試一次</span>
+      </Page>
+    );
+  }
+
+  const data = me.data;
+
+  const row = ({ icon, title, subtitle, go, sky, coral, end, chevron, onClick }: RowSpec) => {
+    const style = coral ? { color: 'var(--c-coral-text)' } : undefined;
+    const content = (
+      <>
+        <span
+          className="tile"
+          style={{
+            width: 42,
+            height: 42,
+            ...(sky ? { background: 'var(--c-sky-soft)', color: 'var(--c-sky)' } : {}),
+            ...(coral ? {} : sky ? {} : { color: 'var(--c-ink-2)' }),
+          }}
+        >
+          <Icon name={icon} />
+        </span>
+        <span className="tx">
+          <b style={coral ? { color: 'var(--c-coral-text)' } : undefined}>{title}</b>
+          <small>{subtitle}</small>
+        </span>
+        {end ?? null}
+        {chevron === false ? null : <Icon name="chev" className="faint" />}
+      </>
+    );
+
+    // A toggle is itself a button, so its row must not be one.
+    if (end !== undefined) {
+      return (
+        <div key={title} className="row" style={style}>
+          {content}
+        </div>
+      );
+    }
+    return (
+      <button
+        key={title}
+        className="row"
+        type="button"
+        data-go={go}
+        onClick={onClick ?? (go === undefined ? undefined : () => void navigate(`/${go}`))}
+        style={style}
+      >
+        {content}
+      </button>
+    );
+  };
+
   return (
-    <Page title="設定" back={false} hasTab>
-      <p className="muted bm-placeholder">WP 待做</p>
+    <Page title="設定" hasTab scId="set-sc">
+      <div className="card">
+        <b>外觀</b>
+        <Seg options={THEME_OPTIONS} value={mode} onChange={setMode} />
+      </div>
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <b>示範資料</b>
+            <small className="muted">店家、人和飯局都是示範用的</small>
+          </span>
+          <Toggle
+            checked={data.mockVisible}
+            label="示範資料"
+            disabled={setMock.isPending}
+            onChange={(next) => setMock.mutate({ on: next })}
+          />
+        </div>
+        <div className="hr" />
+        {[
+          ['示範位置', data.demo.spotName ?? '關閉'],
+          ['搖桿移動', '關閉'],
+          ['計時加快', `×${data.demo.clockSpeed}`],
+        ].map(([label, value]) => (
+          <div
+            key={label}
+            style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}
+          >
+            <span>{label}</span>
+            <span className="muted">{value}</span>
+          </div>
+        ))}
+      </div>
+      <div className="rows">
+        {[
+          {
+            icon: 'eye' as const,
+            title: '誰看得到我',
+            subtitle: visibilityLabel(data.visibility),
+            go: 'visibility',
+            sky: true,
+          },
+          {
+            icon: 'shield' as const,
+            title: '安全中心',
+            subtitle: '隨時隱身、檢舉',
+            go: 'safety',
+            sky: true,
+          },
+          {
+            icon: 'phone' as const,
+            title: '手機號碼',
+            subtitle: data.phoneMasked ?? '尚未綁定',
+          },
+          {
+            icon: 'link' as const,
+            title: '連結 LINE／Google',
+            subtitle: linkedLabel(data.linkedProviders),
+          },
+        ].map((entry) => row(entry))}
+      </div>
+      <div className="rows">
+        {[
+          {
+            icon: 'user' as const,
+            title: '編輯個人資料',
+            subtitle: '名字、ID、性別與學校',
+            go: 'profile-edit',
+          },
+          {
+            icon: 'bell' as const,
+            title: '通知',
+            subtitle: '之後開放',
+            end: <Toggle disabled label="通知" />,
+            chevron: false,
+          },
+          {
+            icon: 'eye' as const,
+            title: '隱私權政策',
+            subtitle: '我們怎麼用你的資料',
+            go: 'legal/privacy',
+          },
+          {
+            icon: 'bookmark' as const,
+            title: '服務條款',
+            subtitle: '使用 BiteMap 的規則',
+            go: 'legal/terms',
+          },
+          {
+            icon: 'share' as const,
+            title: '匯出我的資料',
+            subtitle: '下載 JSON',
+            chevron: false,
+            onClick: () => window.location.assign('/api/me/export'),
+          },
+          {
+            icon: 'x' as const,
+            title: '刪除帳號',
+            subtitle: '會刪掉你的資料',
+            go: 'delete-account',
+            coral: true,
+          },
+        ].map((entry) => row(entry))}
+      </div>
+      {message ? (
+        <span role="alert" style={{ color: 'var(--c-coral-text)', fontSize: 13 }}>
+          {message}
+        </span>
+      ) : null}
+      <button
+        className="b line full logout"
+        type="button"
+        onClick={doLogout}
+        disabled={logout.isPending}
+      >
+        <Icon name="logout" className="ic-s" />
+        登出
+      </button>
     </Page>
   );
 }
