@@ -46,6 +46,13 @@ export function seedParityBrowse(tx: DbTransaction, now: number): void {
   const today = taipeiDay(now);
   const yesterday = taipeiDay(now - DAY_MS);
   const ramen = placeIdByName(tx, '拉麵職人');
+  // v5's place card reads 「3 天前確認」. The shared parity seed stamps every
+  // place at the parity instant; this WP2.4 row moves only 拉麵職人 back three
+  // days, so the map-place card matches without touching any other parity row.
+  tx.update(places)
+    .set({ hoursCheckedAt: now - 3 * DAY_MS })
+    .where(eq(places.id, ramen))
+    .run();
   const azhe = userIdByHandle(tx, 'azhe');
   const mei = userIdByHandle(tx, 'xiaomei');
   const boba = userIdByHandle(tx, 'zhennai');

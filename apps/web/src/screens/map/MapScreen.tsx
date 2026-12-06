@@ -2,16 +2,89 @@
  * Map-screen chrome. The map itself lives in the single app-shell `MapHost`;
  * these views only draw the pills, the locate button and the bottom sheet.
  */
-import { formatHHMM, taipeiMinute } from '@bitemap/shared';
+import { CUISINES, QUICK_FILTERS, formatHHMM, taipeiMinute } from '@bitemap/shared';
+import type { CuisineKey } from '@bitemap/shared';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
-import { Icon } from '../../ui';
+import { useSession } from '../../app/useSession';
+import { Coin, Icon, MePill, foodIconUrl } from '../../ui';
+import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
+import { useMapFilters } from '../../map/filters';
 import { MapHalfSheet } from './MapHalfSheet';
 import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
+import type { MapMe } from './useMapMe';
+import { useMapMe } from './useMapMe';
+import { useNearbyPeopleCount } from './useNearbyPeopleCount';
+
+const GHOSTS_STORAGE_KEY = 'bm.showGhosts';
+
+function visibilityText(me: MapMe | null): string {
+  switch (me?.visibility) {
+    case 'count':
+      return '只有好友';
+    case 'hidden':
+      return '隱身';
+    default:
+      return '大概位置';
+  }
+}
+
+function readShowGhosts(): boolean {
+  try {
+    return window.localStorage.getItem(GHOSTS_STORAGE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** V5.mapTop: the me-pill and the bell (with an unread dot). */
+function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+  const navigate = useNavigate();
+  if (!signedIn) return null;
+  const unread = me?.unread.notifications ?? 0;
+  return (
+    <>
+      <div className="fl" style={{ top: 58, left: 16 }}>
+        {me === null ? null : (
+          <MePill
+            name={me.displayName}
+            level={me.level}
+            bites={me.bitesBalance}
+            species={me.species}
+            onClick={() => void navigate('/me')}
+          />
+        )}
+      </div>
+      <div className="fl" style={{ top: 62, right: 16 }}>
+        <button
+          type="button"
+          className="rb bm-bell"
+          aria-label="通知"
+          style={{ position: 'relative' }}
+        >
+          <Icon name="bell" />
+          {unread > 0 ? (
+            <span
+              className="bdg"
+              style={{
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                minWidth: 10,
+                height: 10,
+                padding: 0,
+              }}
+            />
+          ) : null}
+        </button>
+      </div>
+    </>
+  );
+}
 
 function LocateButton() {
   const engine = useMapEngine();
@@ -27,36 +100,130 @@ function LocateButton() {
   );
 }
 
-function HomeSheet() {
-  const engine = useMapEngine();
+function QuickChipIcon({ icon }: { icon: string }) {
+  if (icon === 'coin') return <Coin />;
+  const names: readonly IconName[] = ['moon', 'user', 'walk', 'pin'];
+  return (
+    <Icon
+      name={names.includes(icon as IconName) ? (icon as IconName) : 'sparkle'}
+      className="ic-s"
+    />
+  );
+}
+
+function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   const navigate = useNavigate();
-  const count = engine?.places.length ?? 0;
+  const filters = useMapFilters();
+  const people = useNearbyPeopleCount();
+  const [showGhosts, setShowGhosts] = useState(readShowGhosts);
+
+  const toggleGhosts = () => {
+    const next = !showGhosts;
+    setShowGhosts(next);
+    try {
+      window.localStorage.setItem(GHOSTS_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // Storage blocked: the session preference still holds.
+    }
+  };
+
+  const quick =
+    filters.quick === null ? null : (QUICK_FILTERS.find((f) => f.key === filters.quick) ?? null);
+
   return (
     <>
-      <div className="fl bm-map-pill" style={{ top: 58, left: 16 }}>
-        <span className="pill">
-          <Icon name="locate" className="ic-s" />
-          附近 {count} 家
-        </span>
+      <MapTop signedIn={signedIn} me={me} />
+      <div className="fl" style={{ top: 122, left: 16, display: 'flex', gap: 8 }}>
+        <button
+          type="button"
+          className={showGhosts ? 'pill' : 'pill off'}
+          style={{ opacity: showGhosts ? 1 : 0.55 }}
+          aria-pressed={showGhosts}
+          onClick={toggleGhosts}
+        >
+          <Icon name="users" className="ic-s" />
+          附近 {people} 人
+        </button>
+        <button type="button" className="pill sky" onClick={() => void navigate('/visibility')}>
+          <Icon name="eye" className="ic-s" />
+          誰看得到我 · {visibilityText(me)}
+        </button>
+      </div>
+      <div className="fl" style={{ bottom: 235, left: 16 }}>
+        <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
+          <Icon name="msg" className="ic-s" />
+          想約飯？
+        </button>
       </div>
       <LocateButton />
       <div className="sheet">
-        <span className="handle" />
         <button
           type="button"
-          className="search"
+          className="handle"
           aria-label="附近店家"
           onClick={() => {
             void navigate('/map-half');
           }}
-        >
-          <Icon name="search" />
-          <span className="q">想吃什麼？</span>
-        </button>
-        <div className="chips">
-          <button type="button" className="chip on open">
+        />
+        <div className="srow">
+          <button
+            type="button"
+            className="search"
+            aria-label="搜尋"
+            onClick={() => {
+              void navigate('/map-search');
+            }}
+          >
+            <Icon name="search" />
+            <span className="q">想吃什麼？搜尋店名、料理、地點</span>
+          </button>
+          <button
+            type="button"
+            className="dice-btn"
+            aria-label="今天吃什麼"
+            onClick={() => {
+              void navigate('/map-dice');
+            }}
+          >
+            <Icon name="dice" className="ic-l" />
+          </button>
+        </div>
+        <div className="chips scroll">
+          {quick === null ? null : (
+            <button
+              type="button"
+              className="chip on"
+              aria-pressed
+              onClick={() => filters.setQuick(null)}
+            >
+              <QuickChipIcon icon={quick.icon} />
+              {quick.zh}
+              <span className="bm-chip-x">
+                <Icon name="x" className="ic-s" />
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={filters.openNow ? 'chip open on' : 'chip open'}
+            aria-pressed={filters.openNow}
+            onClick={() => filters.setOpenNow(!filters.openNow)}
+          >
+            <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
             營業中
           </button>
+          {CUISINES.map((entry: { key: CuisineKey; zh: string }) => (
+            <button
+              key={entry.key}
+              type="button"
+              className={filters.cuisines.includes(entry.key) ? 'chip on' : 'chip'}
+              aria-pressed={filters.cuisines.includes(entry.key)}
+              onClick={() => filters.toggleCuisine(entry.key)}
+            >
+              <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+              {entry.zh}
+            </button>
+          ))}
         </div>
       </div>
     </>
@@ -134,12 +301,25 @@ function AwaySheet() {
   );
 }
 
-function MapSheet({ screen }: { screen: ScreenMeta }) {
+function MapSheet({
+  screen,
+  signedIn,
+  me,
+}: {
+  screen: ScreenMeta;
+  signedIn: boolean;
+  me: MapMe | null;
+}) {
   switch (screen.id) {
     case 'map-half':
       return <MapHalfSheet />;
     case 'map-place':
-      return <MapPlaceSheet />;
+      return (
+        <>
+          <MapTop signedIn={signedIn} me={me} />
+          <MapPlaceSheet />
+        </>
+      );
     case 'map-search':
       return <MapSearchSheet />;
     default:
@@ -175,6 +355,9 @@ function GenericMapSheet({ screen }: { screen: ScreenMeta }) {
 
 export function MapScreen({ screen }: { screen: ScreenMeta }) {
   const engine = useMapEngine();
+  const { session } = useSession();
+  const signedIn = session !== null;
+  const me = useMapMe(signedIn);
   const mode = engine?.mode ?? (screen.id === 'map-night' ? 'night' : 'home');
   const isMain = screen.id === 'map-home' || screen.id === 'map-night' || screen.id === 'map-away';
 
@@ -185,9 +368,9 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
       ) : isMain && mode === 'night' ? (
         <NightSheet />
       ) : isMain ? (
-        <HomeSheet />
+        <HomeSheet signedIn={signedIn} me={me} />
       ) : (
-        <MapSheet screen={screen} />
+        <MapSheet screen={screen} signedIn={signedIn} me={me} />
       )}
     </div>
   );

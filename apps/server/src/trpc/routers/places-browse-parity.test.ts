@@ -137,9 +137,9 @@ describe('WP2.4 parity data', () => {
       photos: [],
       createdByName: null,
     });
-    // v5 prints 「3 天前確認」; the seeded place row keeps hours_checked_at at the
-    // parity instant, which the seed rule forbids changing, so the API says 0.
-    expect(detail.hoursCheckedDaysAgo).toBe(0);
+    // parity-browse moves 拉麵職人's hours_checked_at three days back so the
+    // place card reads v5's 「3 天前確認」.
+    expect(detail.hoursCheckedDaysAgo).toBe(3);
   });
 
   it('returns picks for the formula, which differ from v5 cards', async () => {

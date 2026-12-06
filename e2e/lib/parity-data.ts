@@ -146,15 +146,18 @@ export function compareItemImages(name: string, input: ItemCompareInput): ItemCo
 
   const width = Math.max(1, Math.floor(Math.min(input.appBox.width, input.v5Box.width)));
   const height = Math.max(1, Math.floor(Math.min(input.appBox.height, input.v5Box.height)));
+  // Round (not floor) the origins: two layout positions with different
+  // fractional parts would otherwise rasterise their text one CSS px apart,
+  // which reads as a large diff on dense rows.
   const appRect: Rect = {
-    x: Math.floor(input.appBox.x),
-    y: Math.floor(input.appBox.y),
+    x: Math.round(input.appBox.x),
+    y: Math.round(input.appBox.y),
     width,
     height,
   };
   const v5Rect: Rect = {
-    x: Math.floor(input.v5Box.x),
-    y: Math.floor(input.v5Box.y),
+    x: Math.round(input.v5Box.x),
+    y: Math.round(input.v5Box.y),
     width,
     height,
   };
@@ -178,6 +181,24 @@ export interface ParityItem {
   v5: string;
   /** Masked areas relative to the item's own box, in CSS px. */
   masks?: Rect[];
+  /**
+   * Scroll both sides' element into view and capture per item. Needed for rows
+   * inside scrollable lists (map-half), whose v5 element may sit below the
+   * harness viewport's fold in a different scroll position than the app's.
+   */
+  scroll?: boolean;
+  /**
+   * CSS px cropped off the top of each side's box before comparing. List rows
+   * carry a 1 px separator border on every row but the first, so a row can be
+   * the first on one side and not the other; trimming the border keeps the
+   * row's content aligned.
+   */
+  insetTop?: { app?: number; v5?: number };
+  /**
+   * pixelmatch colour-distance threshold (0.1 by default). Rows compared at
+   * different subpixel positions need a little slack for glyph antialiasing.
+   */
+  threshold?: number;
 }
 
 export interface ItemParityOptions {
@@ -218,20 +239,59 @@ export async function expectItemParity(
 
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
-      const appBox = appBoxes[index];
-      if (item === undefined || appBox === undefined) continue;
-      const v5Box = await harnessPage.locator(item.v5).first().boundingBox();
-      if (v5Box === null) {
-        throw new Error(
-          `parity item "${item.name}" is missing in the v5 ${screenId} screen (${item.v5})`,
+      const cachedAppBox = appBoxes[index];
+      if (item === undefined || cachedAppBox === undefined) continue;
+      const v5Locator = harnessPage.locator(item.v5).first();
+      let appShot = appPng;
+      let v5Shot = v5Png;
+      let appBox: Rect;
+      let v5Box: Rect;
+      if (item.scroll === true) {
+        // Centre the item in its scroll container: a bare nearest-scroll can
+        // leave a row under the fixed tab bar, which the page screenshot shows.
+        await item.app.evaluate((element) =>
+          element.scrollIntoView({ block: 'center', inline: 'nearest' }),
         );
+        const scrolledAppBox = await item.app.boundingBox();
+        if (scrolledAppBox === null) {
+          throw new Error(`parity item "${item.name}" is not rendered in the app`);
+        }
+        appBox = scrolledAppBox;
+        appShot = PNG.sync.read(await page.screenshot());
+        await v5Locator.evaluate((element) =>
+          element.scrollIntoView({ block: 'center', inline: 'nearest' }),
+        );
+        const scrolledV5Box = await v5Locator.boundingBox();
+        if (scrolledV5Box === null) {
+          throw new Error(
+            `parity item "${item.name}" is missing in the v5 ${screenId} screen (${item.v5})`,
+          );
+        }
+        v5Box = scrolledV5Box;
+        v5Shot = PNG.sync.read(await harnessPage.screenshot());
+      } else {
+        appBox = cachedAppBox;
+        const fixedV5Box = await v5Locator.boundingBox();
+        if (fixedV5Box === null) {
+          throw new Error(
+            `parity item "${item.name}" is missing in the v5 ${screenId} screen (${item.v5})`,
+          );
+        }
+        v5Box = fixedV5Box;
       }
+      const appInset = item.insetTop?.app ?? 0;
+      const v5Inset = item.insetTop?.v5 ?? 0;
       const result = compareItemImages(item.name, {
-        app: appPng,
-        appBox,
-        v5: v5Png,
-        v5Box,
+        app: appShot,
+        appBox: {
+          ...appBox,
+          y: appBox.y + appInset,
+          height: appBox.height - appInset,
+        },
+        v5: v5Shot,
+        v5Box: { ...v5Box, y: v5Box.y + v5Inset, height: v5Box.height - v5Inset },
         masks: item.masks,
+        threshold: item.threshold,
       });
       results[item.name] = result.pct;
       console.log(`PARITY-ITEM ${screenId} ${theme} ${item.name}: ${result.pct.toFixed(2)}%`);
