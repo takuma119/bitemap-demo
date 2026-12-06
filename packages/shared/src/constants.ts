@@ -118,6 +118,10 @@ export const GHOST_ID_LENGTH = 16;
 export const SHADOW_REPORT_THRESHOLD = 3;
 /** Window for counting distinct open reports against a user. */
 export const SHADOW_REPORT_WINDOW_MS = 7 * 24 * 60 * 60_000;
+/** Reports one user may file per rolling 24 h (lead default; the spec sets no number). */
+export const REPORTS_DAILY_LIMIT = 20;
+/** Rolling window the report cap counts over. */
+export const REPORTS_RATE_WINDOW_MS = 24 * 60 * 60_000;
 
 // §6 Message requests and friends
 /** Maximum message-request body length. */
@@ -146,6 +150,8 @@ export const DM_BODY_MAX_CHARS = 500;
 export const DM_SAFETY_TIP_DAYS = 3;
 /** Conversations and messages per page (`data-and-api.md` §2). */
 export const CHAT_PAGE_SIZE = 30;
+/** How long after its meet time a decided shared meal stays in a DM header. */
+export const CHAT_PLAN_WINDOW_AFTER_MEET_MS = 3 * 60 * 60_000;
 
 // §7 Intents
 /** Intent end times round to this grid, in minutes. */
