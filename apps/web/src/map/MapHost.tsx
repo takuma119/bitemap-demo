@@ -134,7 +134,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
 
   const styleMode: MapStyleMode = mode === 'night' ? 'dark' : theme.resolved;
 
-  useForceDark(mode === 'night');
+  useForceDark(visible && mode === 'night');
 
   // Tick the clock only to notice the 23:00/07:00 boundary while open.
   useEffect(() => {
