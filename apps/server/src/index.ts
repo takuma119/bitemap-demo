@@ -47,6 +47,7 @@ const app = buildApp({
   db,
   sms,
   otpPepper: env.OTP_PEPPER,
+  appSecret: env.APP_SECRET,
   otpFixedCode: env.OTP_FIXED_CODE,
   trustProxy: env.TRUST_PROXY,
   mockWorld: env.mockWorld,

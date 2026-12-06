@@ -28,6 +28,8 @@ import { createTestDb, type DbHandle } from './db';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
+import { DEV_APP_SECRET, deriveAppKeys } from './secrets';
+import { pairKey } from './social/relations';
 import { createContextFactory } from './trpc/context';
 import { appRouter } from './trpc/root';
 
@@ -48,6 +50,8 @@ export interface BuildAppOptions {
   sms?: SmsAdapter;
   /** HMAC key for OTP hashes; defaults to a fixed dev pepper (required in production). */
   otpPepper?: string;
+  /** HMAC key for social aliases, ghost ids, jitter and QR tokens. */
+  appSecret?: string;
   /** D4 demo builds: every issued OTP equals this. */
   otpFixedCode?: string | null;
   /** Coarse per-IP backstop on the auth endpoints. */
@@ -82,6 +86,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const sms = opts.sms ?? new DevSmsAdapter({ clock });
   const otpPepper = opts.otpPepper ?? DEV_OTP_PEPPER;
   const otpFixedCode = opts.otpFixedCode ?? null;
+  const keys = deriveAppKeys(opts.appSecret ?? DEV_APP_SECRET);
   const authRateLimit = opts.authRateLimit ?? {
     max: AUTH_IP_BURST_MAX,
     timeWindowMs: AUTH_IP_BURST_WINDOW_MS,
@@ -179,6 +184,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         h,
         presence,
         clock,
+        keys,
         mockWorld,
         sms,
         otpPepper,
@@ -284,7 +290,28 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { ok: true };
   });
 
-  app.log.warn('DEV_AUTH=1: /api/dev/session, /api/dev/emit and /api/dev/drop are enabled');
+  /** Makes two users friends without going through the request flow. */
+  app.post('/api/dev/befriend', (req) => {
+    const body = z
+      .object({
+        a: z.string().min(1),
+        b: z.string().min(1),
+        ageMs: z.number().int().min(0).optional(),
+      })
+      .parse(req.body);
+    const { low, high } = pairKey(body.a, body.b);
+    deps.h.sqlite
+      .prepare(
+        `INSERT OR IGNORE INTO friendships (user_low, user_high, source, created_at)
+         VALUES (?, ?, 'request', ?)`,
+      )
+      .run(low, high, deps.clock.now() - (body.ageMs ?? 0));
+    return { ok: true };
+  });
+
+  app.log.warn(
+    'DEV_AUTH=1: /api/dev/session, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
+  );
 }
 
 function registerSpaRoutes(app: FastifyInstance, webDist: string): void {
@@ -329,6 +356,8 @@ const PRIVATE_TRPC_PROCEDURES = [
   'places.get',
   'places.picks',
   'places.search',
+  'people',
+  'friends.search',
 ] as const;
 
 const TRPC_PATH_PREFIX = '/api/trpc/';

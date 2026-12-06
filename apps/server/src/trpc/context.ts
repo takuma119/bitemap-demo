@@ -15,6 +15,7 @@ import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
 import type { PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
+import type { AppKeys } from '../secrets';
 
 /** Per-request context shared by every procedure. */
 export interface Context {
@@ -30,6 +31,8 @@ export interface Context {
   h: DbHandle;
   presence: PresenceStore;
   clock: Clock;
+  /** Social HMAC keys, derived once per app; absent only in hand-built test contexts. */
+  keys?: AppKeys;
   /** The global mock-world switch (`MOCK_WORLD`); `undefined` counts as on. */
   mockWorld?: boolean;
   /** Auth wiring; absent only in hand-built test contexts. */
@@ -46,6 +49,8 @@ export interface CreateContextDeps {
   h: DbHandle;
   presence: PresenceStore;
   clock: Clock;
+  /** The app's derived social keys. */
+  keys?: AppKeys;
   /** `MOCK_WORLD`; absent means on. */
   mockWorld?: boolean;
   sms: SmsAdapter;
@@ -77,6 +82,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       h: deps.h,
       presence: deps.presence,
       clock: deps.clock,
+      keys: deps.keys,
       mockWorld: deps.mockWorld,
       sms: deps.sms,
       sessions: deps.sessionStore,

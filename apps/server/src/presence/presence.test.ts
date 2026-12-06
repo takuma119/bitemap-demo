@@ -197,4 +197,21 @@ describe('sanitizeRequestUrl', () => {
     expect(sanitized).not.toContain('lat');
     expect(sanitized).not.toContain('lng');
   });
+
+  it('strips a friend-search phone number from the logged URL', () => {
+    const search =
+      '/api/trpc/friends.search?batch=1&input=%7B%220%22%3A%7B%22q%22%3A%220912345678%22%7D%7D';
+    const sanitized = sanitizeRequestUrl(search);
+    expect(sanitized).toBe('/api/trpc/friends.search');
+    expect(sanitized).not.toContain('0912345678');
+  });
+
+  it('strips the query from both people procedures', () => {
+    expect(sanitizeRequestUrl('/api/trpc/people.ghost?input=%7B%7D')).toBe(
+      '/api/trpc/people.ghost',
+    );
+    expect(sanitizeRequestUrl('/api/trpc/friends.list?input=%7B%7D')).toBe(
+      '/api/trpc/friends.list?input=%7B%7D',
+    );
+  });
 });

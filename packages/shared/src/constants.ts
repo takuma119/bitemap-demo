@@ -102,6 +102,8 @@ export const PRECISE_SHARE_1H_MS = 60 * 60_000;
 export const PRECISE_SHARE_8H_MS = 8 * 60 * 60_000;
 /** A meal-length precise share ends at most this long after `meet_at`. */
 export const PRECISE_SHARE_MEAL_MAX_AFTER_MEET_MS = 3 * 60 * 60_000;
+/** `presence.snapshot` is polled this often while the map is visible (`data-and-api.md` §2). */
+export const PRESENCE_SNAPSHOT_POLL_MS = 20_000;
 
 // §4 Daily alias and ghost id
 /** Minimum adjectives in the alias word list. */
@@ -130,6 +132,20 @@ export const FRIEND_QR_TTL_MS = 24 * 60 * 60_000;
 export const FRIEND_SUGGESTION_WINDOW_DAYS = 7;
 /** A friendship younger than this shows 「剛認識」. */
 export const NEW_FRIEND_DAYS = 7;
+/** Friend searches allowed per rolling window (`rules.md` §6). */
+export const FRIEND_SEARCH_WINDOW_MS = 10 * 60_000;
+/** Maximum friend searches per window (`rules.md` §6). */
+export const FRIEND_SEARCH_MAX_PER_WINDOW = 30;
+/** Phone-number friend searches allowed per rolling window (`rules.md` §6). */
+export const FRIEND_PHONE_SEARCH_WINDOW_MS = 60 * 60_000;
+/** Maximum phone-number friend searches per window (`rules.md` §6). */
+export const FRIEND_PHONE_SEARCH_MAX_PER_WINDOW = 10;
+/** Maximum DM body length (`data-and-api.md` §2 conversations). */
+export const DM_BODY_MAX_CHARS = 500;
+/** A new DM shows the safety tip for this many days (`rules.md` §6). */
+export const DM_SAFETY_TIP_DAYS = 3;
+/** Conversations and messages per page (`data-and-api.md` §2). */
+export const CHAT_PAGE_SIZE = 30;
 
 // §7 Intents
 /** Intent end times round to this grid, in minutes. */

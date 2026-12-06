@@ -1,4 +1,4 @@
-import { haversineM } from '@bitemap/shared';
+import { haversineM, presenceSnapshotInput, presenceSnapshotOutput } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -24,6 +24,17 @@ interface TownRow {
 }
 
 export const presenceRouter = router({
+  /**
+   * The map's social snapshot (`rules.md` §3). WP3.1 fills the privacy
+   * engine behind it; the wire shape is fixed here.
+   */
+  snapshot: userProcedure
+    .input(presenceSnapshotInput)
+    .output(presenceSnapshotOutput)
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+    }),
+
   update: userProcedure.input(presenceUpdateInput).mutation(({ ctx, input }) => {
     const now = ctx.clock.now();
     const point = { lat: input.lat, lng: input.lng };

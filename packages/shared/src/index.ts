@@ -1,6 +1,8 @@
 export const APP_NAME = 'BiteMap';
 
+export * from './alias-words';
 export * from './catalogs';
+export * from './chat-api';
 export * from './clock';
 export * from './creature/compose';
 export * from './constants';
@@ -9,10 +11,13 @@ export * from './contrib-base';
 export * from './declutter';
 export * from './demo';
 export * from './demo-api';
+export * from './friends-api';
 export * from './geo';
 export * from './hours';
 export * from './ids';
 export * from './levels';
+export * from './people-api';
 export * from './places-api';
+export * from './safety-api';
 export * from './schemas';
 export * from './time';

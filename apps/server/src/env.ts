@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { DEV_OTP_PEPPER } from './auth/otp';
+import { DEV_APP_SECRET } from './secrets';
 
 /** An env value that treats an empty string (an unset `.env` line) as absent. */
 function optionalString(min = 1) {
@@ -22,6 +23,8 @@ const envSchema = z.object({
   WEB_DIST: optionalString(),
   /** HMAC key for OTP hashes; required in production, dev/test default below. */
   OTP_PEPPER: optionalString(),
+  /** App-wide HMAC key for aliases, ghosts, jitter and QR tokens; min 32 chars. */
+  APP_SECRET: optionalString(32),
   /** D4 demo builds: every OTP equals this 6-digit code. */
   OTP_FIXED_CODE: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
@@ -55,6 +58,8 @@ export interface Env {
   COOKIE_SECURE: boolean;
   WEB_DIST?: string;
   OTP_PEPPER: string;
+  /** HMAC key for social keys; `DEV_APP_SECRET` outside production. */
+  APP_SECRET: string;
   OTP_FIXED_CODE: string | null;
   SMS_PROVIDER: 'dev';
   TRUST_PROXY: boolean;
@@ -66,6 +71,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const value = envSchema.parse(source);
   if (value.NODE_ENV === 'production' && value.OTP_PEPPER === undefined) {
     throw new Error('OTP_PEPPER is required when NODE_ENV=production');
+  }
+  if (value.NODE_ENV === 'production' && value.APP_SECRET === undefined) {
+    throw new Error('APP_SECRET is required when NODE_ENV=production');
   }
   return {
     NODE_ENV: value.NODE_ENV,
@@ -79,6 +87,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
         : value.COOKIE_SECURE === '1',
     WEB_DIST: value.WEB_DIST,
     OTP_PEPPER: value.OTP_PEPPER ?? DEV_OTP_PEPPER,
+    APP_SECRET: value.APP_SECRET ?? DEV_APP_SECRET,
     OTP_FIXED_CODE: value.OTP_FIXED_CODE ?? null,
     SMS_PROVIDER: value.SMS_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',

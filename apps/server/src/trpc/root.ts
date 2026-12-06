@@ -5,10 +5,14 @@ import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } fr
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
 import { publicProcedure, router, userProcedure } from './init';
+import { conversationsRouter } from './routers/conversations';
 import { demoRouter } from './routers/demo';
+import { friendsRouter } from './routers/friends';
 import { meRouter } from './routers/me';
+import { peopleRouter } from './routers/people';
 import { placesRouter } from './routers/places';
 import { presenceRouter } from './routers/presence';
+import { safetyRouter } from './routers/safety';
 import { townsRouter } from './routers/towns';
 
 const streamInput = z
@@ -129,6 +133,10 @@ export const appRouter = router({
   me: meRouter,
   towns: townsRouter,
   presence: presenceRouter,
+  people: peopleRouter,
+  friends: friendsRouter,
+  conversations: conversationsRouter,
+  safety: safetyRouter,
   places: placesRouter,
   demo: demoRouter,
   events: router({

@@ -6,7 +6,9 @@ import { COMMENT_CARD_COUNT, type PlaceComment } from '@bitemap/shared';
 import { and, desc, eq, isNotNull, lt, or, sql } from 'drizzle-orm';
 
 import type { DbHandle } from '../db';
-import { friendships, profiles, users, visits } from '../db/schema';
+import { profiles, users, visits } from '../db/schema';
+import { hidesMock } from '../mock/visibility';
+import { friendIds } from '../social/relations';
 import { contributorLabelOf } from './labels';
 
 /** The keyset cursor is `(comment_at, id)` in this sort order. */
@@ -39,25 +41,12 @@ function includeMockComments(
   viewerId: string | null,
   mockWorld: boolean | undefined,
 ): boolean {
-  if (mockWorld === false) return false;
-  if (viewerId === null) return true;
-  const row = h.db
-    .select({ mockVisible: profiles.mockVisible })
-    .from(profiles)
-    .where(eq(profiles.userId, viewerId))
-    .get();
-  return row?.mockVisible ?? true;
+  return !hidesMock(h, viewerId, mockWorld ?? true);
 }
 
 /** The viewer's friends (the pair is stored ordered low/high). */
 function friendIdsOf(h: DbHandle, viewerId: string | null): Set<string> {
-  if (viewerId === null) return new Set();
-  const rows = h.db
-    .select({ low: friendships.userLow, high: friendships.userHigh })
-    .from(friendships)
-    .where(or(eq(friendships.userLow, viewerId), eq(friendships.userHigh, viewerId)))
-    .all();
-  return new Set(rows.map((row) => (row.low === viewerId ? row.high : row.low)));
+  return viewerId === null ? new Set() : friendIds(h, viewerId);
 }
 
 /** The visibility conditions shared by the page query and the count. */
