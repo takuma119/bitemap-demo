@@ -6,11 +6,14 @@
 import {
   REPORTS_DAILY_LIMIT,
   REPORTS_RATE_WINDOW_MS,
+  SAFETY_CONTACTS_MAX,
+  SAFETY_ERRORS,
   blockAddInput,
   blockListOutput,
   blockRemoveInput,
   goInvisibleOutput,
   myReportsOutput,
+  normalizePhone,
   okOutput,
   reportCreateInput,
   reportCreateOutput,
@@ -23,7 +26,7 @@ import {
   safetyContactsListOutput,
 } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
-import { and, count, desc, eq, gt, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, or } from 'drizzle-orm';
 
 import {
   blocks,
@@ -33,6 +36,7 @@ import {
   messages,
   profiles,
   reports,
+  safetyContacts,
   users,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
@@ -45,6 +49,18 @@ import type { Context } from '../context';
 
 const USER_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到使用者' });
 const MESSAGE_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到訊息' });
+const CONTACT_NOT_FOUND = () =>
+  new TRPCError({ code: 'NOT_FOUND', message: SAFETY_ERRORS.contactNotFound });
+const PHONE_INVALID = () =>
+  new TRPCError({ code: 'BAD_REQUEST', message: SAFETY_ERRORS.phoneInvalid });
+
+/** The `safety_contacts` columns every contact response echoes. */
+const CONTACT_COLUMNS = {
+  id: safetyContacts.id,
+  name: safetyContacts.name,
+  phone: safetyContacts.phoneE164,
+  notifyAfterMeal: safetyContacts.notifyAfterMeal,
+} as const;
 
 function nowMs(ctx: Context): number {
   return Math.trunc(ctx.clock.now());
@@ -52,11 +68,6 @@ function nowMs(ctx: Context): number {
 
 function mockWorldOn(ctx: Context): boolean {
   return ctx.mockWorld ?? true;
-}
-
-/** WP3.8 fills the temporary-invisibility body. */
-function notImplemented(): never {
-  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
 }
 
 export const safetyRouter = router({
@@ -69,19 +80,93 @@ export const safetyRouter = router({
   }),
 
   contacts: router({
-    list: userProcedure.output(safetyContactsListOutput).query(notImplemented),
+    list: userProcedure.output(safetyContactsListOutput).query(({ ctx }) => {
+      const items = ctx.h.db
+        .select(CONTACT_COLUMNS)
+        .from(safetyContacts)
+        .where(eq(safetyContacts.userId, ctx.userId))
+        .orderBy(asc(safetyContacts.createdAt), asc(safetyContacts.id))
+        .all();
+      return { items };
+    }),
+
     add: userProcedure
       .input(safetyContactAddInput)
       .output(safetyContactAddOutput)
-      .mutation(notImplemented),
+      .mutation(({ ctx, input }) => {
+        const userId = ctx.userId;
+        const existing = ctx.h.db
+          .select({ n: count() })
+          .from(safetyContacts)
+          .where(eq(safetyContacts.userId, userId))
+          .get();
+        if ((existing?.n ?? 0) >= SAFETY_CONTACTS_MAX) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: SAFETY_ERRORS.contactsFull });
+        }
+        const phone = normalizePhone(input.phone);
+        if (phone === null) throw PHONE_INVALID();
+        const id = createRuntimeIds(ctx.clock).next();
+        const notifyAfterMeal = false;
+        ctx.h.db
+          .insert(safetyContacts)
+          .values({
+            id,
+            userId,
+            name: input.name,
+            phoneE164: phone,
+            notifyAfterMeal,
+            createdAt: nowMs(ctx),
+          })
+          .run();
+        return { id, name: input.name, phone, notifyAfterMeal };
+      }),
+
     update: userProcedure
       .input(safetyContactUpdateInput)
       .output(safetyContactUpdateOutput)
-      .mutation(notImplemented),
+      .mutation(({ ctx, input }) => {
+        const userId = ctx.userId;
+        const row = ctx.h.db
+          .select({ id: safetyContacts.id })
+          .from(safetyContacts)
+          .where(and(eq(safetyContacts.id, input.id), eq(safetyContacts.userId, userId)))
+          .get();
+        if (row === undefined) throw CONTACT_NOT_FOUND();
+
+        const patch: { name?: string; phoneE164?: string } = {};
+        if (input.name !== undefined) patch.name = input.name;
+        if (input.phone !== undefined) {
+          const phone = normalizePhone(input.phone);
+          if (phone === null) throw PHONE_INVALID();
+          patch.phoneE164 = phone;
+        }
+        if (Object.keys(patch).length > 0) {
+          ctx.h.db
+            .update(safetyContacts)
+            .set(patch)
+            .where(and(eq(safetyContacts.id, input.id), eq(safetyContacts.userId, userId)))
+            .run();
+        }
+        const updated = ctx.h.db
+          .select(CONTACT_COLUMNS)
+          .from(safetyContacts)
+          .where(and(eq(safetyContacts.id, input.id), eq(safetyContacts.userId, userId)))
+          .get();
+        if (updated === undefined) throw CONTACT_NOT_FOUND();
+        return updated;
+      }),
+
     remove: userProcedure
       .input(safetyContactRemoveInput)
       .output(safetyContactRemoveOutput)
-      .mutation(notImplemented),
+      .mutation(({ ctx, input }) => {
+        const removed = ctx.h.db
+          .delete(safetyContacts)
+          .where(and(eq(safetyContacts.id, input.id), eq(safetyContacts.userId, ctx.userId)))
+          .run();
+        if (removed.changes === 0) throw CONTACT_NOT_FOUND();
+        return { ok: true as const };
+      }),
   }),
 
   blocks: router({
@@ -194,7 +279,22 @@ export const safetyRouter = router({
   }),
 
   reports: router({
-    list: userProcedure.output(myReportsOutput).query(notImplemented),
+    list: userProcedure.output(myReportsOutput).query(({ ctx }) => {
+      const items = ctx.h.db
+        .select({
+          id: reports.id,
+          targetKind: reports.targetKind,
+          reason: reports.reason,
+          note: reports.note,
+          status: reports.status,
+          createdAt: reports.createdAt,
+        })
+        .from(reports)
+        .where(eq(reports.reporterId, ctx.userId))
+        .orderBy(desc(reports.createdAt), desc(reports.id))
+        .all();
+      return { items };
+    }),
 
     create: userProcedure
       .input(reportCreateInput)

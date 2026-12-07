@@ -17,10 +17,20 @@ const MEAL_ID = '01901234-5678-7abc-8def-0123456789ac';
 const GHOST_ID = 'AbCdEfGh_-012345';
 
 /**
- * WP3.2 replaced these stubs with real handlers; every other new procedure is
- * still a stub until its own WP lands.
+ * WP3.2 replaced these stubs with real handlers; WP3.8 implemented the safety
+ * contacts and report list. Every other new procedure is still a stub until
+ * its own WP lands.
  */
-const WP32_IMPLEMENTED = new Set(['safety.goInvisible', 'me.setHomeZone', 'me.privacy']);
+const IMPLEMENTED = new Set([
+  'safety.goInvisible',
+  'safety.contacts.list',
+  'safety.contacts.add',
+  'safety.contacts.update',
+  'safety.contacts.remove',
+  'safety.reports.list',
+  'me.setHomeZone',
+  'me.privacy',
+]);
 
 const handles: DbHandle[] = [];
 
@@ -160,7 +170,7 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
       // WP3.3 implemented the intents, WP3.4 the requests, WP3.7 the precise share.
       if (name.startsWith('intents.') || name.startsWith('requests.')) continue;
       if (name.startsWith('precise.')) continue;
-      if (WP32_IMPLEMENTED.has(name)) continue;
+      if (IMPLEMENTED.has(name)) continue;
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
       });
@@ -202,14 +212,10 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
       call(caller, 'requests.send', { ghostId: GHOST_ID, body: 'x'.repeat(80) }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-    const ok: ReadonlyArray<readonly [string, unknown]> = [
-      ['safety.contacts.add', { name: 'x'.repeat(20), phone: '0912345678' }],
-    ];
-    for (const [name, input] of ok) {
-      await expect(call(caller, name, input), name).rejects.toMatchObject({
-        code: 'NOT_IMPLEMENTED',
-      });
-    }
+    // WP3.8: a contact at the 20-character name boundary is stored as E.164.
+    await expect(
+      call(caller, 'safety.contacts.add', { name: 'x'.repeat(20), phone: '0912345678' }),
+    ).resolves.toMatchObject({ name: 'x'.repeat(20), phone: '+886912345678' });
 
     // WP3.7: precise runs for real, so the accepted edges reach the domain
     // checks (a non-friend target, an inactive meal) instead of a stub.
