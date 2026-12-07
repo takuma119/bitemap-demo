@@ -4,6 +4,8 @@ import fastifyStatic from '@fastify/static';
 import {
   AUTH_IP_BURST_MAX,
   AUTH_IP_BURST_WINDOW_MS,
+  FRIEND_SEARCH_IP_MAX,
+  FRIEND_SEARCH_IP_WINDOW_MS,
   normalizePhone,
   type Clock,
 } from '@bitemap/shared';
@@ -29,6 +31,7 @@ import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
 import { DEV_APP_SECRET, deriveAppKeys } from './secrets';
+import { FriendSearchLimiter } from './social/friend-search-limiter';
 import { pairKey } from './social/relations';
 import { createContextFactory } from './trpc/context';
 import { appRouter } from './trpc/root';
@@ -83,6 +86,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const sessionStore = opts.sessionStore ?? new DbSessionStore(h, clock);
   const hub = new EventHub({ clock });
   const presence = new PresenceStore({ clock });
+  const friendSearch = new FriendSearchLimiter({ clock });
   const sms = opts.sms ?? new DevSmsAdapter({ clock });
   const otpPepper = opts.otpPepper ?? DEV_OTP_PEPPER;
   const otpFixedCode = opts.otpFixedCode ?? null;
@@ -107,18 +111,25 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   void app.register(cookie);
 
-  // The per-IP backstop applies only to the two OTP mutations; every other
-  // route (including every other tRPC procedure) is skipped.
+  // The per-IP backstop applies only to the two OTP mutations and to
+  // `friends.search`; every other route (including every other tRPC
+  // procedure) is skipped. The two limited paths get separate counters.
   void app.register(rateLimit, {
     global: true,
-    max: authRateLimit.max,
-    timeWindow: authRateLimit.timeWindowMs,
-    keyGenerator: (req) => req.ip,
-    allowList: (req) => !isOtpMutation(req.method, req.url),
+    max: (req) =>
+      isFriendSearchQuery(req.method, req.url) ? FRIEND_SEARCH_IP_MAX : authRateLimit.max,
+    timeWindow: (req) =>
+      isFriendSearchQuery(req.method, req.url)
+        ? FRIEND_SEARCH_IP_WINDOW_MS
+        : authRateLimit.timeWindowMs,
+    keyGenerator: (req) =>
+      isFriendSearchQuery(req.method, req.url) ? `friend-search:${req.ip}` : req.ip,
+    allowList: (req) =>
+      !isOtpMutation(req.method, req.url) && !isFriendSearchQuery(req.method, req.url),
     errorResponseBuilder: () => ({
       statusCode: 429,
       error: 'Too Many Requests',
-      message: 'Too many auth requests',
+      message: 'Too many requests',
     }),
   });
 
@@ -183,6 +194,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         hub,
         h,
         presence,
+        friendSearch,
         clock,
         keys,
         mockWorld,
@@ -444,4 +456,16 @@ function isOtpMutation(method: string, url: string): boolean {
     .slice(prefix.length)
     .split(',')
     .some((name) => name === 'auth.requestOtp' || name === 'auth.verifyOtp');
+}
+
+/** True for GETs whose tRPC path list contains `friends.search`. */
+function isFriendSearchQuery(method: string, url: string): boolean {
+  if (method !== 'GET') return false;
+  const path = (url.split('?')[0] ?? '').trim();
+  const prefix = '/api/trpc/';
+  if (!path.startsWith(prefix)) return false;
+  return path
+    .slice(prefix.length)
+    .split(',')
+    .some((name) => name === 'friends.search');
 }

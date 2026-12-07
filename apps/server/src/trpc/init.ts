@@ -2,6 +2,7 @@ import { SSE_PING_MS, SSE_RECONNECT_INACTIVE_MS } from '@bitemap/shared';
 import { initTRPC, TRPCError } from '@trpc/server';
 
 import { AuthError } from '../auth/otp';
+import { FriendSearchLimitError } from '../social/friend-search-limiter';
 import type { Context } from './context';
 
 const t = initTRPC.context<Context>().create({
@@ -17,6 +18,8 @@ const t = initTRPC.context<Context>().create({
       if (cause.attemptsLeft !== undefined) auth.attemptsLeft = cause.attemptsLeft;
       if (cause.scope !== undefined) auth.scope = cause.scope;
       (shape.data as Record<string, unknown>).auth = auth;
+    } else if (cause instanceof FriendSearchLimitError) {
+      (shape.data as Record<string, unknown>).retryAt = cause.retryAt;
     }
     return shape;
   },

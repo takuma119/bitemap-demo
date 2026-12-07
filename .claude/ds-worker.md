@@ -106,3 +106,5 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - `ctx.keys` (APP_SECRET-derived HMAC keys) is optional on the Context type because hand-built test contexts omit it; a procedure that needs it throws INTERNAL_SERVER_ERROR when it's missing, never falls back to `DEV_APP_SECRET`.
 - `node -e "require('h3-js')"` from the repo root fails (pnpm isolation); run probes from `apps/server` (`cd apps/server && node -e …`).
 - Test writers: when a rule reads "as X, except Y" (zone counts = the §3.5 count without the 1.5 km-from-viewer test), add a case where ONLY Y differs (a viewer with no fix or 50 km away still gets zone counts). WP3.1 shipped `zoneCounts` reusing `countsForNearby`, which made every away-view zone empty, and no test caught it.
+- Your Bash/Read tools can't open `/tmp/*` (outside the allowed dirs; only your ds scratch dir is). Files an e2e server writes for a spec to read (server logs) go in `e2e/.logs/` (gitignored), never `e2e/test-results/`, which Playwright wipes at run start.
+- Use `PORT=… WEB_PORT=… pnpm e2e …` as the prefix form; `env PORT=… pnpm …` is denied.

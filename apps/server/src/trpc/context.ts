@@ -16,6 +16,7 @@ import type { DbHandle } from '../db';
 import type { PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
 import type { AppKeys } from '../secrets';
+import type { FriendSearchLimiter } from '../social/friend-search-limiter';
 
 /** Per-request context shared by every procedure. */
 export interface Context {
@@ -30,6 +31,8 @@ export interface Context {
   hub: EventHub;
   h: DbHandle;
   presence: PresenceStore;
+  /** Friend-search rate limiter; absent only in hand-built test contexts. */
+  friendSearch?: FriendSearchLimiter;
   clock: Clock;
   /** Social HMAC keys, derived once per app; absent only in hand-built test contexts. */
   keys?: AppKeys;
@@ -48,6 +51,7 @@ export interface CreateContextDeps {
   hub: EventHub;
   h: DbHandle;
   presence: PresenceStore;
+  friendSearch?: FriendSearchLimiter;
   clock: Clock;
   /** The app's derived social keys. */
   keys?: AppKeys;
@@ -81,6 +85,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       hub: deps.hub,
       h: deps.h,
       presence: deps.presence,
+      friendSearch: deps.friendSearch,
       clock: deps.clock,
       keys: deps.keys,
       mockWorld: deps.mockWorld,

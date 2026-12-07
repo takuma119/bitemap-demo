@@ -146,6 +146,10 @@ export const FRIEND_SEARCH_MAX_PER_WINDOW = 30;
 export const FRIEND_PHONE_SEARCH_WINDOW_MS = 60 * 60_000;
 /** Maximum phone-number friend searches per window (`rules.md` §6). */
 export const FRIEND_PHONE_SEARCH_MAX_PER_WINDOW = 10;
+/** Per-IP backstop for `friends.search` (`architecture.md` §4). */
+export const FRIEND_SEARCH_IP_MAX = 60;
+/** Window of the per-IP `friends.search` backstop. */
+export const FRIEND_SEARCH_IP_WINDOW_MS = 60_000;
 /** Maximum DM body length (`data-and-api.md` §2 conversations). */
 export const DM_BODY_MAX_CHARS = 500;
 /** A new DM shows the safety tip for this many days (`rules.md` §6). */
