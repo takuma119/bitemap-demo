@@ -470,6 +470,26 @@ test.describe('presence snapshot privacy', () => {
         )
         .toBe(true);
       const log = await readFile(PRESENCE_LOG_PATH, 'utf8');
+      // A bare 6-digit fraction can collide with pino's `time`/`responseTime`
+      // values by chance, so the digits check runs against the log without the
+      // fields that never carry a coordinate.
+      const logWithoutTimings = log
+        .split('\n')
+        .map((line) => {
+          try {
+            const entry: unknown = JSON.parse(line);
+            if (entry === null || typeof entry !== 'object') return '';
+            const record = { ...(entry as Record<string, unknown>) };
+            delete record.time;
+            delete record.pid;
+            delete record.responseTime;
+            delete record.reqId;
+            return JSON.stringify(record);
+          } catch {
+            return '';
+          }
+        })
+        .join('\n');
       for (const user of [USER_A, USER_B, USER_C, USER_D]) {
         for (const value of [user.point.lat, user.point.lng]) {
           for (const decimals of [4, 5, 6]) {
@@ -477,7 +497,7 @@ test.describe('presence snapshot privacy', () => {
           }
           const digits = value.toFixed(6).split('.')[1] ?? '';
           expect(digits).toMatch(/^\d{6}$/);
-          expect(log).not.toContain(digits);
+          expect(logWithoutTimings).not.toContain(digits);
         }
       }
 

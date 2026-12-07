@@ -8,6 +8,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { PARITY_ME_POSITION, expectItemParity, openParityScreen } from '../lib/parity-data';
 import type { ParityItem, Rect } from '../lib/parity-data';
+import { stubTrpc } from '../lib/trpc-stub';
 
 const THEMES = ['light', 'dark'] as const;
 const V5_LIST_NAMES = [
@@ -41,13 +42,7 @@ function watchErrors(page: Page): string[] {
  * error; the parity screens never read the response, so answer it locally.
  */
 async function stubPresence(page: Page): Promise<void> {
-  await page.route('**/api/trpc/presence.update**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ result: { data: { townId: null, inTown: false } } }),
-    });
-  });
+  await stubTrpc(page, 'presence.update', { townId: null, inTown: false });
 }
 
 async function trpcQuery<T>(page: Page, path: string, input?: unknown): Promise<T> {

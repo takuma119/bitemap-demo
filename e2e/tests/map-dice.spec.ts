@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 
 import { mockMapTiles } from '../lib/mock-tiles';
+import { inputForProcedure, proceduresFromUrl, resultDataAt } from '../lib/trpc-stub';
 
 const NOON = new Date('2026-12-07T12:08:00+08:00');
 const NIGHT = new Date('2026-12-07T23:30:00+08:00');
@@ -51,46 +52,23 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-/** The `input` of a tRPC query URL, batched or not. */
-function inputFromUrl(url: string): Record<string, unknown> {
-  const raw = new URL(url).searchParams.get('input');
-  if (raw === null) return {};
-  const parsed: unknown = JSON.parse(raw);
-  if (parsed === null || typeof parsed !== 'object') return {};
-  if ('0' in parsed) {
-    const first = (parsed as Record<string, unknown>)['0'];
-    if (first !== null && typeof first === 'object' && 'json' in first) {
-      return ((first as Record<string, unknown>).json as Record<string, unknown>) ?? {};
-    }
-    return (first as Record<string, unknown>) ?? {};
-  }
-  return parsed as Record<string, unknown>;
-}
-
-/** A single procedure's `result.data`, batched or not. */
-function dataOf(body: unknown): unknown {
-  if (Array.isArray(body)) {
-    for (const entry of body) {
-      const data = dataOf(entry);
-      if (data !== undefined) return data;
-    }
-    return undefined;
-  }
-  if (body !== null && typeof body === 'object') {
-    const envelope = body as TrpcEnvelope<unknown>;
-    return envelope.result?.data;
-  }
-  return undefined;
-}
-
-/** Pass through the real dice request while recording its input and output. */
+/**
+ * Pass through the real dice request while recording its input and output.
+ * `places.dice` shares batches with other queries, so both are read at the
+ * procedure's own index rather than the first entry.
+ */
 async function recordDice(page: Page, calls: DiceCall[]): Promise<void> {
-  await page.route('**/api/trpc/places.dice**', async (route: Route) => {
-    const input = inputFromUrl(route.request().url());
+  await page.route('**/api/trpc/**', async (route: Route) => {
+    const index = proceduresFromUrl(route.request().url()).indexOf('places.dice');
+    if (index < 0) {
+      await route.fallback();
+      return;
+    }
+    const input = (inputForProcedure(route, index) ?? {}) as Record<string, unknown>;
     const response = await route.fetch();
     const raw = await response.text();
     const body: unknown = JSON.parse(raw) as unknown;
-    const output = dataOf(body) as DiceOutputLike | undefined;
+    const output = resultDataAt(body, index) as DiceOutputLike | undefined;
     if (output !== undefined) calls.push({ input, output });
     await route.fulfill({ response, body: raw });
   });

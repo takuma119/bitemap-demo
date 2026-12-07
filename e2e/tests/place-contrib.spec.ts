@@ -10,6 +10,7 @@ import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 
 import { mockMapTiles } from '../lib/mock-tiles';
+import { stubTrpc } from '../lib/trpc-stub';
 
 const NOON = new Date('2026-12-07T12:08:00+08:00');
 // 校門口, where the mock world and the geolocation fix are.
@@ -35,13 +36,7 @@ function watchErrors(page: Page): string[] {
  * it locally, exactly as the parity specs do.
  */
 async function stubPresence(page: Page): Promise<void> {
-  await page.route('**/api/trpc/presence.update**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ result: { data: { townId: null, inTown: false } } }),
-    });
-  });
+  await stubTrpc(page, 'presence.update', { townId: null, inTown: false });
 }
 
 async function signIn(context: BrowserContext, handle: string): Promise<void> {

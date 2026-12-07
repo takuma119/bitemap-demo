@@ -4,10 +4,11 @@
  * so the app shows exactly the prototype's content; the map is never compared.
  */
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { PARITY_ME_POSITION, expectItemParity, openParityScreen } from '../lib/parity-data';
 import type { ParityItem } from '../lib/parity-data';
+import { stubTrpc } from '../lib/trpc-stub';
 
 const NIGHT_MS = Date.parse('2026-12-07T23:40:00+08:00');
 
@@ -77,27 +78,12 @@ const NIGHT_ITEMS = [
   ),
 ];
 
-/** Fulfil a tRPC response in the shape the app's link expects. */
-async function fulfillTrpc(route: Route, data: unknown): Promise<void> {
-  const batched = new URL(route.request().url()).searchParams.get('batch') === '1';
-  const body = batched ? [{ result: { data } }] : { result: { data } };
-  await route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify(body),
-  });
-}
-
 async function stubDice(page: Page): Promise<void> {
-  await page.route('**/api/trpc/places.dice**', async (route) => {
-    await fulfillTrpc(route, { place: DICE_PLACE, poolSize: 5, widened: false });
-  });
+  await stubTrpc(page, 'places.dice', { place: DICE_PLACE, poolSize: 5, widened: false });
 }
 
 async function stubNight(page: Page): Promise<void> {
-  await page.route('**/api/trpc/places.nearby**', async (route) => {
-    await fulfillTrpc(route, { items: NIGHT_ITEMS, nextCursor: null });
-  });
+  await stubTrpc(page, 'places.nearby', { items: NIGHT_ITEMS, nextCursor: null });
 }
 
 async function freezeForCapture(page: Page): Promise<void> {
