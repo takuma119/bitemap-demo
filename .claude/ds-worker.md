@@ -108,3 +108,9 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Test writers: when a rule reads "as X, except Y" (zone counts = the §3.5 count without the 1.5 km-from-viewer test), add a case where ONLY Y differs (a viewer with no fix or 50 km away still gets zone counts). WP3.1 shipped `zoneCounts` reusing `countsForNearby`, which made every away-view zone empty, and no test caught it.
 - Your Bash/Read tools can't open `/tmp/*` (outside the allowed dirs; only your ds scratch dir is). Files an e2e server writes for a spec to read (server logs) go in `e2e/.logs/` (gitignored), never `e2e/test-results/`, which Playwright wipes at run start.
 - Use `PORT=… WEB_PORT=… pnpm e2e …` as the prefix form; `env PORT=… pnpm …` is denied.
+
+## Known pitfalls (Phase 3, batch 2)
+
+- E2E specs that move the server clock (`/api/dev/clock`) run in the `presence` project, named `*.presence.spec.ts`; that project runs with `workers: 1` because the clock offset is global to its server. Reset the offset to 0 in `afterAll`. Never move the clock from a spec in another project.
+- A stranger is addressed only by today's ghost id. Resolve it server-side through the privacy engine (`resolveGhost`, the same path as `people.ghost`); never send or accept a stranger's user id on the wire.
+- Shadow restriction is silent: a restricted user's actions return the normal success shape and nothing is delivered. Never return an error that tells them they're restricted.

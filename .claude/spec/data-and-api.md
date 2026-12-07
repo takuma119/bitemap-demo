@@ -149,7 +149,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `places({townId, filter: hot|solo|under150|late})` P/U · `friends()` U
 
 **precise**
-- `start({friendIds≤10, duration: 15m|1h|meal|8h, mealId?, consent: true})` U · `stop()` U · `active()` U → my share + shares visible to me
+- `start({friendIds≤10, duration: 15m|1h|meal|8h, mealId?, consent: true})` U → `{shareId, endsAt}` (one active share per user; a new start replaces it) · `stop()` U · `active()` U → `{mine: {shareId, duration, startedAt, endsAt, targets[{userId, displayName}]} | null, visible: [{sharerId, displayName, creature, endsAt, position: {lat, lng, at} | null, privacyZone}]}` (position rounded to 4 decimals; null with `privacyZone` inside the sharer's home zone; night ignored, D15)
 
 **safety**
 - `goInvisible()` U → `{previousMode}` (undo = `me.setVisibility`) · `contacts.list/add/update/remove` U (≤ 3, phone normalised) · `blocks.list/add/remove` U · `reports.list/create` U (`reports.list` carries no target identity)
