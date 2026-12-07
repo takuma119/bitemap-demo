@@ -92,13 +92,26 @@ function soloVotes(place: PlaceDetailLike): number {
 }
 
 async function nearbyIds(page: Page, solo: boolean): Promise<string[]> {
-  const { items } = await trpcGet<{ items: { id: string }[] }>(page, 'places.nearby', {
-    ...SCHOOL,
-    radiusM: 1500,
-    limit: 50,
-    solo,
-  });
-  return items.map((item) => item.id);
+  // Walk every page: at midday more than 50 open mock places can sit inside
+  // the radius, and the test place would otherwise be truncated away.
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const pageResult = await trpcGet<{ items: { id: string }[]; nextCursor: string | null }>(
+      page,
+      'places.nearby',
+      {
+        ...SCHOOL,
+        radiusM: 1500,
+        limit: 50,
+        solo,
+        ...(cursor === undefined ? {} : { cursor }),
+      },
+    );
+    ids.push(...pageResult.items.map((item) => item.id));
+    if (pageResult.nextCursor === null) return ids;
+    cursor = pageResult.nextCursor;
+  }
 }
 
 /** The chip for 一個人吃 OK inside the card's crowd-tag row. */

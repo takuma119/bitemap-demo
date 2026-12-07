@@ -96,30 +96,34 @@ test('a friend request accepted over the realtime stream adds both sides and ope
   test.setTimeout(120_000);
   const errors = watchErrors(page);
 
-  // A (阿哲) asks 小美 by handle. B is 小美 in a second context, already on 好友.
-  await signInPage(page, 'azhe');
+  // A (凱文) asks 想睡的珍奶 by handle. B is 想睡的珍奶 in a second context,
+  // already on 好友. These personas are untouched by the other specs, so the
+  // pair is never already friends on the shared mock DB.
+  await signInPage(page, 'kaiwen');
   await page.goto('/friends');
   await expect(page.locator('.ph-view[data-screen="friends"] .hd-t')).toHaveText('好友');
-  await search(page, '@xiaomei');
+  await search(page, '@zhennai');
   const result = page.locator('.bm-friend-result');
-  await expect(result.locator('b')).toHaveText('小美');
-  await expect(result).toContainText('@xiaomei');
+  await expect(result.locator('b')).toHaveText('想睡的珍奶');
+  await expect(result).toContainText('@zhennai');
   await result.getByRole('button', { name: '加好友' }).click();
   await expect(result.getByRole('button', { name: '已送出' })).toBeDisabled();
 
-  const { page: bPage } = await signIn(browser, 'xiaomei');
+  const { page: bPage } = await signIn(browser, 'zhennai');
   const bErrors = watchErrors(bPage);
   await openFriends(bPage);
   const incoming = bPage.locator('.bm-friend-incoming');
-  await expect(incoming).toContainText('阿哲 想加你好友');
+  await expect(incoming).toContainText('凱文 想加你好友');
   await incoming.getByRole('button', { name: '接受' }).click();
-  await expect(bPage.locator('.ph-view[data-screen="friends"] .rows')).toContainText('阿哲');
+  await expect(bPage.locator('.ph-view[data-screen="friends"] .rows')).toContainText('凱文');
 
   // No reload on A: the friend event invalidates the list.
-  await expect(page.locator('.ph-view[data-screen="friends"] .rows')).toContainText('小美');
+  await expect(page.locator('.ph-view[data-screen="friends"] .rows')).toContainText('想睡的珍奶');
 
   // Tapping the row opens the DM conversation.
-  await page.locator('.ph-view[data-screen="friends"] button.row', { hasText: '小美' }).click();
+  await page
+    .locator('.ph-view[data-screen="friends"] button.row', { hasText: '想睡的珍奶' })
+    .click();
   await expect(page).toHaveURL(/\/dm\?id=/);
 
   expect(errors, 'A console errors').toEqual([]);

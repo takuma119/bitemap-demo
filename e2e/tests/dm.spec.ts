@@ -151,10 +151,20 @@ test.describe.serial('DM', () => {
 
     await pageB.goto('/meals-home');
     const tabBadge = pageB.locator('.ph-tabs button').nth(1).locator('.bdg');
-    const baseline = (await tabBadge.count()) === 0 ? 0 : Number(await tabBadge.textContent());
     const row = pageB.locator('.rows .row').filter({ hasText: '阿哲' });
+    // Wait for the list to render this row with no badge before reading the
+    // tab baseline, or the list's own first render could be mistaken for zero.
     await expect(row).toBeVisible();
     await expect(row.locator('.bdg')).toHaveCount(0);
+    const list = await trpcGet<{ items: ConversationLike[] }>(pageB, 'conversations.list', {
+      limit: 50,
+    });
+    const baseline = list.items.reduce((sum, item) => sum + item.unread, 0);
+    if (baseline === 0) {
+      await expect(tabBadge).toHaveCount(0);
+    } else {
+      await expect(tabBadge).toHaveText(String(baseline));
+    }
 
     // Two new lines arrive live: the row shows 2 and the tab rises by 2.
     for (const body of ['第一則未讀', '第二則未讀']) {
