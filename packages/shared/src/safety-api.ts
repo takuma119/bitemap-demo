@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 
+import { REPORT_NOTE_MAX_CHARS } from './constants';
 import { colour, displayName, id, species } from './schemas';
 
 /** `reports.reason` values. */
@@ -24,7 +25,7 @@ export const reportCreateInput = z.object({
   /** The reported user, when the target is one of their rows. */
   targetUserId: id.optional(),
   reason: reportReason,
-  note: z.string().trim().max(200).optional(),
+  note: z.string().trim().max(REPORT_NOTE_MAX_CHARS).optional(),
 });
 
 export type ReportCreateInput = z.infer<typeof reportCreateInput>;

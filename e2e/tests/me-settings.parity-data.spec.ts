@@ -41,6 +41,25 @@ async function boundingBox(locator: Locator): Promise<Rect> {
   return box;
 }
 
+/**
+ * The 約飯 badge is live data (v5 hard-codes 「2」), so the tab bar comparison
+ * masks it. The badge sits at the same offset on both sides; centring the mask
+ * on the app's badge also covers v5's narrower one.
+ */
+async function tabBadgeMask(tabBar: Locator): Promise<Rect[]> {
+  const badge = tabBar.locator('.bdg').first();
+  if ((await badge.count()) === 0) return [];
+  const [barBox, badgeBox] = await Promise.all([boundingBox(tabBar), boundingBox(badge)]);
+  return [
+    {
+      x: badgeBox.x - barBox.x - 3,
+      y: badgeBox.y - barBox.y - 3,
+      width: badgeBox.width + 6,
+      height: badgeBox.height + 6,
+    },
+  ];
+}
+
 interface MaskOptions {
   /** Padding around the measured box, in CSS px. */
   pad?: number;
@@ -131,7 +150,12 @@ async function meItems(page: Page): Promise<ParityItem[]> {
       v5: 'button.card[data-go="bites"]',
     },
     ...tiles,
-    { name: 'tab-bar', app: page.locator('.ph-tabs').first(), v5: 'nav.ph-tabs' },
+    {
+      name: 'tab-bar',
+      app: page.locator('.ph-tabs').first(),
+      v5: 'nav.ph-tabs',
+      masks: await tabBadgeMask(page.locator('.ph-tabs').first()),
+    },
   ];
 }
 

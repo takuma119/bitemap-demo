@@ -3905,3 +3905,111 @@
 .bm-report-note::placeholder {
   color: var(--c-ink-3);
 }
+
+/* WP3.6 chat: 飯局與私訊 rows, the DM plan card and the report/block sheet */
+.bm-mh-actions {
+  display: flex;
+  gap: 8px;
+}
+/* the list summary carries no cuisine, so the decided tile keeps v5's shape
+   with a generic food glyph on the leaf (decided) surface */
+.bm-meal-tile {
+  background: var(--c-leaf-soft);
+  color: var(--c-leaf-text);
+}
+.bm-meal-tile[data-state='deciding'] {
+  background: var(--c-coral-soft);
+  color: var(--c-coral-hi);
+}
+.bm-meal-tile .fi {
+  width: 30px;
+  height: 30px;
+}
+.bm-chat-skeleton .bm-skel-line {
+  width: 100%;
+}
+.bm-chat-skeleton .bm-skel-line + .bm-skel-line {
+  width: 55%;
+}
+.bm-chat-empty {
+  align-items: center;
+}
+.bm-chat-error {
+  justify-content: space-between;
+}
+.bm-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.bm-plan-tx {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bm-plan-title {
+  font-size: 16px;
+}
+.bm-plan-tag {
+  margin-left: auto;
+}
+.bm-plan-buttons {
+  display: flex;
+  gap: 8px;
+}
+.bm-safety-tip {
+  color: var(--c-ink-2);
+  font-weight: 500;
+  font-size: 13px;
+}
+.bm-safety-shield {
+  display: inline-flex;
+  color: var(--c-sky);
+}
+.bm-chat-foot {
+  flex: none;
+  height: 22px;
+  background: var(--c-card);
+}
+.bb.bm-msg-pending {
+  opacity: 0.55;
+}
+.bm-msg-retry {
+  align-self: flex-end;
+  font-size: 12px;
+}
+.bm-dm-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-dm-report .lab {
+  margin: 0;
+}
+.bm-dm-report-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.bm-dm-report-note textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: none;
+  border-radius: 14px;
+  border: 1.5px solid var(--c-line);
+  background: var(--c-card);
+  padding: 10px 14px;
+  font-size: 15px;
+  color: var(--c-ink);
+}
+.bm-dm-report-note textarea::placeholder {
+  color: var(--c-ink-3);
+}
+.bm-block-confirm p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}

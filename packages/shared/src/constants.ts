@@ -116,6 +116,8 @@ export const ALIAS_MIN_NOUNS = 40;
 export const GHOST_ID_LENGTH = 16;
 
 // §5 Blocks and reports
+/** Maximum note length on a report. */
+export const REPORT_NOTE_MAX_CHARS = 200;
 /** Distinct open reports within the window that shadow-restrict a user. */
 export const SHADOW_REPORT_THRESHOLD = 3;
 /** Window for counting distinct open reports against a user. */
@@ -158,6 +160,8 @@ export const DM_SAFETY_TIP_DAYS = 3;
 export const CHAT_PAGE_SIZE = 30;
 /** How long after its meet time a decided shared meal stays in a DM header. */
 export const CHAT_PLAN_WINDOW_AFTER_MEET_MS = 3 * 60 * 60_000;
+/** A chat shows a time separator once messages are this many minutes apart. */
+export const CHAT_TIME_GAP_MINUTES = 10;
 
 // §7 Intents
 /** Intent end times round to this grid, in minutes. */

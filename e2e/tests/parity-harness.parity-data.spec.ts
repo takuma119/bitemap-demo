@@ -4,9 +4,10 @@
  * their own `*.parity-data.spec.ts` files on top of `lib/parity-data.ts`.
  */
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { PARITY_ME_POSITION, expectItemParity, openParityScreen } from '../lib/parity-data';
+import type { Rect } from '../lib/parity-data';
 
 interface TrpcBody<T> {
   result?: { data?: T };
@@ -46,6 +47,23 @@ test('the server clock is frozen at the parity instant', async ({ page }) => {
   expect(egg?.closesAt).toBe('13:30');
 });
 
+/** Mask the live 約飯 badge (v5 hard-codes 「2」; 小晴 has real unread). */
+async function tabBadgeMask(tabBar: Locator): Promise<Rect[]> {
+  const badge = tabBar.locator('.bdg').first();
+  if ((await badge.count()) === 0) return [];
+  const badgeBox = await badge.boundingBox();
+  const barBox = await tabBar.boundingBox();
+  if (badgeBox === null || barBox === null) return [];
+  return [
+    {
+      x: badgeBox.x - barBox.x - 3,
+      y: badgeBox.y - barBox.y - 3,
+      width: badgeBox.width + 6,
+      height: badgeBox.height + 6,
+    },
+  ];
+}
+
 test('the /me tab bar matches v5 me within 1%', async ({ page }) => {
   await openParityScreen(page, { path: '/me', theme: 'light' });
 
@@ -56,7 +74,7 @@ test('the /me tab bar matches v5 me within 1%', async ({ page }) => {
     page,
     'me',
     'light',
-    [{ name: 'tab-bar', app: tabBar, v5: 'nav.ph-tabs' }],
+    [{ name: 'tab-bar', app: tabBar, v5: 'nav.ph-tabs', masks: await tabBadgeMask(tabBar) }],
     { maxPct: 1 },
   );
 

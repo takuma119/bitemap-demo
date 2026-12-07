@@ -1,6 +1,15 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
+import type { ChatMessage } from '@bitemap/shared';
 import type { ServerEvent } from '@bitemap/server';
+
+import {
+  conversationGetKeysFor,
+  conversationsKey,
+  messagesKeysFor,
+  withMessage,
+  type MessagesPages,
+} from './chat-cache';
 
 declare global {
   interface Window {
@@ -18,6 +27,35 @@ function placesKey(procedure: string): QueryKey {
 
 /** Changes that make the map labels and place lists stale, not just the card. */
 const LIST_CHANGING: ReadonlySet<string> = new Set(['info', 'status', 'hours', 'tags']);
+
+/** The cached `auth.session` data, if the stream's user is already known. */
+function viewerIdOf(queryClient: QueryClient): string | null {
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: [['auth', 'session']] })) {
+    const data = query.state.data as { userId?: unknown } | null | undefined;
+    if (data != null && typeof data.userId === 'string') return data.userId;
+  }
+  return null;
+}
+
+/** The `message` event row as a cached `ChatMessage`. */
+function messageFromEvent(
+  queryClient: QueryClient,
+  event: Extract<ServerEvent, { type: 'message' }>,
+): ChatMessage {
+  const viewerId = viewerIdOf(queryClient);
+  return {
+    id: event.message.id,
+    conversationId: event.message.conversationId,
+    senderKey: event.message.senderKey ?? null,
+    mine: viewerId !== null && event.message.senderKey === `u:${viewerId}`,
+    // The event carries no display name; the DM falls back to the peer's name.
+    senderName: null,
+    kind: event.message.kind,
+    body: event.message.body,
+    createdAt: event.message.createdAt,
+    clientId: null,
+  };
+}
 
 type EventHandlers = {
   [K in ServerEvent['type']]: (queryClient: QueryClient, event: EventOf<K>) => void;
@@ -37,8 +75,15 @@ export const eventHandlers: EventHandlers = {
   debug: () => {
     /* WP0.2 debug event; the page records it itself */
   },
-  badge: () => {
-    /* WP3.6: update the tab badges */
+  badge: (queryClient, event) => {
+    queryClient.setQueriesData(
+      { queryKey: conversationsKey('badge') },
+      {
+        meals: event.meals,
+        requests: event.requests,
+        bell: event.bell,
+      },
+    );
   },
   notification: () => {
     /* WP6.1: prepend to the bell list and toast */
@@ -52,11 +97,24 @@ export const eventHandlers: EventHandlers = {
   'meal.chengju': () => {
     /* WP5.3: show the chengju sheet */
   },
-  message: () => {
-    /* WP3.6: append the message and bump unread */
+  message: (queryClient, event) => {
+    // The router's unit test dispatches bare `{ type }` events; a real message
+    // always carries its row.
+    if (event.message == null) return;
+    const message = messageFromEvent(queryClient, event);
+    for (const queryKey of messagesKeysFor(queryClient, event.conversationId)) {
+      queryClient.setQueryData<MessagesPages>(queryKey, (current) =>
+        current === undefined ? current : withMessage(current, message),
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
   },
-  'conversation.read': () => {
-    /* WP3.6: update the read state */
+  'conversation.read': (queryClient, event) => {
+    // Only the header's read pointer changes; the messages themselves do not.
+    for (const queryKey of conversationGetKeysFor(queryClient, event.conversationId)) {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    }
   },
   request: () => {
     /* WP3.4: bump the message-request badge */

@@ -73,7 +73,7 @@ export interface TabBarProps {
   className?: string;
 }
 
-export function TabBar({ current, onSelect, badge = 2, className }: TabBarProps) {
+export function TabBar({ current, onSelect, badge = 0, className }: TabBarProps) {
   return (
     <nav className={['ph-tabs', className].filter(Boolean).join(' ')}>
       {TABS.map((tab) => (

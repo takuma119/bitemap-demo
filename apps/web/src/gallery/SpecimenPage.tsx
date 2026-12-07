@@ -162,7 +162,7 @@ function renderSpecimen(key: string, resolved: 'light' | 'dark'): ReactNode {
     case 'tabbar':
       return (
         <div className="bm-specimen-tabbar">
-          <TabBar current="meals" />
+          <TabBar current="meals" badge={2} />
         </div>
       );
     case 'page-head':

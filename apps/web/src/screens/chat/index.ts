@@ -1,0 +1,12 @@
+import type { ComponentType } from 'react';
+
+import { DmScreen } from './DmScreen';
+import { MealsHomeScreen } from './MealsHomeScreen';
+import { ReportBlockScreen } from './ReportBlockScreen';
+
+/** The chat-area screens, keyed by their v5 / registry screen id. */
+export const CHAT_SCREENS: Record<string, ComponentType> = {
+  'meals-home': MealsHomeScreen,
+  dm: DmScreen,
+  'report-block': ReportBlockScreen,
+};

@@ -2,6 +2,7 @@ import { Component, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { CHAT_SCREENS } from '../screens/chat';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
@@ -10,7 +11,8 @@ import { isParity } from '../screens/onboarding/parity';
 import { PlaceEditScreen } from '../screens/places/PlaceEditScreen';
 import { PlaceNewScreen } from '../screens/places/PlaceNewScreen';
 import { PlacePinScreen } from '../screens/places/PlacePinScreen';
-import { Page, TabBar } from '../ui';
+import { Page } from '../ui';
+import { AppTabBar } from './AppTabBar';
 import { SCREEN_BY_ID, TAB_TARGETS } from './screens';
 import type { ScreenMeta } from './screens';
 import { useForceDark } from './theme';
@@ -58,6 +60,8 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   if (screen.id === 'comments-list') return <CommentsListScreen />;
   const PlaceScreen = PLACE_SCREENS[screen.id];
   if (PlaceScreen !== undefined) return <PlaceScreen />;
+  const ChatScreen = CHAT_SCREENS[screen.id];
+  if (ChatScreen !== undefined) return <ChatScreen />;
   return screen.id.startsWith('map-') ? (
     <MapScreen screen={screen} />
   ) : (
@@ -117,7 +121,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
           </ScreenBoundary>
         </div>
         {found.tab ? (
-          <TabBar
+          <AppTabBar
             current={found.tab}
             onSelect={(tab) => {
               void navigate(TAB_TARGETS[tab]);
@@ -154,7 +158,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
             <div className="ph-base" inert>
               <ScreenBody screen={base} hasTab={base.tab !== null} />
               {base.tab ? (
-                <TabBar
+                <AppTabBar
                   current={base.tab}
                   onSelect={(tab) => {
                     void navigate(TAB_TARGETS[tab]);
@@ -172,7 +176,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
         <ScreenBody screen={found} hasTab={!drawsBase && found.tab !== null} />
       </div>
       {!drawsBase && found.tab ? (
-        <TabBar
+        <AppTabBar
           current={found.tab}
           onSelect={(tab) => {
             void navigate(TAB_TARGETS[tab]);
