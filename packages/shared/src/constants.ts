@@ -238,6 +238,8 @@ export const ROULETTE_LANDING_INDEX = 15;
 export const ROULETTE_ITEM_WIDTH_PX = 140;
 /** Roulette gap between items, matching v5 geometry. */
 export const ROULETTE_GAP_PX = 10;
+/** Left padding of the roulette strip, matching v5 geometry. */
+export const ROULETTE_STRIP_PAD_PX = 10;
 /** Open tables listed only when meeting within this window. */
 export const OPEN_TABLE_WINDOW_MS = 24 * 60 * 60_000;
 /** Maximum distance to an open table's meet point, in metres. */
