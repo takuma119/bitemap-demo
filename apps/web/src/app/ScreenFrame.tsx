@@ -10,6 +10,7 @@ import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
+import { PEOPLE_SCREENS } from '../screens/people';
 import { PlaceEditScreen } from '../screens/places/PlaceEditScreen';
 import { PlaceNewScreen } from '../screens/places/PlaceNewScreen';
 import { PlacePinScreen } from '../screens/places/PlacePinScreen';
@@ -61,6 +62,8 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   // own content above the base map screen.
   if (screen.id === 'comments-list') return <CommentsListScreen />;
   if (screen.id === 'intent') return <IntentScreen />;
+  const PeopleScreen = PEOPLE_SCREENS[screen.id];
+  if (PeopleScreen !== undefined) return <PeopleScreen />;
   const PlaceScreen = PLACE_SCREENS[screen.id];
   if (PlaceScreen !== undefined) return <PlaceScreen />;
   const ChatScreen = CHAT_SCREENS[screen.id];

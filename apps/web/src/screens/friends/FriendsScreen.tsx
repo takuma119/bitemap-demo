@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Badge, Button, Creature, Icon, Page, RoundButton, Seg } from '../../ui';
+import { foodZh, relativeTime } from '../people/labels';
 
 type FriendsTab = 'friends' | 'inv' | 'req';
 
@@ -94,6 +95,7 @@ export function FriendsScreen() {
     enabled,
     retry: false,
   });
+  const inbox = useQuery({ ...trpc.requests.inbox.queryOptions(), enabled, retry: false });
 
   const [tab, setTab] = useState<FriendsTab>('friends');
   const [text, setText] = useState('');
@@ -118,6 +120,36 @@ export function FriendsScreen() {
       void queryClient.invalidateQueries({ queryKey: [['friends', procedure]] });
     }
   };
+
+  const invalidateRequests = () => {
+    void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });
+    void queryClient.invalidateQueries({ queryKey: [['friends', 'overview']] });
+    void queryClient.invalidateQueries({ queryKey: [['conversations', 'badge']] });
+  };
+
+  const acceptRequest = useMutation(
+    trpc.requests.accept.mutationOptions({
+      onSuccess: ({ conversationId }) => {
+        invalidateRequests();
+        void navigate(`/dm?id=${encodeURIComponent(conversationId)}`);
+      },
+      onError: (error) => setToast(error.message),
+    }),
+  );
+
+  const removeRequest = useMutation(
+    trpc.requests.remove.mutationOptions({
+      onSuccess: (_data, input) => {
+        queryClient.setQueryData(trpc.requests.inbox.queryKey(), (current) =>
+          current === undefined
+            ? current
+            : { items: current.items.filter((item) => item.id !== input.id) },
+        );
+        invalidateRequests();
+      },
+      onError: (error) => setToast(error.message),
+    }),
+  );
 
   const openDm = useMutation(
     trpc.conversations.openDm.mutationOptions({
@@ -201,6 +233,7 @@ export function FriendsScreen() {
   const shownRelation = relation ?? hit?.relation ?? null;
   const incomingItems = incoming.data?.items ?? [];
   const suggestionItems = suggestions.data?.items ?? [];
+  const requestItems = inbox.data?.items ?? [];
   const friendRows = list.data?.items ?? [];
   const friendCount = overview.data?.friendCount ?? friendRows.length;
   const inviteCount = overview.data?.inviteCount ?? 0;
@@ -441,10 +474,57 @@ export function FriendsScreen() {
 
       {tab === 'req' ? (
         <>
-          <div className="tip" role="status">
-            <Icon name="msg" className="ic-s" />
-            <span>陌生訊息會出現在這裡</span>
-          </div>
+          {!enabled || inbox.isPending ? (
+            <FriendSkeleton />
+          ) : requestItems.length === 0 ? (
+            <div className="tip" role="status">
+              <Icon name="msg" className="ic-s" />
+              <span>目前沒有陌生訊息</span>
+            </div>
+          ) : (
+            requestItems.map((item) => (
+              <div className="card" key={item.id}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                  <span className="tile">
+                    <Creature
+                      species={item.species}
+                      colour={item.colour}
+                      hat={item.hat}
+                      size={44}
+                    />
+                  </span>
+                  <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <b>{item.alias}</b>
+                    <small className="muted">
+                      {item.foodKey === null ? '附近' : `附近 · 想吃${foodZh(item.foodKey)}`}
+                    </small>
+                  </span>
+                  <span className="tag">{relativeTime(item.createdAt)}</span>
+                </div>
+                <div className="inset" style={{ fontSize: 15 }}>
+                  {item.body}
+                </div>
+                <div className="b2">
+                  <Button
+                    variant="coral"
+                    sm
+                    disabled={acceptRequest.isPending}
+                    onClick={() => acceptRequest.mutate({ id: item.id })}
+                  >
+                    接受
+                  </Button>
+                  <Button
+                    variant="line"
+                    sm
+                    disabled={removeRequest.isPending}
+                    onClick={() => removeRequest.mutate({ id: item.id })}
+                  >
+                    刪除
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
           <p className="cap">接受前，對方看不到你的名字，也不知道你讀了</p>
         </>
       ) : null}

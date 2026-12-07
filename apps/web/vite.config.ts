@@ -8,6 +8,10 @@ const apiPort = Number(process.env.PORT ?? 5181);
 
 export default defineConfig({
   plugins: [react()],
+  // Worktrees share node_modules (and so node_modules/.vite) with the main
+  // tree: concurrent dev servers then keep re-optimizing each other's cache
+  // and reloading pages mid-test. Keep the cache inside this checkout.
+  cacheDir: fileURLToPath(new URL('./.vite-cache', import.meta.url)),
   resolve: {
     // Resolve the workspace package from this checkout's source. pnpm links
     // node_modules into the main tree, so the bare specifier can point at a

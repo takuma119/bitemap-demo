@@ -167,7 +167,7 @@ function makePin(place: MapPlace): HTMLElement {
 }
 
 /** A stranger's 40 px creature, optionally with the rotating intent bubble. */
-function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghostId: string) => void): HTMLElement {
+function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghost: Ghost) => void): HTMLElement {
   const element = creatureElement(ghost.species, 40, {
     className: 'shadow bm-ghost',
     bob: true,
@@ -176,7 +176,7 @@ function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghostId: string) => v
     state: ghost.state === 'eat' ? 'eat' : 'idle',
   });
   element.dataset.ghostId = ghost.ghostId;
-  element.addEventListener('click', () => onTap(ghost.ghostId));
+  element.addEventListener('click', () => onTap(ghost));
   if (withSay && ghost.intent !== null) {
     const say = document.createElement('span');
     say.className = 'say show bm-say';
@@ -315,10 +315,12 @@ export function MapOverlays(): null {
     [selectPlace, navigate],
   );
 
-  // WP3.4 fills the ghost card; the `?g=` contract is already in place.
+  // A stranger checked in somewhere without an intent opens the eating card,
+  // which explains that they cannot be invited right now.
   const onGhostTap = useCallback(
-    (ghostId: string) => {
-      void navigate(`/ghost-card?g=${encodeURIComponent(ghostId)}`);
+    (ghost: Ghost) => {
+      const screen = ghost.state === 'eat' && ghost.intent === null ? 'ghost-eat' : 'ghost-card';
+      void navigate(`/${screen}?g=${encodeURIComponent(ghost.ghostId)}`);
     },
     [navigate],
   );

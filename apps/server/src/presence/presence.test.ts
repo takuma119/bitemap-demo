@@ -188,6 +188,32 @@ describe('PresenceStore spoof baselines', () => {
   });
 });
 
+describe('PresenceStore clear', () => {
+  it('forgets every fix and spoof baseline', () => {
+    const clock = createFakeClock(NOW);
+    const store = new PresenceStore({ clock });
+    for (const userId of ['a', 'b']) {
+      store.record(userId, {
+        lat: 24.957228,
+        lng: 121.240428,
+        accuracy: 12,
+        heading: null,
+        speed: null,
+        at: NOW,
+        spoofed: false,
+      });
+      store.setSpoofBaseline(userId, { lat: 24.957228, lng: 121.240428, at: NOW });
+    }
+    expect(store.userIds()).toEqual(['a', 'b']);
+
+    store.clear();
+
+    expect(store.userIds()).toEqual([]);
+    expect(store.latest('a')).toBeNull();
+    expect(store.getSpoofBaseline('a')).toBeNull();
+  });
+});
+
 describe('sanitizeRequestUrl', () => {
   it('strips the query string from batched calls that carry coordinates', () => {
     const batched =

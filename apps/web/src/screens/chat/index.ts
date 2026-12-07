@@ -9,4 +9,5 @@ export const CHAT_SCREENS: Record<string, ComponentType> = {
   'meals-home': MealsHomeScreen,
   dm: DmScreen,
   'report-block': ReportBlockScreen,
+  'ghost-report': ReportBlockScreen,
 };

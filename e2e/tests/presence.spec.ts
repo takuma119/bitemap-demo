@@ -16,6 +16,7 @@ import { readFile } from 'node:fs/promises';
 
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL, PRESENCE_GATE, PRESENCE_LOG_PATH } from '../lib/presence-constants';
+import { resetPresence } from '../lib/presence-reset';
 
 interface Bbox {
   west: number;
@@ -374,6 +375,16 @@ async function zoomOutOverGate(page: Page): Promise<void> {
 
 test.describe('presence snapshot privacy', () => {
   test.setTimeout(240_000);
+
+  test.beforeAll(async () => {
+    // Earlier specs in this project share the store and the clock offset.
+    const context = await request.newContext();
+    try {
+      await resetPresence(context);
+    } finally {
+      await context.dispose();
+    }
+  });
 
   test.afterAll(async () => {
     // Every run leaves the instance at its base clock.

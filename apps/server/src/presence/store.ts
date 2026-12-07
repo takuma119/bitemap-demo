@@ -132,6 +132,12 @@ export class PresenceStore {
     this.spoofBaselines.delete(userId);
   }
 
+  /** Empties the store; the dev-only reset keeps one e2e spec's users out of the next. */
+  clear(): void {
+    this.byUser.clear();
+    this.spoofBaselines.clear();
+  }
+
   private purge(entry: UserPresence, now: number): void {
     const cutoff = now - this.ttlMs;
     entry.fixes = entry.fixes.filter((fix) => fix.receivedAt >= cutoff);

@@ -197,7 +197,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   if (devAuth) {
-    registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms });
+    registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms, presence });
   }
 
   void app.register(fastifyTRPCPlugin, {
@@ -255,6 +255,7 @@ interface DevRouteDeps {
   h: DbHandle;
   clock: OffsetClock;
   sms: SmsAdapter;
+  presence: PresenceStore;
 }
 
 function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
@@ -316,6 +317,16 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { now: deps.clock.now() };
   });
 
+  /**
+   * Empties the in-memory presence store. Specs in the `presence` project share
+   * one server, so a fix left by an earlier spec would otherwise surface as an
+   * extra ghost in the next one (fixes live for 15 minutes).
+   */
+  app.post('/api/dev/presence/reset', () => {
+    deps.presence.clear();
+    return { ok: true };
+  });
+
   app.post('/api/dev/emit', (req) => {
     const body = z.object({ userId: z.string().min(1), event: serverEventSchema }).parse(req.body);
     deps.hub.publishToUser(body.userId, body.event);
@@ -348,7 +359,7 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   });
 
   app.log.warn(
-    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
+    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
   );
 }
 

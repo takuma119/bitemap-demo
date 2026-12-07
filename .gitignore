@@ -3,6 +3,7 @@ dist/
 coverage/
 *.tsbuildinfo
 .vite/
+apps/web/.vite-cache/
 e2e/test-results/
 e2e/.logs/
 e2e/playwright-report/

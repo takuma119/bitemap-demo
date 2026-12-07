@@ -14,6 +14,7 @@ import {
 
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL, PRESENCE_GATE } from '../lib/presence-constants';
+import { resetPresence } from '../lib/presence-reset';
 
 /** 10 minutes past the stranger delay, inside the presence TTL. */
 const STRANGER_OFFSET_MS = 10 * 60_000 + 5_000;
@@ -277,6 +278,16 @@ async function zoomOutOverGate(page: Page): Promise<void> {
 
 test.describe('想約飯 intent bubbles', () => {
   test.setTimeout(240_000);
+
+  test.beforeAll(async () => {
+    // Earlier specs in this project share the store and the clock offset.
+    const context = await request.newContext();
+    try {
+      await resetPresence(context);
+    } finally {
+      await context.dispose();
+    }
+  });
 
   test.afterAll(async () => {
     const context = await request.newContext();

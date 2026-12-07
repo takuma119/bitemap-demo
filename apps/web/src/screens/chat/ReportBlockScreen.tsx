@@ -27,11 +27,14 @@ export function ReportBlockScreen() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const userId = params.get('user');
+  const ghostId = params.get('ghost');
+  const ghostMode = ghostId !== null;
   const name = params.get('name') ?? '對方';
   const conversationId = params.get('conversation');
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
-  const enabled = userId !== null && session.data != null && session.data.onboardingDone;
+  const enabled =
+    (ghostMode || userId !== null) && session.data != null && session.data.onboardingDone;
   const conversation = useQuery({
     ...trpc.conversations.get.queryOptions({ conversationId: conversationId ?? '' }),
     enabled: enabled && conversationId !== null,
@@ -56,6 +59,8 @@ export function ReportBlockScreen() {
   const close = () => {
     if (location.key !== 'default') {
       void navigate(-1);
+    } else if (ghostMode) {
+      void navigate('/');
     } else {
       void navigate(
         conversationId === null ? '/meals-home' : `/dm?id=${encodeURIComponent(conversationId)}`,
@@ -80,6 +85,14 @@ export function ReportBlockScreen() {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
         void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
+        if (ghostMode) {
+          // The blocked stranger must disappear from the map: close the card
+          // and refetch the snapshot the ghost layer draws from.
+          void queryClient.invalidateQueries({ queryKey: [['presence', 'snapshot']] });
+          void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });
+          void navigate('/', { replace: true });
+          return;
+        }
         void navigate('/meals-home', { replace: true, state: { toast: `已封鎖 ${name}` } });
       },
       onError: (error) => {
@@ -113,14 +126,15 @@ export function ReportBlockScreen() {
   };
 
   const submitReport = () => {
-    if (userId === null || reason === null) return;
+    if (reason === null) return;
     const trimmed = note.trim();
-    report.mutate({
-      targetKind: 'user',
-      targetId: userId,
-      reason,
-      ...(trimmed === '' ? {} : { note: trimmed }),
-    });
+    const extra = trimmed === '' ? {} : { note: trimmed };
+    if (ghostId !== null) {
+      report.mutate({ targetKind: 'user', ghostId, reason, ...extra });
+      return;
+    }
+    if (userId === null) return;
+    report.mutate({ targetKind: 'user', targetId: userId, reason, ...extra });
   };
 
   return (
@@ -172,7 +186,12 @@ export function ReportBlockScreen() {
         <div className="card bm-block-confirm">
           <p>封鎖 {name}？對方不會收到通知，你們之後看不到彼此。</p>
           <div className="b2">
-            <Button variant="coral" onClick={() => block.mutate({ userId: userId ?? '' })}>
+            <Button
+              variant="coral"
+              onClick={() =>
+                block.mutate(ghostId !== null ? { ghostId } : { userId: userId ?? '' })
+              }
+            >
               封鎖
             </Button>
             <Button variant="line" onClick={() => setConfirming(false)}>
@@ -196,18 +215,20 @@ export function ReportBlockScreen() {
             </span>
             <Icon name="chev" className="faint" />
           </button>
-          <div className="row">
-            <span className="tx">
-              <b>靜音通知</b>
-              <small>{muted === true ? '已靜音' : '開啟通知'}</small>
-            </span>
-            <Toggle
-              checked={muted ?? false}
-              label="靜音通知"
-              disabled={conversationId === null || conversation.data === undefined}
-              onChange={toggleMute}
-            />
-          </div>
+          {ghostId === null ? (
+            <div className="row">
+              <span className="tx">
+                <b>靜音通知</b>
+                <small>{muted === true ? '已靜音' : '開啟通知'}</small>
+              </span>
+              <Toggle
+                checked={muted ?? false}
+                label="靜音通知"
+                disabled={conversationId === null || conversation.data === undefined}
+                onChange={toggleMute}
+              />
+            </div>
+          ) : null}
         </div>
       )}
       {toast === null ? null : (

@@ -42,6 +42,60 @@ describe('buildApp', () => {
     expect(response.statusCode).toBe(404);
   });
 
+  it('does not serve /api/dev/presence/reset without DEV_AUTH', async () => {
+    app = buildApp({ nodeEnv: 'test' });
+
+    const response = await app.inject({ method: 'POST', url: '/api/dev/presence/reset' });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('empties the presence store through /api/dev/presence/reset', async () => {
+    const base = createFakeClock(1_800_000_000_000);
+    app = buildApp({
+      clock: base,
+      devAuth: true,
+      nodeEnv: 'test',
+      cookieSecure: false,
+      logger: false,
+    });
+
+    const host = '127.0.0.1:5181';
+    const headers = { host, origin: `http://${host}`, 'content-type': 'application/json' };
+    const signedIn = await app.inject({
+      method: 'POST',
+      url: '/api/dev/session',
+      headers,
+      payload: { userId: 'user-presence-reset' },
+    });
+    const raw = signedIn.headers['set-cookie'];
+    const cookies = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+    const cookie = cookies.find((value) => value.startsWith('bm_sid='))?.split(';')[0] ?? '';
+    expect(cookie).not.toBe('');
+
+    const update = () =>
+      app?.inject({
+        method: 'POST',
+        url: '/api/trpc/presence.update',
+        headers: { ...headers, cookie },
+        payload: { lat: 24.957228, lng: 121.240428, accuracy: 12, at: base.now() },
+      });
+
+    expect((await update())?.statusCode).toBe(200);
+
+    const reset = await app.inject({
+      method: 'POST',
+      url: '/api/dev/presence/reset',
+      headers,
+      payload: {},
+    });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json()).toEqual({ ok: true });
+
+    // The stored fix (and its rate limit) is gone, so the same instant accepts.
+    expect((await update())?.statusCode).toBe(200);
+  });
+
   it('shifts the presence store clock through /api/dev/clock', async () => {
     const base = createFakeClock(1_800_000_000_000);
     app = buildApp({

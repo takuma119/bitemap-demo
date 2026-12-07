@@ -84,6 +84,9 @@ export const eventHandlers: EventHandlers = {
         bell: event.bell,
       },
     );
+    // The 陌生訊息 tab badge and its list read their own queries.
+    void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });
+    void queryClient.invalidateQueries({ queryKey: [['friends', 'overview']] });
   },
   notification: () => {
     /* WP6.1: prepend to the bell list and toast */
@@ -116,8 +119,10 @@ export const eventHandlers: EventHandlers = {
       void queryClient.invalidateQueries({ queryKey, exact: true });
     }
   },
-  request: () => {
-    /* WP3.4: bump the message-request badge */
+  request: (queryClient) => {
+    void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });
+    void queryClient.invalidateQueries({ queryKey: [['friends', 'overview']] });
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
   },
   friend: (queryClient) => {
     // WP3.5: an accepted request or a new request changes every friends view.

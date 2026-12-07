@@ -12,6 +12,7 @@ export default tseslint.config(
       '.claude/**',
       '**/dist/**',
       '**/node_modules/**',
+      'apps/web/.vite-cache/**',
       'e2e/test-results/**',
       'e2e/playwright-report/**',
       '.ds-worktrees/**',

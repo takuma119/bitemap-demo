@@ -77,4 +77,14 @@ describe('screen registry', () => {
       expect(screen?.path).toBe(id === 'map-home' ? '/' : `/${id}`);
     },
   );
+
+  it('registers the ghost report sheet as a map overlay', () => {
+    expect(SCREEN_BY_ID.get('ghost-report')).toMatchObject({
+      zh: '檢舉與封鎖',
+      path: '/ghost-report',
+      tab: null,
+      base: 'map-home',
+      scrimBack: true,
+    });
+  });
 });
