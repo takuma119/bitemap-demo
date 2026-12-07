@@ -44,7 +44,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm db:reset && pnpm build && node apps/server/dist/index.js',
+    // Build the SPA with NODE_ENV=production (so no dev-only code ships) while the
+    // server keeps NODE_ENV=test below, which allows DEV_AUTH.
+    command: 'pnpm db:reset && NODE_ENV=production pnpm build && node apps/server/dist/index.js',
     cwd: '..',
     url: `${baseURL}/healthz`,
     reuseExistingServer: false,
