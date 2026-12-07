@@ -215,13 +215,16 @@ describe('guest.join anonymous (§8.9)', () => {
 
     const cookie = cookieFrom(response, 'bm_gst');
     expect(cookie.startsWith('bm_gst=')).toBe(true);
+    const guestToken = cookie.slice('bm_gst='.length).split(';')[0] ?? '';
 
     const guest = rig.h.sqlite
       .prepare('SELECT id, nickname, token_hash FROM meal_guests WHERE meal_id = ?')
       .get(meal.mealId) as { id: string; nickname: string; token_hash: string } | undefined;
     expect(guest).toBeDefined();
     expect(guest?.nickname).toBe('小明');
-    expect(guest?.token_hash).toBe(sha256Hex(link.token));
+    expect(guest?.token_hash).toBe(sha256Hex(guestToken));
+    expect(guestToken).not.toBe(link.token);
+    expect(guest?.token_hash).not.toBe(sha256Hex(link.token));
 
     const member = rig.h.sqlite
       .prepare('SELECT status FROM meal_members WHERE meal_id = ? AND member_key = ?')

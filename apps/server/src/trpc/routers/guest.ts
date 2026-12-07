@@ -9,22 +9,18 @@ import {
   guestPreviewInputSchema,
   guestPreviewOutputSchema,
 } from '@bitemap/shared';
-import { TRPCError } from '@trpc/server';
 
+import { guestJoin, guestPreview } from '../../meals/guests';
 import { publicProcedure, router } from '../init';
-
-function notImplemented(): never {
-  throw new TRPCError({ code: 'NOT_IMPLEMENTED', message: 'WP4.2' });
-}
 
 export const guestRouter = router({
   preview: publicProcedure
     .input(guestPreviewInputSchema)
     .output(guestPreviewOutputSchema)
-    .query(() => notImplemented()),
+    .query(({ ctx, input }) => guestPreview(ctx, input.token)),
 
   join: publicProcedure
     .input(guestJoinInputSchema)
     .output(guestJoinOutputSchema)
-    .mutation(() => notImplemented()),
+    .mutation(({ ctx, input }) => guestJoin(ctx, input.token, input.nickname)),
 });

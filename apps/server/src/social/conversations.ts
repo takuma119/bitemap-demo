@@ -50,12 +50,25 @@ export interface VisibleConversation {
 }
 
 /**
- * The conversation as `userId` may see it, or `null` when it is absent, they
+ * A caller of the chat endpoints: a user's key or a guest's `g:` key. A
+ * guest has no `userId` and so can never reach a DM.
+ */
+export interface ChatMember {
+  memberKey: string;
+  userId: string | null;
+}
+
+export function chatMemberForUser(userId: string): ChatMember {
+  return { memberKey: userMemberKey(userId), userId };
+}
+
+/**
+ * The conversation as `caller` may see it, or `null` when it is absent, they
  * left, the DM peer is blocked either way, or 示範資料 hides a mock peer/meal.
  */
-export function findVisibleConversation(
+export function findVisibleConversationFor(
   h: DbHandle,
-  userId: string,
+  caller: ChatMember,
   mockWorld: boolean,
   conversationId: string,
 ): VisibleConversation | null {
@@ -72,7 +85,7 @@ export function findVisibleConversation(
     .where(
       and(
         eq(conversationMembers.conversationId, conversationId),
-        eq(conversationMembers.memberKey, userMemberKey(userId)),
+        eq(conversationMembers.memberKey, caller.memberKey),
         isNull(conversationMembers.leftAt),
       ),
     )
@@ -80,39 +93,47 @@ export function findVisibleConversation(
   if (member === undefined) return null;
 
   if (conversation.kind === 'dm') {
-    const peerId = otherDmUser(h, conversationId, userId);
+    if (caller.userId === null) return null;
+    const peerId = otherDmUser(h, conversationId, caller.userId);
     if (peerId === null) return null;
-    if (isBlockedEitherWay(h, userId, peerId)) return null;
-    if (hidesMock(h, userId, mockWorld) && isMockUser(h, peerId)) return null;
+    if (isBlockedEitherWay(h, caller.userId, peerId)) return null;
+    if (hidesMock(h, caller.userId, mockWorld) && isMockUser(h, peerId)) return null;
     return { conversation, member, meal: null, peerId };
   }
 
   if (conversation.mealId === null) return null;
   const meal = h.db.select().from(meals).where(eq(meals.id, conversation.mealId)).get();
   if (meal === undefined) return null;
-  if (hidesMock(h, userId, mockWorld) && meal.isMock) return null;
+  if (hidesMock(h, caller.userId, mockWorld) && meal.isMock) return null;
   return { conversation, member, meal, peerId: null };
 }
 
-/** Every conversation `userId` may see, newest activity first. */
-export function listVisibleConversations(
+/** The conversation as `userId` may see it (the user callers' short form). */
+export function findVisibleConversation(
   h: DbHandle,
   userId: string,
+  mockWorld: boolean,
+  conversationId: string,
+): VisibleConversation | null {
+  return findVisibleConversationFor(h, chatMemberForUser(userId), mockWorld, conversationId);
+}
+
+/** Every conversation `caller` may see, newest activity first. */
+export function listVisibleConversationsFor(
+  h: DbHandle,
+  caller: ChatMember,
   mockWorld: boolean,
 ): VisibleConversation[] {
   const rows = h.db
     .select({ conversationId: conversationMembers.conversationId })
     .from(conversationMembers)
     .where(
-      and(
-        eq(conversationMembers.memberKey, userMemberKey(userId)),
-        isNull(conversationMembers.leftAt),
-      ),
+      and(eq(conversationMembers.memberKey, caller.memberKey), isNull(conversationMembers.leftAt)),
     )
     .all();
   const seen: VisibleConversation[] = [];
   for (const row of rows) {
-    const visible = findVisibleConversation(h, userId, mockWorld, row.conversationId);
+    const visible = findVisibleConversationFor(h, caller, mockWorld, row.conversationId);
     if (visible !== null) seen.push(visible);
   }
   seen.sort((a, b) => {
@@ -122,6 +143,15 @@ export function listVisibleConversations(
     return a.conversation.id < b.conversation.id ? 1 : -1;
   });
   return seen;
+}
+
+/** Every conversation `userId` may see, newest activity first. */
+export function listVisibleConversations(
+  h: DbHandle,
+  userId: string,
+  mockWorld: boolean,
+): VisibleConversation[] {
+  return listVisibleConversationsFor(h, chatMemberForUser(userId), mockWorld);
 }
 
 /** The id of the other user in a DM, or `null` when the pair is incomplete. */
@@ -159,17 +189,20 @@ export function friendUserFor(h: DbHandle, userId: string): FriendUser | null {
   return row ?? null;
 }
 
-/** Messages in a conversation after the read pointer, from others. */
+/**
+ * Messages in a conversation after the read pointer, from others. `viewerKey`
+ * is the caller's stored `u:`/`g:` member key.
+ */
 export function unreadCount(
   h: DbHandle,
   conversationId: string,
   lastReadMessageId: string | null,
-  viewerId: string,
+  viewerKey: string,
 ): number {
   const conditions = [
     eq(messages.conversationId, conversationId),
     isNotNull(messages.senderKey),
-    ne(messages.senderKey, userMemberKey(viewerId)),
+    ne(messages.senderKey, viewerKey),
   ];
   if (lastReadMessageId !== null) conditions.push(gt(messages.id, lastReadMessageId));
   const row = h.db
@@ -210,10 +243,10 @@ export function firstMessageOf(h: DbHandle, conversationId: string): MessageRow 
 export function senderNamesFor(
   h: DbHandle,
   senderKeys: readonly (string | null)[],
-  viewerId: string,
+  viewerId: string | null,
 ): Map<string, string | null> {
   const names = new Map<string, string | null>();
-  const mine = userMemberKey(viewerId);
+  const mine = viewerId === null ? null : userMemberKey(viewerId);
   const userIds: string[] = [];
   const guestIds: string[] = [];
   for (const key of senderKeys) {
@@ -254,7 +287,7 @@ export function senderNamesFor(
 export function senderNameFor(
   h: DbHandle,
   senderKey: string | null,
-  viewerId: string,
+  viewerId: string | null,
 ): string | null {
   if (senderKey === null) return null;
   return senderNamesFor(h, [senderKey], viewerId).get(senderKey) ?? null;
@@ -357,7 +390,12 @@ export function computeBadge(
   let unread = 0;
   for (const visible of listVisibleConversations(h, userId, mockWorld)) {
     if (visible.member.muted) continue;
-    unread += unreadCount(h, visible.conversation.id, visible.member.lastReadMessageId, userId);
+    unread += unreadCount(
+      h,
+      visible.conversation.id,
+      visible.member.lastReadMessageId,
+      userMemberKey(userId),
+    );
   }
 
   const bellRow = h.db

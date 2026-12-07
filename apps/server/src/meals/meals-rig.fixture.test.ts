@@ -1,4 +1,4 @@
-import { haversineM } from '@bitemap/shared';
+import { MEAL_ERRORS, haversineM } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -25,15 +25,15 @@ describe('meals rig', () => {
     expect(readData(response)).toEqual({ ok: true });
   });
 
-  it('reaches the NOT_IMPLEMENTED meals stub', async () => {
+  it('answers MEAL_NOT_FOUND for an unknown meal', async () => {
     const rig = makeMealRig();
     const cookie = await signIn(rig, addUser(rig.h));
     const response = await call(rig, cookie, 'meals.get', { id: MEAL_ID });
-    expect(response.statusCode).toBe(501);
+    expect(response.statusCode).toBe(404);
     expect(errorOf(response)).toMatchObject({
-      httpStatus: 501,
-      code: 'NOT_IMPLEMENTED',
-      message: 'WP4.2',
+      httpStatus: 404,
+      code: 'NOT_FOUND',
+      message: MEAL_ERRORS.MEAL_NOT_FOUND,
     });
   });
 

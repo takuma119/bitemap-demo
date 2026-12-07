@@ -15,6 +15,7 @@ import {
   SLOT_LUNCH_START_MIN,
   STARTER_MEAL_LEAD_MS,
   STARTER_MEAL_ROUND_MIN,
+  deckScore,
   formatHHMM,
   taipeiDay,
   taipeiMinute,
@@ -24,6 +25,9 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import type { DbHandle } from '../db';
 import { createRuntimeIds } from '../ids';
+import type { MealRow } from '../meals/access';
+import { deckPlacesFor } from '../meals/deck-service';
+import { insertMealJobs } from '../meals/jobs';
 import {
   conversationMembers,
   conversations,
@@ -543,6 +547,36 @@ export function createStarterPack(h: DbHandle, userId: string, clock: Clock): { 
     tx.insert(conversationMembers).values(plan.conversationMemberRows).run();
     tx.insert(messages).values(plan.messageRows).run();
     tx.insert(ledger).values(plan.ledgerRows).run();
+
+    // Freeze the deck score with the same scorer the deck service uses, and
+    // schedule the meal jobs the created meals need (§8.9).
+    const swipeMeal = plan.mealRows.find((row) => row.mode === 'swipe');
+    if (swipeMeal !== undefined) {
+      const scores = new Map(
+        deckPlacesFor(h, swipeMeal as unknown as MealRow, now).map((place) => [
+          place.id,
+          deckScore(place),
+        ]),
+      );
+      const updateScore = h.sqlite.prepare(
+        'UPDATE meal_candidates SET score = ? WHERE meal_id = ? AND place_id = ?',
+      );
+      for (const place of actors.deck.slice(0, 6)) {
+        updateScore.run(scores.get(place.id) ?? 0, swipeMeal.id, place.id);
+      }
+    }
+    for (const meal of plan.mealRows) {
+      insertMealJobs(
+        h,
+        ids,
+        {
+          id: meal.id,
+          meetAt: meal.meetAt,
+          mode: meal.mode,
+        },
+        now,
+      );
+    }
     tx.update(profiles)
       .set({ bitesBalance: 500, totalXp: 0, updatedAt: now })
       .where(eq(profiles.userId, userId))

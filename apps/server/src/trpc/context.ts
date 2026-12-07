@@ -13,6 +13,7 @@ import {
 } from '../auth/session';
 import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
+import type { JobRunner } from '../jobs/runner';
 import type { PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
 import type { AppKeys } from '../secrets';
@@ -38,6 +39,8 @@ export interface Context {
   keys?: AppKeys;
   /** The global mock-world switch (`MOCK_WORLD`); `undefined` counts as on. */
   mockWorld?: boolean;
+  /** The generic job runner (meal deadlines, window close, invite expiry). */
+  jobs?: JobRunner;
   /** Auth wiring; absent only in hand-built test contexts. */
   sms?: SmsAdapter;
   sessions?: SessionStore;
@@ -57,6 +60,7 @@ export interface CreateContextDeps {
   keys?: AppKeys;
   /** `MOCK_WORLD`; absent means on. */
   mockWorld?: boolean;
+  jobs?: JobRunner;
   sms: SmsAdapter;
   otpPepper: string;
   otpFixedCode: string | null;
@@ -89,6 +93,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       clock: deps.clock,
       keys: deps.keys,
       mockWorld: deps.mockWorld,
+      jobs: deps.jobs,
       sms: deps.sms,
       sessions: deps.sessionStore,
       otpPepper: deps.otpPepper,

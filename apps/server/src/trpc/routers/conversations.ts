@@ -40,11 +40,12 @@ import {
 import { createRuntimeIds } from '../../ids';
 import {
   computeBadge,
-  findVisibleConversation,
+  findVisibleConversationFor,
   firstMessageOf,
   friendUserFor,
   lastMessageOf,
   listVisibleConversations,
+  listVisibleConversationsFor,
   mealConversationTitle,
   newConnectionFor,
   otherDmUser,
@@ -55,10 +56,12 @@ import {
   senderNamesFor,
   unreadCount,
   userMemberKey,
+  type ChatMember,
   type VisibleConversation,
 } from '../../social/conversations';
 import { areFriends, dmKey, isBlockedEitherWay } from '../../social/relations';
-import { router, userProcedure } from '../init';
+import { mealRefOf } from '../../meals/refs';
+import { guestOrUserProcedure, router, userProcedure } from '../init';
 import type { Context } from '../context';
 
 function chatNotFound(): never {
@@ -73,30 +76,71 @@ function mockWorldOn(ctx: Context): boolean {
   return ctx.mockWorld ?? true;
 }
 
+interface ChatCallerInfo {
+  memberKey: string;
+  userId: string | null;
+  hubKey: string;
+}
+
+/** The chat caller: the signed-in user, else the guest cookie's `g:` identity. */
+function chatCaller(ctx: Context): ChatCallerInfo {
+  if (ctx.userId !== null) {
+    return { memberKey: userMemberKey(ctx.userId), userId: ctx.userId, hubKey: ctx.userId };
+  }
+  if (ctx.guest !== null) {
+    return {
+      memberKey: `g:${ctx.guest.guestId}`,
+      userId: null,
+      hubKey: `g:${ctx.guest.guestId}`,
+    };
+  }
+  throw new TRPCError({ code: 'UNAUTHORIZED' });
+}
+
+function chatMemberOf(caller: ChatCallerInfo): ChatMember {
+  return { memberKey: caller.memberKey, userId: caller.userId };
+}
+
 /** The conversation or a NOT_FOUND (never revealing why it is hidden). */
 function requireVisible(ctx: Context, conversationId: string): VisibleConversation {
-  const userId = ctx.userId;
-  if (userId === null) throw new TRPCError({ code: 'UNAUTHORIZED' });
-  const visible = findVisibleConversation(ctx.h, userId, mockWorldOn(ctx), conversationId);
+  const caller = chatCaller(ctx);
+  const visible = findVisibleConversationFor(
+    ctx.h,
+    chatMemberOf(caller),
+    mockWorldOn(ctx),
+    conversationId,
+  );
   if (visible === null) chatNotFound();
   return visible;
 }
 
-/** The `u:` member ids of a conversation that still count as present. */
-function memberUserIds(h: DbHandle, conversationId: string): string[] {
-  return h.db
-    .select({ memberKey: conversationMembers.memberKey })
-    .from(conversationMembers)
-    .where(
-      and(
-        eq(conversationMembers.conversationId, conversationId),
-        isNull(conversationMembers.leftAt),
-      ),
+/**
+ * In a meal chat the wire identifies a member by the opaque meal ref; DMs keep
+ * the stored `u:`/`g:` key (§8.9).
+ */
+function wireSenderKey(
+  ctx: Context,
+  visible: VisibleConversation,
+  stored: string | null,
+): string | null {
+  if (stored === null || visible.meal === null) return stored;
+  if (!stored.startsWith('u:') && !stored.startsWith('g:')) return stored;
+  if (ctx.keys === undefined) return stored;
+  return mealRefOf(ctx.keys.mealRef, visible.meal.id, stored);
+}
+
+/** Hub keys of the conversation's active members (`u:` → id, guest → `g:`). */
+function conversationMemberHubKeys(h: DbHandle, conversationId: string): string[] {
+  return h.sqlite
+    .prepare(
+      `SELECT member_key AS memberKey FROM conversation_members
+        WHERE conversation_id = ? AND left_at IS NULL`,
     )
-    .all()
-    .map((row) => row.memberKey)
-    .filter((key) => key.startsWith('u:'))
-    .map((key) => key.slice(2));
+    .all(conversationId)
+    .map((row) => {
+      const key = (row as { memberKey: string }).memberKey;
+      return key.startsWith('u:') ? key.slice(2) : key;
+    });
 }
 
 function titleFor(h: DbHandle, visible: VisibleConversation): string {
@@ -126,7 +170,7 @@ function encodeCursor(at: number, id: string): string {
 }
 
 /** A page row, as `conversations.list` serialises it. */
-function summaryFor(h: DbHandle, userId: string, visible: VisibleConversation) {
+function summaryFor(h: DbHandle, caller: ChatCallerInfo, visible: VisibleConversation) {
   const { conversation, member, meal, peerId } = visible;
   const peer = peerId === null ? null : friendUserFor(h, peerId);
   const last = lastMessageOf(h, conversation.id);
@@ -142,10 +186,10 @@ function summaryFor(h: DbHandle, userId: string, visible: VisibleConversation) {
         ? null
         : {
             body: previewBody(last.body, DM_PREVIEW_CHARS),
-            senderName: senderNameFor(h, last.senderKey, userId),
+            senderName: senderNameFor(h, last.senderKey, caller.userId),
             at: last.createdAt,
           },
-    unread: unreadCount(h, conversation.id, member.lastReadMessageId, userId),
+    unread: unreadCount(h, conversation.id, member.lastReadMessageId, caller.memberKey),
     lastMessageAt: conversation.lastMessageAt,
     muted: member.muted,
   };
@@ -153,16 +197,17 @@ function summaryFor(h: DbHandle, userId: string, visible: VisibleConversation) {
 
 /** A stored message as the wire shape (`mine` and the sender's name filled in). */
 function chatMessageFor(
-  h: DbHandle,
+  ctx: Context,
+  visible: VisibleConversation,
   row: typeof messages.$inferSelect,
-  viewerId: string,
+  caller: ChatCallerInfo,
 ): ChatMessage {
   return {
     id: row.id,
     conversationId: row.conversationId,
-    senderKey: row.senderKey,
-    mine: row.senderKey === userMemberKey(viewerId),
-    senderName: senderNameFor(h, row.senderKey, viewerId),
+    senderKey: wireSenderKey(ctx, visible, row.senderKey),
+    mine: row.senderKey === caller.memberKey,
+    senderName: senderNameFor(ctx.h, row.senderKey, caller.userId),
     kind: row.kind,
     body: row.body,
     createdAt: row.createdAt,
@@ -236,13 +281,16 @@ function findPlan(h: DbHandle, userId: string, peerId: string, now: number): Pla
 }
 
 export const conversationsRouter = router({
-  list: userProcedure
+  list: guestOrUserProcedure
     .input(conversationsListInput)
     .output(conversationsListOutput)
     .query(({ ctx, input }) => {
-      const userId = ctx.userId;
+      const caller = chatCaller(ctx);
       const cursor = parseCursor(input.cursor);
-      let visible = listVisibleConversations(ctx.h, userId, mockWorldOn(ctx));
+      let visible =
+        caller.userId === null
+          ? listVisibleConversationsFor(ctx.h, chatMemberOf(caller), mockWorldOn(ctx))
+          : listVisibleConversations(ctx.h, caller.userId, mockWorldOn(ctx));
       if (cursor !== null) {
         visible = visible.filter(
           (entry) =>
@@ -252,7 +300,7 @@ export const conversationsRouter = router({
       }
       const page = visible.slice(0, input.limit + 1);
       const hasMore = page.length > input.limit;
-      const items = page.slice(0, input.limit).map((entry) => summaryFor(ctx.h, userId, entry));
+      const items = page.slice(0, input.limit).map((entry) => summaryFor(ctx.h, caller, entry));
       const last = items[items.length - 1];
       return {
         items,
@@ -290,12 +338,12 @@ export const conversationsRouter = router({
       };
     }),
 
-  messages: userProcedure
+  messages: guestOrUserProcedure
     .input(messagesInput)
     .output(messagesOutput)
     .query(({ ctx, input }) => {
-      const userId = ctx.userId;
-      requireVisible(ctx, input.conversationId);
+      const caller = chatCaller(ctx);
+      const visible = requireVisible(ctx, input.conversationId);
       const conditions = [eq(messages.conversationId, input.conversationId)];
       if (input.before !== undefined) conditions.push(lt(messages.id, input.before));
       const rows = ctx.h.db
@@ -310,13 +358,13 @@ export const conversationsRouter = router({
       const names = senderNamesFor(
         ctx.h,
         pageRows.map((row) => row.senderKey),
-        userId,
+        caller.userId,
       );
       const items = pageRows.map((row) => ({
         id: row.id,
         conversationId: row.conversationId,
-        senderKey: row.senderKey,
-        mine: row.senderKey === userMemberKey(userId),
+        senderKey: wireSenderKey(ctx, visible, row.senderKey),
+        mine: row.senderKey === caller.memberKey,
         senderName: row.senderKey === null ? null : (names.get(row.senderKey) ?? null),
         kind: row.kind,
         body: row.body,
@@ -331,12 +379,12 @@ export const conversationsRouter = router({
     return computeBadge(ctx.h, ctx.userId, nowMs(ctx), mockWorldOn(ctx));
   }),
 
-  send: userProcedure
+  send: guestOrUserProcedure
     .input(sendInput)
     .output(chatMessageSchema)
     .mutation(({ ctx, input }) => {
-      const userId = ctx.userId;
-      const myKey = userMemberKey(userId);
+      const caller = chatCaller(ctx);
+      const myKey = caller.memberKey;
       const now = nowMs(ctx);
       const conversation = ctx.h.db
         .select()
@@ -345,7 +393,7 @@ export const conversationsRouter = router({
         .get();
       if (conversation === undefined) chatNotFound();
 
-      if (conversation.kind === 'dm') {
+      if (conversation.kind === 'dm' && caller.userId !== null) {
         const member = ctx.h.db
           .select({ memberKey: conversationMembers.memberKey })
           .from(conversationMembers)
@@ -357,13 +405,14 @@ export const conversationsRouter = router({
             ),
           )
           .get();
-        const peerId = member === undefined ? null : otherDmUser(ctx.h, conversation.id, userId);
-        if (peerId !== null && isBlockedEitherWay(ctx.h, userId, peerId)) {
+        const peerId =
+          member === undefined ? null : otherDmUser(ctx.h, conversation.id, caller.userId);
+        if (peerId !== null && isBlockedEitherWay(ctx.h, caller.userId, peerId)) {
           throw new TRPCError({ code: 'FORBIDDEN', message: CHAT_ERRORS.BLOCKED });
         }
       }
 
-      requireVisible(ctx, input.conversationId);
+      const visible = requireVisible(ctx, input.conversationId);
 
       const result = ctx.h.db.transaction((tx) => {
         const inserted = tx
@@ -416,37 +465,37 @@ export const conversationsRouter = router({
         const eventMessage = {
           id: result.row.id,
           conversationId: result.row.conversationId,
-          senderKey: result.row.senderKey,
+          senderKey: wireSenderKey(ctx, visible, result.row.senderKey),
           kind: result.row.kind,
           body: result.row.body,
           createdAt: result.row.createdAt,
         };
-        const members = memberUserIds(ctx.h, input.conversationId);
-        for (const memberId of members) {
-          ctx.hub.publishToUser(memberId, {
+        const members = conversationMemberHubKeys(ctx.h, input.conversationId);
+        for (const memberKey of members) {
+          ctx.hub.publishToUser(memberKey, {
             type: 'message',
             conversationId: input.conversationId,
             message: eventMessage,
           });
         }
-        for (const memberId of members) {
-          if (memberId === userId) continue;
-          ctx.hub.publishToUser(memberId, {
+        for (const memberKey of members) {
+          if (memberKey.startsWith('g:') || memberKey === caller.hubKey) continue;
+          ctx.hub.publishToUser(memberKey, {
             type: 'badge',
-            ...computeBadge(ctx.h, memberId, now, mockWorldOn(ctx)),
+            ...computeBadge(ctx.h, memberKey, now, mockWorldOn(ctx)),
           });
         }
       }
 
-      return chatMessageFor(ctx.h, result.row, userId);
+      return chatMessageFor(ctx, visible, result.row, caller);
     }),
 
-  markRead: userProcedure
+  markRead: guestOrUserProcedure
     .input(markReadInput)
     .output(okOutput)
     .mutation(({ ctx, input }) => {
-      const userId = ctx.userId;
-      const myKey = userMemberKey(userId);
+      const caller = chatCaller(ctx);
+      const myKey = caller.memberKey;
       const visible = requireVisible(ctx, input.conversationId);
       const message = ctx.h.db
         .select({ id: messages.id })
@@ -469,19 +518,23 @@ export const conversationsRouter = router({
             ),
           )
           .run();
-        for (const memberId of memberUserIds(ctx.h, input.conversationId)) {
-          if (memberId === userId) continue;
-          ctx.hub.publishToUser(memberId, {
+        const recipients = conversationMemberHubKeys(ctx.h, input.conversationId);
+        const readMemberKey = wireSenderKey(ctx, visible, myKey) ?? myKey;
+        for (const memberKey of recipients) {
+          if (memberKey === caller.hubKey) continue;
+          ctx.hub.publishToUser(memberKey, {
             type: 'conversation.read',
             conversationId: input.conversationId,
-            memberKey: myKey,
+            memberKey: readMemberKey,
             messageId: input.messageId,
           });
         }
-        ctx.hub.publishToUser(userId, {
-          type: 'badge',
-          ...computeBadge(ctx.h, userId, nowMs(ctx), mockWorldOn(ctx)),
-        });
+        if (caller.userId !== null) {
+          ctx.hub.publishToUser(caller.userId, {
+            type: 'badge',
+            ...computeBadge(ctx.h, caller.userId, nowMs(ctx), mockWorldOn(ctx)),
+          });
+        }
       }
       return { ok: true as const };
     }),

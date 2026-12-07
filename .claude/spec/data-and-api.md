@@ -125,12 +125,13 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `get({id})` U/G → full state: members (statuses, swipe progress, ETAs, arrivals), my role, filters, deck progress, **tally only if I finished swiping**, decision (+ roulette payload), plan, version
 - `listMine()` U · `joinable({lat,lng})` U → open tables + friends' intents · `invitesForMe()` U
 - `update({id, title?, foodKeys?, budgetMax?})` host · `redeal({id})` host · `invite({id, userIds})` host/member · `createInviteLink({id})` → URL · `respondInvite({inviteId, action: accept|decline})` U
-- `requestJoin({id})` U · `approveJoin({id, memberKey, approve})` host · `leave({id})` U/G · `cancel({id})` host · `ackTableRules()` U
+- `table({id})` U → the stranger view of an open table (host alias unless friends, anonymous seats, rules, `myStatus`, `eligibility`, `ackNeeded`) · `requestJoin({id})` U · `approveJoin({id, ref, approve})` host · `leave({id})` U/G · `cancel({id})` host · `ackTableRules()` U
 - `deck({id})` U/G → 6 candidates (generated on first call) · `swipe({id, placeId, liked})` U/G · `decideNow({id})` host
 - `setEta({id, minutes|null})` (normally sent automatically from navigation) · `claimArrival({id})` U/G (manual 我到了)
 
 **guest**
-- `preview({token})` P → host creature/name, meal summary, members · `join({token, nickname})` P → guest cookie and meal id
+- `preview({token})` P → host creature/name, meal summary, members · `join({token, nickname?})` P → `{mealId, as: guest|user}`: anonymous callers get a fresh per-guest `bm_gst` cookie; a signed-in caller joins as a user
+- As built (WP4.2): wire shapes in `packages/shared/src/meals-api.ts`; behaviour, errors and events in `rules.md` §8.9. Members are addressed by an opaque per-meal `ref`, never `u:<id>` (except me and my friends); meal-chat `senderKey` is that ref. `conversations.list/messages/send/markRead` and `events.stream` accept a meal guest (its own meal chat only).
 
 **nav**
 - `route({from:{lat,lng}, to:{lat,lng}})` U → `{coords[], distanceM, durationS, steps[{maneuver, modifier, street, distanceM, textZh}]}`

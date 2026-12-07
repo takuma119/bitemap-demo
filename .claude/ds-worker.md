@@ -131,3 +131,10 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - `--repeat-each` only for specs written to be repeat-safe (the mockworld spec is; most aren't: same phone → OTP resend window, same place → duplicate).
 - E2E isolation: never sign in as a seeded persona (阿哲, 小美, …) when the spec asserts on that account's counts or badges: every user another spec onboards gets a starter pack that messages 小美 and friends all four, so shared persona state changes mid-test under `--workers=2`. Onboard a throwaway user instead (OTP + onboarding mutations; pattern in `e2e/tests/dm.spec.ts` `onboardPeer`).
 - Map queries must not follow every fix: the joystick emits a fix per animation frame. Query inputs derived from the fix go through the settled fix (`MAP_PLACES_FIX_DEBOUNCE_MS` in `MapHost.tsx`).
+
+## Known pitfalls (Phase 4, WP4.2)
+
+- A shareable token (invite link, QR) is never an identity. Joining through a link mints a fresh per-guest token (`newGuestToken`) for the cookie; storing the link token's hash as the guest's identity made everyone holding the link the same guest (WP4.2 review). Test any link flow with TWO clients using the same link.
+- Meal transitions: one call = one version bump and one `meal.changed` per recipient, published after commit (`apps/server/src/meals/fanout.ts`). Members go on the wire as the opaque meal `ref` (`apps/server/src/meals/refs.ts`), never `u:<id>`, except for me and my friends.
+- Test writers: a helper that "plays N rounds" must read the current round first; tests that call it twice otherwise assume a fresh meal. Race tests (`Promise.all` of two mutations) must accept either winner and assert the invariant (one decision, one event set), not who won.
+- Contract tests that assert a stub's 501 become obsolete when the implementation lands; write them against something that stays true (e.g. 404 for an unknown id).

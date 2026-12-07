@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } from '../auth/otp';
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
-import { publicProcedure, router, userProcedure } from './init';
+import { guestOrUserProcedure, publicProcedure, router, userProcedure } from './init';
 import { conversationsRouter } from './routers/conversations';
 import { demoRouter } from './routers/demo';
 import { friendsRouter } from './routers/friends';
@@ -150,8 +150,13 @@ export const appRouter = router({
   places: placesRouter,
   demo: demoRouter,
   events: router({
-    stream: userProcedure.input(streamInput).subscription(async function* ({ ctx, input, signal }) {
-      for await (const item of ctx.hub.subscribeUser(ctx.userId, {
+    stream: guestOrUserProcedure.input(streamInput).subscription(async function* ({
+      ctx,
+      input,
+      signal,
+    }) {
+      const hubKey = ctx.userId ?? `g:${ctx.guest?.guestId ?? ''}`;
+      for await (const item of ctx.hub.subscribeUser(hubKey, {
         lastEventId: input?.lastEventId ?? null,
         signal,
         onDrop: () => {

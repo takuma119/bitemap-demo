@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { buildAccountExport, exportFilename } from './account/export';
+import { GUEST_COOKIE, resolveGuest } from './auth/guest';
 import { DEV_OTP_PEPPER } from './auth/otp';
 import {
   DbSessionStore,
@@ -29,6 +30,7 @@ import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
 import { createJobRunner, type JobRunner } from './jobs/runner';
+import { registerMealJobs } from './meals/jobs';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
@@ -136,6 +138,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobsMode = opts.jobs ?? 'manual';
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
+  registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
   if (jobsMode === 'auto') {
     app.addHook('onReady', () => {
       jobs.start();
@@ -215,10 +218,14 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       req.headers['content-type'] = 'application/json';
     }
 
-    // An unauthenticated stream must fail with 401, not a 200 error event.
+    // An unauthenticated stream must fail with 401, not a 200 error event. A
+    // live guest cookie is a valid caller: the stream is its only meal feed.
     if (req.method === 'GET' && path === '/api/trpc/events.stream') {
       const token = readCookie(req.headers.cookie, SESSION_COOKIE);
-      if (!token || sessionStore.lookup(token) === null) {
+      const signedIn = token !== undefined && sessionStore.lookup(token) !== null;
+      const guestToken = readCookie(req.headers.cookie, GUEST_COOKIE);
+      const guest = guestToken === undefined ? null : resolveGuest(h, guestToken, clock.now());
+      if (!signedIn && guest === null) {
         return reply
           .code(401)
           .send({ statusCode: 401, error: 'Unauthorized', message: 'Authentication required' });
@@ -267,6 +274,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         clock,
         keys,
         mockWorld,
+        jobs,
         sms,
         otpPepper,
         otpFixedCode,

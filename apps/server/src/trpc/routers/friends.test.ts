@@ -609,7 +609,11 @@ describe('friends QR', () => {
     const payload = token.slice(0, dot);
     const signature = token.slice(dot + 1);
 
-    const flip = (value: string): string => value.slice(0, -1) + (value.endsWith('A') ? 'B' : 'A');
+    const flip = (value: string): string => {
+      const index = Math.floor(value.length / 2);
+      const next = value[index] === 'A' ? 'B' : 'A';
+      return value.slice(0, index) + next + value.slice(index + 1);
+    };
     for (const tampered of [`${flip(payload)}.${signature}`, `${payload}.${flip(signature)}`]) {
       const error = await captureError(caller.friends.addByQr({ token: tampered }));
       expect(error).toMatchObject({ code: 'BAD_REQUEST', message: FRIEND_ERRORS.QR_INVALID });

@@ -134,9 +134,10 @@ async function play(
   rounds: number,
 ): Promise<void> {
   const cookies = [crew.hostCookie, ...crew.members.map((member) => member.cookie)];
+  const start = (await getMeal(rig, crew.hostCookie, crew.mealId)).deck.round;
   for (let round = 1; round <= rounds; round += 1) {
     const deck = await getDeck(rig, crew.hostCookie, crew.mealId);
-    expect(deck.round).toBe(round);
+    expect(deck.round).toBe(start + round - 1);
     const cards = deck.cards.map((entry) => entry.placeId);
     for (const [index, cookie] of cookies.entries()) {
       const liked = likesFor(pattern, index, cookies.length, cards);
@@ -144,7 +145,7 @@ async function play(
     }
     if (round < rounds) {
       const view = await getMeal(rig, crew.hostCookie, crew.mealId);
-      expect(view.deck.round).toBe(round + 1);
+      expect(view.deck.round).toBe(start + round);
       expect(view.decision).toBeNull();
     }
   }
