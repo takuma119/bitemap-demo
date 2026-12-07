@@ -2916,6 +2916,107 @@
   font-size: 12px;
   color: var(--c-ink-2);
 }
+/* WP3.7: the sheet may hold ten friend chips, so it scrolls instead of
+   pushing 開始分享 off the phone. */
+.bm-precise-sheet {
+  max-height: calc(100% - var(--tab-h) - 32px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.bm-precise-sheet::-webkit-scrollbar {
+  display: none;
+}
+
+/* The map's sharing banner (my running share) and the privacy-zone chips. */
+.bm-precise-banner-wrap {
+  left: 16px;
+  right: 16px;
+  bottom: 284px;
+}
+.bm-precise-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 18px;
+  background: var(--c-card);
+  box-shadow: var(--c-shadow-float);
+  pointer-events: auto;
+}
+.bm-precise-banner-tx {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.bm-precise-banner .b.sm {
+  flex: none;
+}
+.bm-precise-zones {
+  top: 196px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.bm-precise-zone {
+  height: 30px;
+  font-size: 12.5px;
+}
+
+/* A friend's precise share: live dot + name pill (with the fix age). */
+.pal.bm-precise {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.pal .name-pill.bm-precise-name {
+  flex-direction: column;
+  gap: 0;
+  height: auto;
+  padding: 3px 9px;
+  border-radius: 12px;
+}
+.bm-precise-age {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.bm-precise-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--c-leaf);
+  box-shadow: 0 0 0 2px var(--c-card);
+}
+.bm-precise-dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--c-leaf);
+  animation: bm-precise-pulse 1.8s ease-out infinite;
+}
+@keyframes bm-precise-pulse {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-precise-dot::after {
+    animation: none;
+    opacity: 0.35;
+  }
+}
 
 /* safety (v3 social.css .so-emergency / .so-row / .so-rules) */
 .sf-g {

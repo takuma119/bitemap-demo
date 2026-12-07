@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { preciseRemaining, preciseNames } from '../../lib/precise';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon, Page, Seg } from '../../ui';
 import type { IconName } from '../../ui';
@@ -45,12 +46,23 @@ export function VisibilityScreen() {
   const signedIn = session.data != null;
   const me = useQuery({ ...trpc.me.get.queryOptions(), retry: false, enabled: signedIn });
   const privacy = useQuery({ ...trpc.me.privacy.queryOptions(), retry: false, enabled: signedIn });
+  const precise = useQuery({
+    ...trpc.precise.active.queryOptions(),
+    retry: false,
+    enabled: signedIn,
+  });
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (message === null) return undefined;
     const timer = window.setTimeout(() => setMessage(null), 2_500);
     return () => window.clearTimeout(timer);
   }, [message]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
@@ -122,6 +134,11 @@ export function VisibilityScreen() {
 
   const homeZone = privacy.data?.homeZone ?? null;
   const homeSet = homeZone !== null;
+  const mine = precise.data?.mine ?? null;
+  const preciseSubtitle =
+    mine === null
+      ? '只給你選的好友，時間到就停'
+      : `正在分享給 ${preciseNames(mine.targets)} · ${preciseRemaining(mine.endsAt, now)}`;
 
   return (
     <Page title="誰看得到我" tab>
@@ -170,7 +187,7 @@ export function VisibilityScreen() {
           </span>
           <span className="tx">
             <b>分享精確位置</b>
-            <small>只給你選的好友，時間到就停</small>
+            <small>{preciseSubtitle}</small>
           </span>
           <Icon name="chev" className="faint" />
         </button>

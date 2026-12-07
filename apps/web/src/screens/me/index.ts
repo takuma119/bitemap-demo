@@ -6,6 +6,7 @@ import { HomeZoneScreen } from './HomeZoneScreen';
 import { PrivacyPolicyScreen, TermsOfServiceScreen } from './LegalPage';
 import { MeScreen } from './MeScreen';
 import { MyReportsScreen } from './MyReportsScreen';
+import { PreciseScreen } from './PreciseScreen';
 import { ProfileEditScreen } from './ProfileEditScreen';
 import { SafetyScreen } from './SafetyScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -28,4 +29,12 @@ export const ME_SCREENS: Record<string, ComponentType> = {
   safety: SafetyScreen,
   'safety-reports': MyReportsScreen,
   'safety-blocks': BlockListScreen,
+};
+
+/**
+ * `me`-area overlays: they render over their base (`precise` over
+ * `visibility`), so ScreenFrame draws the base and scrim around them.
+ */
+export const ME_OVERLAY_SCREENS: Record<string, ComponentType> = {
+  precise: PreciseScreen,
 };

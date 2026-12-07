@@ -7,7 +7,7 @@ import { FRIENDS_SCREENS } from '../screens/friends';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { IntentScreen } from '../screens/map/IntentScreen';
 import { MapScreen } from '../screens/map/MapScreen';
-import { ME_SCREENS, SafetyContactScreen, SafetyScreen } from '../screens/me';
+import { ME_OVERLAY_SCREENS, ME_SCREENS, SafetyContactScreen, SafetyScreen } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { PEOPLE_SCREENS } from '../screens/people';
@@ -71,6 +71,23 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   if (PlaceScreen !== undefined) return <PlaceScreen />;
   const ChatScreen = CHAT_SCREENS[screen.id];
   if (ChatScreen !== undefined) return <ChatScreen />;
+  // Overlays over a `me` screen (precise over visibility) draw that base too.
+  const MeOverlay = ME_OVERLAY_SCREENS[screen.id];
+  if (MeOverlay !== undefined) {
+    return (
+      <ScreenBoundary>
+        <MeOverlay />
+      </ScreenBoundary>
+    );
+  }
+  const MeBody = ME_SCREENS[screen.id];
+  if (MeBody !== undefined) {
+    return (
+      <ScreenBoundary>
+        <MeBody />
+      </ScreenBoundary>
+    );
+  }
   return screen.id.startsWith('map-') ? (
     <MapScreen screen={screen} />
   ) : (

@@ -171,7 +171,7 @@ Conventions:
 ### ghost-card · 匿名食靈卡 (over map-home)
 - `people.ghost(ghostId)`: daily alias, title, creature (species, colour, hat; no accessory for strangers), look line 「{species} · {colour}」, tags (their taste tags, 赴約 a/b, 同校 when both are verified at the same school).
 - With an active intent visible to me: the coral strip 「想吃{food} · 到 {HH:MM} · 還差 {n} 人」, then 傳訊息 → `wave`. Caption 「見面約在店裡 · 對方答應後才看得到彼此的名字」.
-- ⋯ → `report-block` sheet (new). Tapping the scrim closes.
+- ⋯ → `ghost-report` (the `report-block` sheet over map-home, addressed by ghost id; the server resolves the user, lead 2026-12-07, WP3.4). Tapping the scrim closes.
 
 ### ghost-eat · 食靈吃東西
 - The same card when the stranger is checked in at a place (eating pose) and has no intent: the sky tip 「對方沒開想約飯，現在不能邀請」 and no message button.
@@ -184,6 +184,7 @@ Conventions:
 - Preview at the top: my bubble over my creature on the real map snapshot, updating live: 「想吃{food} · 到 {HH:MM} · 還差 {n} 人」 (隨便 → 「想找人吃飯」).
 - 想吃 chips (拉麵 便當 咖哩 小吃 甜的 隨便), 到幾點 wheel (from the next quarter hour to 22:45, 15 min steps), 還可以幾人 (1/2/3), 誰看得到 (附近的人 / 只有好友).
 - 開始想約飯 → `intents.upsert` → back. When active: the same sheet with 更新 and 結束想約飯.
+- No valid time left (night, or after 22:30): the button is disabled with 「今天太晚了，明天再約」 (lead, 2026-12-07, WP3.3).
 
 ### friends · 好友與邀請 — `/friends` (tab 約飯)
 - Tabs 好友 / 邀請 {n} / 陌生訊息 {n}.
@@ -205,13 +206,14 @@ Conventions:
 ### precise · 分享精確位置 (over visibility, or from chat)
 - The 5 explanation lines as v5. 分享給誰: friend chips; friends < 24 h are disabled with the hint; max 10. 分享多久: 15 分鐘 / 1 小時 / 到飯局結束 (only when I'm in a meal today) / 8 小時.
 - The consent checkbox is required every time; then 開始分享 → `precise.start`.
+- 到飯局結束 is hidden until meals exist (Phase 4).
 - While active: a banner on the map tab 「正在分享位置給 {names} · 剩 {m} 分 · 停止」. Recipients see my live position (§3.7).
 
 ### safety · 安全中心 — `/safety`
 - 立刻隱身: one tap → hidden, stops precise shares, ends my intent (`safety.goInvisible`), with a confirmation toast and undo for 5 s.
 - Emergency rows dial `tel:110`, `tel:113`, `tel:165`. The header shield opens the same emergency rows as a sheet.
 - 安全聯絡人 (≤ 3): list, add, edit (name, phone) → `safety-contact` sheet (new). 「飯後沒回報會通知{name}」 appears only when D12 is enabled.
-- 我的檢舉 (my reports with status), 封鎖名單 (list plus unblock), 檢舉 (start a report: pick a recent contact or a meal) → `report-block`.
+- 我的檢舉 (my reports with status) → `/safety/reports`; 封鎖名單 (list plus unblock) → `/safety/blocks`; 檢舉 → `/safety/reports` with the hint 「從對話或個人頁的 ⋯ 檢舉」, since a report needs a target (lead, 2026-12-07, WP3.8).
 - 見面守則 and the footer copy as v5.
 
 ## 4. Me (8)
@@ -301,7 +303,7 @@ Each uses existing classes and tokens and goes to the user for a look before the
 | `report-block` | Report (reason chips + note) and block, from any ⋯ | `modal bot` |
 | `my-qr` | My QR code (signed friend token) + camera scanner | `page` + `card` |
 | `profile-edit` | Name, @handle, gender, LINE ID, school | `page` + `field` rows |
-| `home-zone` | Set or clear the 300 m home zone on a map | `page` + map + circle |
+| `home-zone` | Set or clear the 300 m home zone on a map (built over the shared map: centre-fixed 300 m circle at flat zoom 15.1, 設在這裡 / 清除; shots in `design/new-screens/home-zone.*.png`, WP3.2) | `page` + map + circle |
 | `school-verify` | School email → 6-digit code → 🎓 同校 | onboarding styles |
 | `safety-contact` | Add or edit a contact (name, phone) | `modal bot` |
 | `stamp-comment` | 寫一句留言 (≤ 30 chars) | `modal bot` like `wave` |

@@ -18,6 +18,7 @@ import {
   type Ghost,
   type HatKey,
   type MapLabelCandidate,
+  type PreciseVisible,
   type ZoneCount,
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
@@ -32,6 +33,7 @@ import { foodIconUrl } from '../ui/food';
 import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
 import { useMapEngine, type MapPlace } from './MapContext';
 import { DEFAULT_MAP_CENTER } from './cameras';
+import { useLivePreciseShares, useMapVisible, usePreciseShares } from './usePreciseShares';
 
 /** The anchors this overlay uses. */
 type MarkerAnchor = 'bottom' | 'center';
@@ -211,6 +213,50 @@ function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLEle
   return element;
 }
 
+/**
+ * A friend's precise share: their creature with the live dot, the name, and
+ * when the last fix is a minute or older, how old it is (`rules.md` §3.7).
+ */
+function makePrecisePin(
+  share: PreciseVisible,
+  now: number,
+  onTap: (userId: string) => void,
+): HTMLElement {
+  const element = creatureElement(share.species, 46, {
+    className: 'bm-precise',
+    colour: share.colour,
+    hat: share.hat,
+    acc: share.acc,
+  });
+  element.dataset.preciseSharer = share.sharerId;
+
+  const pill = document.createElement('span');
+  pill.className = 'name-pill bm-precise-name';
+  const name = document.createElement('b');
+  name.textContent = share.displayName;
+  pill.append(name);
+  const ageMin = share.position === null ? 0 : Math.floor((now - share.position.at) / 60_000);
+  if (ageMin >= 1) {
+    const age = document.createElement('small');
+    age.className = 'bm-precise-age';
+    age.textContent = `${ageMin} 分鐘前`;
+    pill.append(age);
+  }
+  element.append(pill);
+
+  const dot = document.createElement('i');
+  dot.className = 'bm-precise-dot';
+  element.append(dot);
+
+  if (share.position !== null) {
+    element.dataset.lat = String(share.position.lat);
+    element.dataset.lng = String(share.position.lng);
+    element.dataset.at = String(share.position.at);
+  }
+  element.addEventListener('click', () => onTap(share.sharerId));
+  return element;
+}
+
 /** My own 想約飯 bubble over the me marker; same text as a stranger's ghost. */
 function withMySay(element: HTMLElement, intent: AwayIntent): HTMLElement {
   const say = document.createElement('span');
@@ -304,6 +350,15 @@ export function MapOverlays(): null {
   const meLabel = me?.displayName ?? '小晴';
   const myIntent = useMyIntent(session !== null && session.onboardingDone);
 
+  // Precise shares replacing coarse friend pins (`rules.md` §3.7). The query
+  // runs only while a map is on screen; SSE events patch it in place, and a
+  // timer drops a share whose endsAt has passed without waiting for the poll.
+  const mapVisible = useMapVisible();
+  const precise = usePreciseShares(
+    session !== null && session.onboardingDone && mapVisible && mapReady,
+  );
+  const livePrecise = useLivePreciseShares(precise.visible);
+
   // Tapping a label selects it and opens the place screen; the `?id=` query is
   // the contract every place-opening screen uses.
   const navigate = useNavigate();
@@ -392,8 +447,20 @@ export function MapOverlays(): null {
           }
         }
         // Friend pins are always on, independent of the ghost-layer toggle.
+        // A precise share replaces its sharer's coarse pin while it is shown.
+        const shared = new Set(livePrecise.map((share) => share.sharerId));
         for (const friend of friends) {
+          if (shared.has(friend.userId)) continue;
           add(makeFriend(friend, onFriendTap), friend.lng, friend.lat, 'bottom');
+        }
+        for (const share of livePrecise) {
+          if (share.position === null) continue;
+          add(
+            makePrecisePin(share, Date.now(), onFriendTap),
+            share.position.lng,
+            share.position.lat,
+            'bottom',
+          );
         }
         const meElement = creatureElement(meSpecies, 60, { className: 'me', colour: meColour });
         if (myIntent !== null) withMySay(meElement, myIntent);
@@ -506,6 +573,7 @@ export function MapOverlays(): null {
     onFriendTap,
     ghosts,
     friends,
+    livePrecise,
     zones,
     awayIntent,
     showGhosts,

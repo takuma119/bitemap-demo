@@ -28,6 +28,7 @@ import { MapHalfSheet } from './MapHalfSheet';
 import { MapLongPress } from './MapLongPress';
 import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
+import { PreciseChrome } from './PreciseChrome';
 import type { MapMe } from './useMapMe';
 import { useMapMe } from './useMapMe';
 import { takeIntentToast, useMyIntent } from './useMyIntent';
@@ -487,6 +488,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
 
   return (
     <div className="bm-map-ui" data-map-view={mode}>
+      <PreciseChrome />
       {screen.id === 'map-away' || (isMain && mode === 'away') ? (
         <AwaySheet signedIn={signedIn} />
       ) : isMain && mode === 'night' ? (

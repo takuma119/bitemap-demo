@@ -1,6 +1,6 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
-import type { ChatMessage } from '@bitemap/shared';
+import type { ChatMessage, PreciseActiveOutput, PreciseVisible } from '@bitemap/shared';
 import type { ServerEvent } from '@bitemap/server';
 
 import {
@@ -139,8 +139,45 @@ export const eventHandlers: EventHandlers = {
   rewards: () => {
     /* WP5.4: queue reward toasts */
   },
-  precise: () => {
-    /* WP3.7: move or remove the friend's live pin */
+  precise: (queryClient, event) => {
+    if (event.type !== 'precise') return;
+    // The recipient pin reads `precise.active`; patch it in place so a moved
+    // share follows immediately instead of waiting for the 20 s poll. The
+    // cached key is tRPC's own (`[path, input]`), not just the path prefix.
+    const cached = queryClient
+      .getQueryCache()
+      .find({ queryKey: [['precise', 'active']], exact: false });
+    if (cached === undefined) return;
+    const key = cached.queryKey;
+    const current = queryClient.getQueryData<PreciseActiveOutput>(key);
+    if (current === undefined) return;
+    if ('ended' in event) {
+      queryClient.setQueryData<PreciseActiveOutput>(key, {
+        ...current,
+        visible: current.visible.filter((item) => item.sharerId !== event.sharerId),
+      });
+      return;
+    }
+    const index = current.visible.findIndex((item) => item.sharerId === event.sharerId);
+    const item = current.visible[index];
+    if (item === undefined) {
+      // A share we had not seen yet: fetch it once instead of guessing its
+      // creature and name from a position-only event.
+      void queryClient.invalidateQueries({ queryKey: key });
+      return;
+    }
+    const next: PreciseVisible =
+      'privacyZone' in event
+        ? { ...item, privacyZone: true, position: null }
+        : {
+            ...item,
+            privacyZone: false,
+            position: { lat: event.lat, lng: event.lng, at: event.at },
+          };
+    queryClient.setQueryData<PreciseActiveOutput>(key, {
+      ...current,
+      visible: current.visible.map((entry, at) => (at === index ? next : entry)),
+    });
   },
   'place.changed': (queryClient, event) => {
     void queryClient.invalidateQueries({ queryKey: placesKey('get') });
