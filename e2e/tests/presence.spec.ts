@@ -8,15 +8,21 @@ import {
   expect,
   request,
   test,
+  type APIRequestContext,
   type Browser,
   type BrowserContext,
   type Page,
 } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+import { startDaytimeClock, type DaytimeClock } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL, PRESENCE_GATE, PRESENCE_LOG_PATH } from '../lib/presence-constants';
 import { resetPresence } from '../lib/presence-reset';
+
+/** The dev-clock context and the daytime instant, both set up in `beforeAll`. */
+let clock: APIRequestContext;
+let day: DaytimeClock;
 
 interface Bbox {
   west: number;
@@ -203,6 +209,9 @@ async function createUser(browser: Browser, user: PresenceUser): Promise<UserRig
     permissions: ['geolocation'],
   });
   const page = await context.newPage();
+  // Pin the browser clock before the first navigation, so the initial load
+  // already reads the daytime instant.
+  await day.pin(page);
   await mockMapTiles(page);
   const errors = watchErrors(page);
   const userId = await onboard(page, user);
@@ -378,21 +387,19 @@ test.describe('presence snapshot privacy', () => {
 
   test.beforeAll(async () => {
     // Earlier specs in this project share the store and the clock offset.
-    const context = await request.newContext();
-    try {
-      await resetPresence(context);
-    } finally {
-      await context.dispose();
-    }
+    clock = await request.newContext();
+    await resetPresence(clock);
+    // Night mode hides strangers and stops the snapshot query, so pin the
+    // server and every page to a Taipei weekday noon.
+    day = await startDaytimeClock(clock, PRESENCE_BASE_URL);
   });
 
   test.afterAll(async () => {
     // Every run leaves the instance at its base clock.
-    const context = await request.newContext();
     try {
-      await context.post(`${PRESENCE_BASE_URL}/api/dev/clock`, { data: { offsetMs: 0 } });
+      await day.reset();
     } finally {
-      await context.dispose();
+      await clock.dispose();
     }
   });
 
@@ -421,13 +428,9 @@ test.describe('presence snapshot privacy', () => {
       const early = await readSnapshot(d.page, WIDE_BBOX);
       expect(early.result.data.ghosts).toHaveLength(0);
 
-      // 2. Age every stored fix past the 10-minute stranger delay.
-      const clock = await d.page.request.post('/api/dev/clock', {
-        data: { offsetMs: STRANGER_OFFSET_MS },
-      });
-      expect(clock.ok()).toBeTruthy();
-      const clockBody = (await clock.json()) as { now: number };
-      expect(typeof clockBody.now).toBe('number');
+      // 2. Age every stored fix past the 10-minute stranger delay, on the
+      //    server and on every page (client throttles read Date.now).
+      await day.advance(STRANGER_OFFSET_MS);
 
       await reloadForSnapshot(d.page);
       await zoomOutOverGate(d.page);

@@ -7,11 +7,13 @@ import {
   expect,
   request,
   test,
+  type APIRequestContext,
   type Browser,
   type BrowserContext,
   type Page,
 } from '@playwright/test';
 
+import { startDaytimeClock, type DaytimeClock } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL, PRESENCE_GATE } from '../lib/presence-constants';
 import { resetPresence } from '../lib/presence-reset';
@@ -29,6 +31,10 @@ function taipeiHM(ms: number): string {
 interface TrpcData<T> {
   result: { data: T };
 }
+
+/** The dev-clock context and the daytime instant, both set up in `beforeAll`. */
+let clock: APIRequestContext;
+let day: DaytimeClock;
 
 interface WaveUser {
   userId: string;
@@ -182,6 +188,8 @@ async function createUser(browser: Browser, user: WaveUser): Promise<UserRig> {
     permissions: ['geolocation'],
   });
   const page = await context.newPage();
+  // Pin the browser clock before the first navigation.
+  await day.pin(page);
   await mockMapTiles(page);
   const watched = watchErrors(page);
   const userId = await onboard(page, user);
@@ -293,25 +301,22 @@ test.describe('陌生訊息 request journey', () => {
 
   test.beforeAll(async () => {
     // Earlier specs in this project share the store and the clock offset.
-    const context = await request.newContext();
-    try {
-      await resetPresence(context);
-    } finally {
-      await context.dispose();
-    }
+    clock = await request.newContext();
+    await resetPresence(clock);
+    // Night mode hides strangers and stops the snapshot query, so pin the
+    // server and every page to a Taipei weekday noon.
+    day = await startDaytimeClock(clock, PRESENCE_BASE_URL);
   });
 
   test.afterAll(async () => {
-    const context = await request.newContext();
     try {
-      await context.post(`${PRESENCE_BASE_URL}/api/dev/clock`, { data: { offsetMs: 0 } });
+      await day.reset();
     } finally {
-      await context.dispose();
+      await clock.dispose();
     }
   });
 
   test('a stranger wave becomes a named DM after the recipient accepts', async ({ browser }) => {
-    const clock = await request.newContext();
     const rigs: UserRig[] = [];
     try {
       const a = await createUser(browser, USER_A);
@@ -340,11 +345,9 @@ test.describe('陌生訊息 request journey', () => {
       const mine = await trpcGet<{ untilAt: number }>(a.page, 'intents.mine');
       const hm = taipeiHM(mine.untilAt);
 
-      // Age A's fix past the stranger delay and let B refetch the snapshot.
-      const advanced = await clock.post(`${PRESENCE_BASE_URL}/api/dev/clock`, {
-        data: { offsetMs: STRANGER_OFFSET_MS },
-      });
-      expect(advanced.ok()).toBeTruthy();
+      // Age A's fix past the stranger delay, on the server and on both pages
+      // (their throttles read Date.now), and let B refetch the snapshot.
+      await day.advance(STRANGER_OFFSET_MS);
       await reloadForSnapshot(b.page);
       await zoomOutOverGate(b.page);
 
@@ -444,7 +447,6 @@ test.describe('陌生訊息 request journey', () => {
       for (const rig of rigs) expect(rig.watched.errors).toEqual([]);
     } finally {
       for (const rig of rigs) await rig.context.close();
-      await clock.dispose();
     }
   });
 });

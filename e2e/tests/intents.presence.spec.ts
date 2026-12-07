@@ -7,11 +7,13 @@ import {
   expect,
   request,
   test,
+  type APIRequestContext,
   type Browser,
   type BrowserContext,
   type Page,
 } from '@playwright/test';
 
+import { startDaytimeClock, type DaytimeClock } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL, PRESENCE_GATE } from '../lib/presence-constants';
 import { resetPresence } from '../lib/presence-reset';
@@ -29,6 +31,10 @@ function taipeiHM(ms: number): string {
 interface TrpcData<T> {
   result: { data: T };
 }
+
+/** The dev-clock context and the daytime instant, both set up in `beforeAll`. */
+let clock: APIRequestContext;
+let day: DaytimeClock;
 
 interface IntentUser {
   userId: string;
@@ -169,6 +175,8 @@ async function createUser(browser: Browser, user: IntentUser): Promise<UserRig> 
     permissions: ['geolocation'],
   });
   const page = await context.newPage();
+  // Pin the browser clock before the first navigation.
+  await day.pin(page);
   await mockMapTiles(page);
   const errors = watchErrors(page);
   const userId = await onboard(page, user);
@@ -281,106 +289,95 @@ test.describe('想約飯 intent bubbles', () => {
 
   test.beforeAll(async () => {
     // Earlier specs in this project share the store and the clock offset.
-    const context = await request.newContext();
-    try {
-      await resetPresence(context);
-    } finally {
-      await context.dispose();
-    }
+    clock = await request.newContext();
+    await resetPresence(clock);
+    // Night mode hides strangers and stops the snapshot query, so pin the
+    // server and every page to a Taipei weekday noon.
+    day = await startDaytimeClock(clock, PRESENCE_BASE_URL);
   });
 
   test.afterAll(async () => {
-    const context = await request.newContext();
     try {
-      await context.post(`${PRESENCE_BASE_URL}/api/dev/clock`, { data: { offsetMs: 0 } });
+      await day.reset();
     } finally {
-      await context.dispose();
+      await clock.dispose();
     }
   });
 
   test('a nearby intent reaches a delayed ghost, a friends-only one does not', async ({
     browser,
   }) => {
-    const clock = await request.newContext();
+    const rigs: UserRig[] = [];
     try {
-      const rigs: UserRig[] = [];
-      try {
-        const a = await createUser(browser, USER_A);
-        rigs.push(a);
-        const b = await createUser(browser, USER_B);
-        rigs.push(b);
+      const a = await createUser(browser, USER_A);
+      rigs.push(a);
+      const b = await createUser(browser, USER_B);
+      rigs.push(b);
 
-        await loadHome(a.page);
-        await loadHome(b.page);
+      await loadHome(a.page);
+      await loadHome(b.page);
 
-        // Right away B is a stranger under the 10-minute delay: no ghost.
-        await zoomOutOverGate(b.page);
-        await expect(b.page.locator('[data-ghost-id]')).toHaveCount(0);
+      // Right away B is a stranger under the 10-minute delay: no ghost.
+      await zoomOutOverGate(b.page);
+      await expect(b.page.locator('[data-ghost-id]')).toHaveCount(0);
 
-        // A posts a nearby 拉麵 intent from the sheet.
-        await a.page.getByRole('button', { name: '想約飯？' }).click();
-        const sheet = a.page.getByRole('dialog', { name: '想約飯' });
-        await expect(sheet).toBeVisible();
-        await sheet.getByRole('button', { name: '拉麵', exact: true }).click();
-        await sheet.getByRole('button', { name: '2 人', exact: true }).click();
-        await sheet.getByRole('button', { name: '附近的人', exact: true }).click();
-        const posted = a.page.waitForResponse(
-          (response) =>
-            response.url().includes('/api/trpc/intents.upsert') &&
-            response.request().method() === 'POST' &&
-            response.ok(),
-        );
-        await sheet.getByRole('button', { name: '開始想約飯' }).click();
-        await posted;
+      // A posts a nearby 拉麵 intent from the sheet.
+      await a.page.getByRole('button', { name: '想約飯？' }).click();
+      const sheet = a.page.getByRole('dialog', { name: '想約飯' });
+      await expect(sheet).toBeVisible();
+      await sheet.getByRole('button', { name: '拉麵', exact: true }).click();
+      await sheet.getByRole('button', { name: '2 人', exact: true }).click();
+      await sheet.getByRole('button', { name: '附近的人', exact: true }).click();
+      const posted = a.page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/trpc/intents.upsert') &&
+          response.request().method() === 'POST' &&
+          response.ok(),
+      );
+      await sheet.getByRole('button', { name: '開始想約飯' }).click();
+      await posted;
 
-        const mine = await trpcGet<{ untilAt: number }>(a.page, 'intents.mine');
-        const bubble = `想吃拉麵・到 ${taipeiHM(mine.untilAt)}`;
-        await expect(a.page.getByRole('status')).toHaveText('開始想約飯');
-        await expect(
-          a.page.getByRole('button', { name: `想約飯中 · 到 ${taipeiHM(mine.untilAt)}` }),
-        ).toBeVisible();
+      const mine = await trpcGet<{ untilAt: number }>(a.page, 'intents.mine');
+      const bubble = `想吃拉麵・到 ${taipeiHM(mine.untilAt)}`;
+      await expect(a.page.getByRole('status')).toHaveText('開始想約飯');
+      await expect(
+        a.page.getByRole('button', { name: `想約飯中 · 到 ${taipeiHM(mine.untilAt)}` }),
+      ).toBeVisible();
 
-        // Age A's stored fix past the stranger delay. A's fix is already in the
-        // store; A stays on the map while B reloads for a fresh snapshot.
-        const advanced = await clock.post(`${PRESENCE_BASE_URL}/api/dev/clock`, {
-          data: { offsetMs: STRANGER_OFFSET_MS },
-        });
-        expect(advanced.ok()).toBeTruthy();
+      // Age A's stored fix past the stranger delay, on the server and on both
+      // pages (their throttles read Date.now). A's fix is already in the store;
+      // A stays on the map while B reloads for a fresh snapshot.
+      await day.advance(STRANGER_OFFSET_MS);
 
-        await reloadForSnapshot(b.page);
-        await zoomOutOverGate(b.page);
-        await expect(b.page.locator('[data-ghost-id]')).toHaveCount(1, { timeout: 20_000 });
-        await expect(b.page.getByText(bubble)).toBeVisible({ timeout: 20_000 });
+      await reloadForSnapshot(b.page);
+      await zoomOutOverGate(b.page);
+      await expect(b.page.locator('[data-ghost-id]')).toHaveCount(1, { timeout: 20_000 });
+      await expect(b.page.getByText(bubble)).toBeVisible({ timeout: 20_000 });
 
-        // Friends only: the ghost stays, its bubble disappears.
-        await a.page
-          .getByRole('button', { name: `想約飯中 · 到 ${taipeiHM(mine.untilAt)}` })
-          .click();
-        const activeSheet = a.page.getByRole('dialog', { name: '想約飯' });
-        await expect(activeSheet).toBeVisible();
-        // The active intent prefills the sheet once `intents.mine` settles.
-        await expect(activeSheet.getByRole('button', { name: '更新', exact: true })).toBeVisible();
-        await activeSheet.getByRole('button', { name: '只有好友', exact: true }).click();
-        const updated = a.page.waitForResponse(
-          (response) =>
-            response.url().includes('/api/trpc/intents.upsert') &&
-            response.request().method() === 'POST' &&
-            response.ok(),
-        );
-        await activeSheet.getByRole('button', { name: '更新', exact: true }).click();
-        await updated;
+      // Friends only: the ghost stays, its bubble disappears.
+      await a.page.getByRole('button', { name: `想約飯中 · 到 ${taipeiHM(mine.untilAt)}` }).click();
+      const activeSheet = a.page.getByRole('dialog', { name: '想約飯' });
+      await expect(activeSheet).toBeVisible();
+      // The active intent prefills the sheet once `intents.mine` settles.
+      await expect(activeSheet.getByRole('button', { name: '更新', exact: true })).toBeVisible();
+      await activeSheet.getByRole('button', { name: '只有好友', exact: true }).click();
+      const updated = a.page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/trpc/intents.upsert') &&
+          response.request().method() === 'POST' &&
+          response.ok(),
+      );
+      await activeSheet.getByRole('button', { name: '更新', exact: true }).click();
+      await updated;
 
-        await reloadForSnapshot(b.page);
-        await zoomOutOverGate(b.page);
-        await expect(b.page.locator('[data-ghost-id]')).toHaveCount(1, { timeout: 20_000 });
-        await expect(b.page.locator('[data-ghost-id] .say')).toHaveCount(0);
+      await reloadForSnapshot(b.page);
+      await zoomOutOverGate(b.page);
+      await expect(b.page.locator('[data-ghost-id]')).toHaveCount(1, { timeout: 20_000 });
+      await expect(b.page.locator('[data-ghost-id] .say')).toHaveCount(0);
 
-        for (const rig of rigs) expect(rig.errors).toEqual([]);
-      } finally {
-        for (const rig of rigs) await rig.context.close();
-      }
+      for (const rig of rigs) expect(rig.errors).toEqual([]);
     } finally {
-      await clock.dispose();
+      for (const rig of rigs) await rig.context.close();
     }
   });
 });

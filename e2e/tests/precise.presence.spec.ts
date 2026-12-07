@@ -8,12 +8,14 @@ import {
   expect,
   request,
   test,
+  type APIRequestContext,
   type Browser,
   type BrowserContext,
   type Locator,
   type Page,
 } from '@playwright/test';
 
+import { startDaytimeClock, type DaytimeClock } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 import { PRESENCE_BASE_URL } from '../lib/presence-constants';
 import { resetPresence } from '../lib/presence-reset';
@@ -34,6 +36,10 @@ const B_NAME = '小準測';
 interface TrpcData<T> {
   result: { data: T };
 }
+
+/** The dev-clock context and the daytime instant, both set up in `beforeAll`. */
+let clock: APIRequestContext;
+let day: DaytimeClock;
 
 interface Rig {
   context: BrowserContext;
@@ -131,6 +137,8 @@ async function createUser(
     permissions: ['geolocation'],
   });
   const page = await context.newPage();
+  // Pin the browser clock before the first navigation.
+  await day.pin(page);
   await mockMapTiles(page);
   const errors = watchErrors(page);
 
@@ -180,9 +188,13 @@ async function loadHome(page: Page): Promise<void> {
  * Geoposition overrides only fire `watchPosition` once per change, and the app
  * drops a fix inside the presence cadence window. Nudge A by a metre at a time
  * until B's pin appears (each retry lands past the 10 s moving cadence).
+ *
+ * The page clocks are pinned to a fixed instant, so waiting in real time does
+ * not age the cadence; advance the server and the pages together instead.
  */
 async function ensurePin(a: Rig, pin: Locator): Promise<void> {
   for (let attempt = 0; attempt < 4; attempt += 1) {
+    await day.advance(11_000); // past the 10 s moving cadence
     await a.context.setGeolocation({
       latitude: A_POINT.lat,
       longitude: A_POINT.lng + (attempt + 1) * 0.00001,
@@ -247,20 +259,18 @@ test.describe('precise share', () => {
   test.setTimeout(300_000);
 
   test.beforeAll(async () => {
-    const context = await request.newContext();
-    try {
-      await resetPresence(context);
-    } finally {
-      await context.dispose();
-    }
+    clock = await request.newContext();
+    await resetPresence(clock);
+    // Night mode hides strangers and stops the snapshot query, so pin the
+    // server and every page to a Taipei weekday noon.
+    day = await startDaytimeClock(clock, PRESENCE_BASE_URL);
   });
 
   test.afterAll(async () => {
-    const context = await request.newContext();
     try {
-      await context.post(`${PRESENCE_BASE_URL}/api/dev/clock`, { data: { offsetMs: 0 } });
+      await day.reset();
     } finally {
-      await context.dispose();
+      await clock.dispose();
     }
   });
 
@@ -302,6 +312,9 @@ test.describe('precise share', () => {
 
       // 3. A moves 200 m east; the SSE `precise` event moves B's pin within 15 s.
       await a.page.waitForTimeout(11_000); // past the 10 s moving cadence
+      // The pinned browser clock does not tick with the wait, so move it with
+      // the server or the client throttle drops the moving fix.
+      await day.advance(11_000);
       await a.context.setGeolocation({
         latitude: A_POINT.lat,
         longitude: A_POINT.lng + MOVE_EAST_DEG,
@@ -319,11 +332,9 @@ test.describe('precise share', () => {
       );
       expect(received, 'B received precise events').toBeGreaterThan(0);
 
-      // 4. The 15 minutes run out on the server; the pin goes on the next poll.
-      const clock = await b.page.request.post('/api/dev/clock', {
-        data: { offsetMs: 15 * 60_000 + 10_000 },
-      });
-      expect(clock.ok()).toBeTruthy();
+      // 4. The 15 minutes run out on the server and on the pages (the pin hook
+      //    reads Date.now); the pin goes on the next poll.
+      await day.advance(15 * 60_000 + 10_000);
       await expect(pin).toHaveCount(0, { timeout: 30_000 });
 
       // 5. A second share appears, then 停止 on the banner removes it live.
