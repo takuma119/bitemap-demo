@@ -152,6 +152,8 @@ export const mealCandidates = sqliteTable(
       .notNull()
       .references(() => places.id, { onDelete: 'cascade' }),
     why: text('why'),
+    /** The frozen §8.3 deck score for this candidate. */
+    score: real('score').notNull().default(0),
     createdAt: integer('created_at').notNull(),
   },
   (table) => [

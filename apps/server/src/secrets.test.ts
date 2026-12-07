@@ -12,7 +12,7 @@ describe('app secrets', () => {
 
   it('derives a different key per purpose and per secret', () => {
     const keys = deriveAppKeys(DEV_APP_SECRET);
-    const names = ['alias', 'ghost', 'jitter', 'friendQr'] as const;
+    const names = ['alias', 'ghost', 'jitter', 'friendQr', 'mealRef', 'roulette'] as const;
     const hexes = names.map((name) => keys[name].toString('hex'));
     expect(new Set(hexes).size).toBe(names.length);
     for (const hex of hexes) expect(hex).toHaveLength(64);

@@ -52,6 +52,7 @@ const app = buildApp({
   trustProxy: env.TRUST_PROXY,
   mockWorld: env.mockWorld,
   mockDriver: env.mockDriver ? 'auto' : 'off',
+  jobs: 'auto',
 });
 
 let closing = false;

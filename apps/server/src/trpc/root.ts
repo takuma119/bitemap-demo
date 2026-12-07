@@ -8,7 +8,9 @@ import { publicProcedure, router, userProcedure } from './init';
 import { conversationsRouter } from './routers/conversations';
 import { demoRouter } from './routers/demo';
 import { friendsRouter } from './routers/friends';
+import { guestRouter } from './routers/guest';
 import { intentsRouter } from './routers/intents';
+import { mealsRouter } from './routers/meals';
 import { meRouter } from './routers/me';
 import { peopleRouter } from './routers/people';
 import { placesRouter } from './routers/places';
@@ -142,6 +144,8 @@ export const appRouter = router({
   precise: preciseRouter,
   friends: friendsRouter,
   conversations: conversationsRouter,
+  meals: mealsRouter,
+  guest: guestRouter,
   safety: safetyRouter,
   places: placesRouter,
   demo: demoRouter,

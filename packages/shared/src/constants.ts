@@ -152,6 +152,8 @@ export const FRIEND_QR_TTL_MS = 24 * 60 * 60_000;
 export const FRIEND_SUGGESTION_WINDOW_DAYS = 7;
 /** A friendship younger than this shows 「剛認識」. */
 export const NEW_FRIEND_DAYS = 7;
+/** A deck card's friend signal looks back this many days. */
+export const FRIEND_SIGNAL_DAYS = 7;
 /** Friend searches allowed per rolling window (`rules.md` §6). */
 export const FRIEND_SEARCH_WINDOW_MS = 10 * 60_000;
 /** Maximum friend searches per window (`rules.md` §6). */
@@ -190,12 +192,26 @@ export const INTENT_MIN_SEATS = 1;
 export const INTENT_MAX_SEATS = 3;
 
 // §8 Meals
+/** Earliest a meal may meet, relative to now. */
+export const MEAL_MIN_LEAD_MS = 15 * 60_000;
+/** Meal start times round to this grid, in ms (five minutes). */
+export const MEAL_MEET_STEP_MS = 5 * 60_000;
+/** Minimum meal capacity including the host. */
+export const MEAL_MIN_CAPACITY = 2;
 /** Default meal capacity including the host. */
 export const MEAL_DEFAULT_CAPACITY = 5;
 /** Maximum meal capacity including the host. */
 export const MEAL_MAX_CAPACITY = 10;
 /** A decided meal expires this long after `meet_at` without 成局. */
 export const MEAL_EXPIRE_AFTER_MEET_MS = 90 * 60_000;
+/** Most users one invite call (or a meal creation) may name. */
+export const MEAL_INVITE_MAX = 9;
+/** Largest ETA a member may announce, in minutes. */
+export const MEAL_ETA_MAX_MIN = 180;
+/** Finished meals stay in `meals.listMine` this long after `meet_at`. */
+export const MEAL_LIST_AFTER_MEET_MS = 12 * 60 * 60_000;
+/** Characters in the opaque per-meal member handle (`ref`), base64url. */
+export const MEAL_REF_CHARS = 16;
 /** Cards in a deck round. */
 export const DECK_SIZE = 6;
 /** Walking-estimate radius of the deck pool, in metres. */
@@ -248,6 +264,8 @@ export const OPEN_TABLE_RADIUS_M = 1_500;
 export const GUEST_TOKEN_BYTES = 24;
 /** Guest links expire this long after `meet_at`. */
 export const GUEST_LINK_TTL_AFTER_MEET_MS = 3 * 60 * 60_000;
+/** Characters a guest may type as their nickname, after trimming. */
+export const GUEST_NICKNAME_MAX = 12;
 
 // §9 Visits and stamps (arrival engine)
 /** Distance from a place point that counts as entering, in metres. */
@@ -680,6 +698,14 @@ export const SSE_PING_MS = 15_000;
 export const SSE_RECONNECT_INACTIVE_MS = 25_000;
 /** `place.changed` is coalesced to at most one event per place per this window. */
 export const PLACE_CHANGED_COALESCE_MS = 2_000;
+
+// System jobs
+/** How often the in-process job runner polls for due jobs, in ms. */
+export const JOB_POLL_MS = 5_000;
+/** Attempts a job gets before it is marked failed. */
+export const JOB_MAX_ATTEMPTS = 3;
+/** Delay before a failed job is retried, in ms. */
+export const JOB_RETRY_DELAY_MS = 30_000;
 
 // §22 Account
 /** The display name a deleted profile's tombstone carries. */

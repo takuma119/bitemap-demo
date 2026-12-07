@@ -1,4 +1,5 @@
-import { check, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 import { users } from './accounts';
 import { JOB_STATUSES } from '../enums';
@@ -41,6 +42,8 @@ export const jobs = sqliteTable(
     kind: text('kind').notNull(),
     runAt: integer('run_at').notNull(),
     payload: text('payload', { mode: 'json' }).$type<unknown>().notNull(),
+    /** Optional key that lets a pending job be replaced instead of duplicated. */
+    dedupeKey: text('dedupe_key'),
     status: text('status', { enum: JOB_STATUSES }).notNull(),
     attempts: integer('attempts').notNull(),
     lastError: text('last_error'),
@@ -48,6 +51,9 @@ export const jobs = sqliteTable(
   },
   (table) => [
     index('jobs_status_run_at_idx').on(table.status, table.runAt),
+    uniqueIndex('jobs_kind_dedupe_pending')
+      .on(table.kind, table.dedupeKey)
+      .where(sql`${table.status} = 'pending' AND ${table.dedupeKey} IS NOT NULL`),
     check('jobs_status_check', enumCheck(table.status, JOB_STATUSES)),
   ],
 );

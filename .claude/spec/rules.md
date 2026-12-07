@@ -187,6 +187,71 @@ The latest unreported stamp comment at the place. Otherwise a true template: 「
 
 Only friends can be invited by user id (by the host or joined members). Pending until accepted, declined or `meet_at` (expired). 「還剩 N 小時」 counts to `meet_at`.
 
+### 8.9 Meal API behaviour (lead, 2026-12-07, WP4.2)
+
+Wire shapes live in `packages/shared/src/meals-api.ts`; error messages in `MEAL_ERRORS`.
+
+**Callers and visibility**
+- The caller is the signed-in user (`u:<id>`), else the guest cookie's guest (`g:<id>`, scoped to its one meal). A signed-in user's guest cookie is ignored.
+- Member = `meal_members.status = 'joined'`. `get`, `deck`, `swipe`, `leave`, `setEta`, `claimArrival` need a joined member. Anyone else (stranger, pending invitee, requester, left/declined member, a guest of another meal, unknown id) gets `NOT_FOUND` `MEAL_NOT_FOUND`, identical to a nonexistent id.
+- Host only (`update`, `redeal`, `decideNow` (D9), `cancel`, `approveJoin`): a joined non-host gets `FORBIDDEN` `MEAL_HOST_ONLY`; non-members 404.
+- `invite`, `createInviteLink`: joined user members. Guests may call only `meals.get/deck/swipe/leave/setEta/claimArrival` (their meal), `conversations.list/messages/send/markRead` (their meal's chat only; DMs and other chats 404) and `events.stream`; every user procedure answers a guest 401.
+- Members are identified on the wire by `ref` = the first 16 chars of base64url(HMAC-SHA256(`keys.mealRef`, `${mealId}|${memberKey}`)). `userId` appears only for me and for the viewer's friends. Open-table hosts, requesters and seats show the daily alias (§4) and creature, never a name or user id before joining. In meal chats `senderKey` is the sender's `ref`.
+
+**Create**
+- `meetAt` must pass `meetAtValid` (`MEAL_MEET_AT`). Mode `fixed` needs an active `placeId` → state `decided`, kind `fixed`, `decided_at = now`; mode `swipe` with a place → `MEAL_PLACE_REQUIRED`. `womenOnly` needs host gender 女, `sameSchoolOnly` a verified school (`MEAL_OPTION_NOT_ALLOWED`).
+- Title `autoMealTitle(meetAt, 1 + invited)`; the host may rename. One transaction: meal, host member, food filters, meal conversation (host as member), invites, jobs.
+- Invitees (create and `invite`): a friend of the inviter, no block either way with any joined member, not joined, no pending invite, and pending invites ≤ capacity − joined. Others are skipped silently (`skipped`, no reason).
+
+**Invites (§8.8)**: `invitesForMe` = pending invites to me, meal `choosing`/`decided`, `meet_at > now`, no block with any joined member, mock hidden per 示範資料; `hoursLeft = ceil((meet_at − now) / 1 h)`. `respondInvite` on an invite that isn't mine, isn't pending, or crosses a block → 404 `MEAL_INVITE_GONE`; accept when full → 409 `MEAL_FULL` (stays pending).
+
+**Joining (any path)**: member row `joined` (a re-join after leaving reuses the row: `joined_at = now`, swipe progress cleared), conversation member (`left_at` cleared), system line 「{name} 加入了」.
+
+**Guest links**: `createInviteLink` makes a new 24-byte base64url token per call (sha256 in `meal_links`), expiring at `meet_at + 3 h`. `guest.preview`/`join` with an unknown or expired token or a meal not `choosing`/`decided` → 404 `GUEST_LINK_INVALID`; full → 409 `MEAL_FULL`. Anonymous: nickname required (`GUEST_NICKNAME`), creates `meal_guests` (species/colour picked deterministically from the guest id), member `g:<id>`, sets `bm_gst`, `as:'guest'`. Signed in: joins as a user member, `as:'user'` (idempotent when already joined); a block with any joined member → 404 `GUEST_LINK_INVALID`.
+
+**Deck (§8.3–8.4)**
+- The first `deck` call of a round generates it; concurrent first calls give one candidate set. Frozen afterwards. Stored per card: position, place, `why`, `score` (`deckScore` at generation).
+- Inputs: walk from the meet point (`walkMinutes` of the haversine metres), `openAtMeet` from `place_hours` at `meet_at` (no hours → null), `revisitScore` = `place_stats.score` (0 when missing), rating, familiar = a joined user member has a counted visit there within 60 days, tasteShare over joined user members (guests excluded; 0 when none). Earlier rounds' places are excluded; `fewMatches` when < 3 cards.
+- Why line: the latest counted, not hidden visit comment at the place; else the first true of 「{price_max} 內吃飽」, 「步行 {n} 分」, 「營業到 {HH:MM}」; else null.
+- `friendSignal`: a friend of the caller with a counted visit there within 7 days → `{kind:'visited', name}`. Likes are never shown before the caller finishes (tally rule), so v5's 「{friend}也想吃」 is not served.
+- `filtersLocked` once round 1 exists: `update` of foodKeys/budgetMax → 409 `MEAL_FILTERS_LOCKED` (title stays editable).
+
+**Swipe and decide**
+- `swipe` only while `choosing` (409 `MEAL_STATE`), current-round candidates only (`MEAL_NOT_CANDIDATE`); a re-swipe updates the row; done = a swipe for every current-round card (`swipe_done_at`).
+- After a swipe or a leave: every joined member done and ≥ 2 joined → `decide(all_finished)`. Host `decideNow` → `host_now`; the deadline job → `deadline`. A round without cards is generated first. Scores = stored candidate scores; secret = `keys.roulette.toString('hex')`; `decidedAt = now`. Commits only through `commitDecision`/`commitRedeal`.
+- Kind `redeal` → `commitRedeal`, next round generated lazily. Host `redeal`: only while `choosing` with the current round generated; round ≥ `DECK_MAX_ROUNDS` → 409 `MEAL_REDEAL_CAP`.
+- `decideNow` on a decided meal returns the stored decision (no events). No candidates even after widening → the meal is cancelled with 「附近找不到符合的店，飯局取消了」. Decision system line 「就吃 {place}！」.
+- `tally` is served iff I'm done with the current round or the state isn't `choosing`: likes from joined members, places with ≥ 1 like, likes desc then position.
+
+**Leave and cancel**: leave → `left`, conversation `left_at`, `afterLeave` hand-off; no signed-in member left → cancelled; line 「{name} 離開了」. `cancel` (host): any state but `done`/`cancelled` (409 `MEAL_STATE`); pending invites → `expired`.
+
+**Open tables (§8.7)**
+- Visible to viewer V: `open_to_nearby`, `choosing`/`decided`, `now < meet_at ≤ now + 24 h`, no block between V and any joined member, mock rules. `joinable` also needs the meet point ≤ 1.5 km from `(lat,lng)`, not full, V eligible and not joined (`myStatus: 'requested'` while pending). `table` shows ineligible or full tables with the reason (checked in the order state, full, women_only, same_school); invisible → 404.
+- Eligibility: women-only → V's gender 女; same-school → V and the host verified at the same school.
+- `requestJoin`: invisible → 404; joined → 409 `MEAL_ALREADY_MEMBER`; pending → `requested` (idempotent, no events); declined before → 409 `MEAL_REQUEST_DECLINED`; no 見面之前 ack → 412 `MEAL_RULES_ACK`; ineligible → 403 `MEAL_INELIGIBLE`; full → 409 `MEAL_FULL`; approval → `requested`, else join. `approveJoin`: `ref` must be a pending request (else 404); approve when full → 409.
+- `table.host.name` = the display name for a friend, else the daily alias; `reliability` stays null until WP5.3.
+
+**Arrival (§11.2)**: `claimArrival`: not decided → `not_decided`; `now ∉ [meet_at − 30 min, meet_at + 90 min]` → `window`; a user with no fix in the presence store → `no_fix`, latest fix > 150 m from the place → `too_far`; guests skip the distance. Accepted: `arrived_at = now`, method `manual`, line 「{name} 到了」; repeat → the stored time, no events. 成局 is WP5.3. `setEta` stores `eta_min`, `eta_at = now` (null clears).
+
+**Lists**: `listMine` = meals I've joined, `choosing`/`decided`/`done`, `meet_at > now − 12 h`, mock hidden per 示範資料, by last activity (last message, else `updated_at`) desc.
+
+**Jobs** (generic runner `apps/server/src/jobs/runner.ts`, 5 s poll, `dedupe_key = mealId`): `meal.deadline` at `meet_at` (choosing → decide), `meal.window_close` at `meet_at + 90 min` (decided → expired), `meal.invites_expire` at `meet_at` (pending invites → expired). Scheduled at create and by the starter pack; a boot hook adds missing jobs for every `choosing`/`decided` meal, and overdue ones run on the first poll. Handlers re-check state, so duplicates and late runs are no-ops. In-app notification rows wait for WP6.1.
+
+**Events: exactly one per transition.** Members = joined members after the transition (users by user id, guests by hub key `g:<guestId>`) plus the member whose own status changed (leaver, declined requester). Every transition bumps `version` and sends each recipient exactly one `meal.changed {mealId, version}` with the final version, after commit. Extras:
+
+| Transition | Extra events |
+|---|---|
+| create | (meal.changed to the host) + 1 `invite` per invitee |
+| invite | 1 `invite` per new invitee |
+| accept invite, join, guest join, approve, leave, arrival accepted | 1 system `message` per conversation member |
+| requestJoin with approval | meal.changed to the host only |
+| decline request | meal.changed to host and requester |
+| decision (any trigger) | 1 `meal.decided` per member + 1 system `message` |
+| cancel | 1 `invite` per pending invitee |
+| invites expire | 1 `invite` per invitee; meal.changed only if ≥ 1 expired |
+
+Swipe, redeal, update, setEta, decline invite and window close send only meal.changed. Nothing is sent for a lost race, an idempotent repeat, a no-op job or a rejected call. No payload carries the tally.
+
 ## 9. Visits and stamps (arrival engine) [test-first]
 
 | Constant | Value |

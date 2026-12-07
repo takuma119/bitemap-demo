@@ -19,6 +19,7 @@ export * from './intents';
 export * from './intents-api';
 export * from './levels';
 export * from './meals';
+export * from './meals-api';
 export * from './people-api';
 export * from './places-api';
 export * from './precise-api';

@@ -28,6 +28,7 @@ import {
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
+import { createJobRunner, type JobRunner } from './jobs/runner';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
@@ -70,12 +71,19 @@ export interface BuildAppOptions {
    * `manual` creates one tests tick by hand, `auto` also starts it on ready.
    */
   mockDriver?: 'off' | 'manual' | 'auto';
+  /**
+   * Generic job runner mode: `manual` (default) schedules and runs only when a
+   * caller calls `runDue`, `auto` also boots and polls on ready.
+   */
+  jobs?: 'manual' | 'auto';
 }
 
 declare module 'fastify' {
   interface FastifyInstance {
     /** The in-process mock driver, or null when `mockDriver` is `off`. */
     mockDriver: MockDriver | null;
+    /** The generic job runner (always present; polling only in `auto`). */
+    jobs: JobRunner;
   }
 }
 
@@ -125,6 +133,18 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       h.close();
     });
   }
+  const jobsMode = opts.jobs ?? 'manual';
+  const jobs = createJobRunner({ h, clock, log: app.log });
+  app.decorate('jobs', jobs);
+  if (jobsMode === 'auto') {
+    app.addHook('onReady', () => {
+      jobs.start();
+    });
+  }
+  app.addHook('onClose', () => {
+    jobs.stop();
+  });
+
   const mockDriverMode = opts.mockDriver ?? 'off';
   const mockDriver =
     mockDriverMode === 'off'
