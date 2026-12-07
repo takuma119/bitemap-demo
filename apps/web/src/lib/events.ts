@@ -119,8 +119,11 @@ export const eventHandlers: EventHandlers = {
   request: () => {
     /* WP3.4: bump the message-request badge */
   },
-  friend: () => {
-    /* WP3.5: refetch friends */
+  friend: (queryClient) => {
+    // WP3.5: an accepted request or a new request changes every friends view.
+    for (const procedure of ['list', 'overview', 'incoming', 'suggestions']) {
+      void queryClient.invalidateQueries({ queryKey: [['friends', procedure]] });
+    }
   },
   invite: () => {
     /* WP4.2: refetch the invites list */

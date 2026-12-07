@@ -70,7 +70,10 @@ export function createTestDb(): DbHandle {
 }
 
 /** Deletes `path` (and its -wal/-shm sidecars), migrates, then seeds. */
-export function resetDb(path: string, opts?: { seed?: 'none' | 'base' | 'parity' | 'mock' }): void {
+export function resetDb(
+  path: string,
+  opts?: { seed?: 'none' | 'base' | 'parity' | 'parity-friends' | 'mock' },
+): void {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('refusing to reset the database while NODE_ENV=production');
   }
@@ -83,8 +86,14 @@ export function resetDb(path: string, opts?: { seed?: 'none' | 'base' | 'parity'
   try {
     migrateDb(handle);
     const seed = opts?.seed ?? 'base';
-    if (seed === 'base' || seed === 'parity' || seed === 'mock') seedBase(handle);
-    if (seed === 'parity') seedParity(handle);
+    if (seed === 'base' || seed === 'parity' || seed === 'parity-friends' || seed === 'mock') {
+      seedBase(handle);
+    }
+    if (seed === 'parity' || seed === 'parity-friends') {
+      // `parity-friends` adds the WP3.5 friends parity rows on top of the
+      // seven-person v5 world the committed seed test reproduces.
+      seedParity(handle, { friends: seed === 'parity-friends' });
+    }
     if (seed === 'mock') seedMock(handle, { now: Date.now() });
   } finally {
     handle.close();

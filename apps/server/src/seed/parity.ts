@@ -36,6 +36,7 @@ import {
 } from '../db/schema';
 import { seedBase } from './base';
 import { seedParityBrowse } from './parity-browse';
+import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
 import { SCHOOL, TOWN } from '../../seed/town';
 
@@ -393,7 +394,7 @@ function parityLedger(): LedgerSeed[] {
 }
 
 /** The v5 world: people, places, meals, chats and invites at fixed times. */
-export function seedParity(h: DbHandle): void {
+export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void {
   const existingTown = h.db
     .select({ id: towns.id })
     .from(towns)
@@ -1147,6 +1148,11 @@ export function seedParity(h: DbHandle): void {
 
     // WP2.4 browse parity: friend stamps and nearby intents (add rows only).
     seedParityBrowse(tx, PARITY_NOW_MS);
+
+    // WP3.5 friends parity: 一起吃過 counts and the co-arrival suggestion.
+    // Off by default: the committed seed test reproduces exactly kit.js's
+    // seven people, so the parity e2e instance opts in with `parity-friends`.
+    if (opts.friends === true) seedParityFriends(tx, PARITY_NOW_MS);
   });
 }
 

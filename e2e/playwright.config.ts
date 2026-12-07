@@ -139,7 +139,9 @@ export default defineConfig({
     },
     {
       command:
-        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:parity && pnpm --filter @bitemap/server exec tsx src/index.ts',
+        // `seed:parity-friends` is `seed:parity` plus WP3.5's friends rows
+        // (the committed seed test still pins the seven-person v5 world).
+        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:parity-friends && pnpm --filter @bitemap/server exec tsx src/index.ts',
       url: parityHealthURL,
       reuseExistingServer: false,
       timeout: 90_000,

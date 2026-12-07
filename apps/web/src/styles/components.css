@@ -969,11 +969,21 @@
   outline: none;
   padding: 0;
   color: var(--c-ink);
+  /* Form controls do not inherit type; keep v5's `.search` glyphs. */
+  font-family: inherit;
   font-size: 15px;
   font-weight: 600;
+  line-height: inherit;
 }
 .bm-search-input::placeholder {
   color: var(--c-ink-3);
+  font-weight: 400;
+}
+/* WP3.5: v5's friends search text is regular weight, unlike map search. */
+.bm-friends-search {
+  font-weight: 400;
+}
+.bm-friends-search::placeholder {
   font-weight: 400;
 }
 .bm-search-back {
@@ -4018,4 +4028,77 @@
   margin: 0;
   font-size: 15px;
   line-height: 1.5;
+}
+/* WP3.5 好友與邀請: search hit, incoming requests, skeleton */
+.bm-friend-result {
+  gap: 12px;
+}
+.bm-friend-result .tx,
+.bm-friend-line .tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bm-friend-result .tx b,
+.bm-friend-line .tx b {
+  font-size: 16px;
+}
+.bm-friend-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bm-friend-actions {
+  display: flex;
+  gap: 8px;
+}
+.bm-friend-notfound {
+  margin: 2px;
+  font-size: 14px;
+}
+.bm-friend-skeleton .bm-skel-line:first-child {
+  width: 40%;
+}
+.bm-friend-skeleton .bm-skel-line + .bm-skel-line {
+  width: 70%;
+}
+.bm-friend-incoming {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* WP3.5 我的 QR: the code card, its scanner and the camera preview */
+.bm-qr {
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.bm-qr-code {
+  width: 224px;
+  height: 224px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--c-card);
+  box-shadow: inset 0 0 0 1.5px var(--c-line);
+}
+.bm-qr-code svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bm-qr-name {
+  font-size: 18px;
+}
+.bm-qr-scan {
+  align-items: center;
+  gap: 10px;
+}
+.bm-qr-camera {
+  width: 100%;
+  border-radius: 14px;
+  background: var(--c-inset);
+  aspect-ratio: 1;
+  object-fit: cover;
 }

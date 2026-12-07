@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { CHAT_SCREENS } from '../screens/chat';
+import { FRIENDS_SCREENS } from '../screens/friends';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
@@ -108,6 +109,27 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
       <div className="ph-view" data-screen={found.id}>
         <Screen />
       </div>
+    );
+  }
+
+  const FriendsScreen = FRIENDS_SCREENS[found.id];
+  if (FriendsScreen) {
+    return (
+      <>
+        <div className="ph-view" data-screen={found.id}>
+          <ScreenBoundary>
+            <FriendsScreen />
+          </ScreenBoundary>
+        </div>
+        {found.tab ? (
+          <AppTabBar
+            current={found.tab}
+            onSelect={(tab) => {
+              void navigate(TAB_TARGETS[tab]);
+            }}
+          />
+        ) : null}
+      </>
     );
   }
 

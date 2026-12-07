@@ -7,6 +7,7 @@ import { ScreenFrame } from './app/ScreenFrame';
 import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
 import { MapHost } from './map/MapHost';
+import { PendingQrAdd } from './screens/friends';
 import { OnboardingProvider } from './screens/onboarding';
 
 // The theme module sets `data-parity` from `?parity=1` before this module runs.
@@ -31,6 +32,7 @@ function MapLayout() {
   return (
     <MapHost visible={screenId !== undefined && isMapScreen(screenId)} screenId={screenId}>
       <Outlet />
+      <PendingQrAdd />
     </MapHost>
   );
 }

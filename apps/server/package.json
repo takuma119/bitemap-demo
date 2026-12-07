@@ -17,6 +17,7 @@
     "seed:base": "tsx scripts/seed-base.ts",
     "seed:mock": "tsx scripts/seed-mock.ts",
     "seed:parity": "tsx scripts/seed-parity.ts",
+    "seed:parity-friends": "tsx scripts/seed-parity-friends.ts",
     "place:mock": "tsx scripts/place-mock-places.ts"
   },
   "dependencies": {
