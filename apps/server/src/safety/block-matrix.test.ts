@@ -371,6 +371,214 @@ describe.each(DIRECTIONS)('§5 block matrix: $label', (direction) => {
 });
 
 describe('§5 block matrix: features that do not exist yet', () => {
-  it.todo('rejects invites and join requests across a block (Phase 4 meals)');
+  describe.each(DIRECTIONS)('Phase 4 meals ($label)', (direction) => {
+    interface MealValues {
+      [column: string]: string | number | null;
+    }
+
+    function insertMeal(
+      rig: Rig,
+      hostId: string,
+      overrides: { meetAt?: number; state?: string; openToNearby?: number } = {},
+    ): string {
+      const id = nextId();
+      const values: MealValues = {
+        id,
+        host_user_id: hostId,
+        title: '封鎖測試飯局',
+        meet_at: overrides.meetAt ?? NOW + 3_600_000,
+        meet_lat: GATE.lat,
+        meet_lng: GATE.lng,
+        meet_label: '校門口',
+        meet_spot_id: null,
+        mode: 'swipe',
+        place_id: null,
+        state: overrides.state ?? 'choosing',
+        budget_max: null,
+        open_to_nearby: overrides.openToNearby ?? 1,
+        approval_required: 0,
+        women_only: 0,
+        same_school_only: 0,
+        capacity: 5,
+        deck_round: 1,
+        decided_at: null,
+        decision_kind: null,
+        roulette_seed: null,
+        spin_start_at: null,
+        done_at: null,
+        is_mock: 0,
+        updated_at: NOW,
+        version: 1,
+        created_at: NOW,
+      };
+      const keys = Object.keys(values);
+      rig.h.sqlite
+        .prepare(
+          `INSERT INTO meals (${keys.map((key) => `"${key}"`).join(', ')}) VALUES (${keys
+            .map(() => '?')
+            .join(', ')})`,
+        )
+        .run(...keys.map((key) => values[key] ?? null));
+      return id;
+    }
+
+    function insertMember(rig: Rig, mealId: string, userId: string, role = 'member'): void {
+      rig.h.sqlite
+        .prepare(
+          `INSERT INTO meal_members
+             (meal_id, member_key, user_id, guest_id, role, status, joined_at,
+              swipe_done_at, eta_min, eta_at, arrived_at, arrival_method, created_at)
+           VALUES (?, ?, ?, NULL, ?, 'joined', ?, NULL, NULL, NULL, NULL, NULL, ?)`,
+        )
+        .run(mealId, `u:${userId}`, userId, role, NOW, NOW);
+    }
+
+    function insertChat(rig: Rig, mealId: string, userIds: readonly string[]): void {
+      const conversationId = nextId();
+      rig.h.sqlite
+        .prepare(
+          `INSERT INTO conversations (id, kind, meal_id, dm_key, last_message_at, created_at)
+           VALUES (?, 'meal', ?, NULL, ?, ?)`,
+        )
+        .run(conversationId, mealId, NOW, NOW);
+      for (const userId of userIds) {
+        rig.h.sqlite
+          .prepare(
+            `INSERT INTO conversation_members
+               (conversation_id, member_key, last_read_message_id, muted, joined_at, left_at, created_at)
+             VALUES (?, ?, NULL, 0, ?, NULL, ?)`,
+          )
+          .run(conversationId, `u:${userId}`, NOW, NOW);
+      }
+    }
+
+    function insertInvite(rig: Rig, mealId: string, fromId: string, toId: string): string {
+      const id = nextId();
+      rig.h.sqlite
+        .prepare(
+          `INSERT INTO meal_invites
+             (id, meal_id, from_user_id, to_user_id, note, status, responded_at, created_at)
+           VALUES (?, ?, ?, ?, NULL, 'pending', NULL, ?)`,
+        )
+        .run(id, mealId, fromId, toId, NOW);
+      return id;
+    }
+
+    function ack(rig: Rig, userId: string): void {
+      rig.h.sqlite
+        .prepare('UPDATE profiles SET table_rules_ack_at = ? WHERE user_id = ?')
+        .run(NOW, userId);
+    }
+
+    it('skips invites between the pair after the block, both ways', async () => {
+      const pair = await makePair();
+      const { rig } = pair;
+      addFriend(rig.h, pair.x, pair.y, NOW - DAY_MS);
+      await applyBlock(pair, direction);
+
+      const xMeal = insertMeal(rig, pair.x);
+      insertMember(rig, xMeal, pair.x, 'host');
+      insertChat(rig, xMeal, [pair.x]);
+      const fromX = readData<{ invited: string[]; skipped: string[] }>(
+        await mutateRaw(rig, pair.cookieX, 'meals.invite', {
+          id: xMeal,
+          userIds: [pair.y],
+        }),
+      );
+      expect(fromX.invited).not.toContain(pair.y);
+      expect(fromX.skipped).toContain(pair.y);
+
+      const yMeal = insertMeal(rig, pair.y);
+      insertMember(rig, yMeal, pair.y, 'host');
+      insertChat(rig, yMeal, [pair.y]);
+      const fromY = readData<{ invited: string[]; skipped: string[] }>(
+        await mutateRaw(rig, pair.cookieY, 'meals.invite', {
+          id: yMeal,
+          userIds: [pair.x],
+        }),
+      );
+      expect(fromY.invited).not.toContain(pair.x);
+      expect(fromY.skipped).toContain(pair.x);
+
+      const rows = rig.h.sqlite
+        .prepare('SELECT to_user_id FROM meal_invites WHERE meal_id IN (?, ?)')
+        .all(xMeal, yMeal) as Array<{ to_user_id: string }>;
+      expect(rows).toEqual([]);
+    });
+
+    it('drops a pending pre-block invite and answers MEAL_INVITE_GONE', async () => {
+      const pair = await makePair();
+      const { rig } = pair;
+      const mealId = insertMeal(rig, pair.x);
+      insertMember(rig, mealId, pair.x, 'host');
+      insertChat(rig, mealId, [pair.x]);
+      const inviteId = insertInvite(rig, mealId, pair.x, pair.y);
+
+      await applyBlock(pair, direction);
+
+      const listed = readData<{ items: Array<{ inviteId: string }> }>(
+        await queryRaw(rig, pair.cookieY, 'meals.invitesForMe', {}),
+      );
+      expect(listed.items.some((item) => item.inviteId === inviteId)).toBe(false);
+
+      const response = await mutateRaw(rig, pair.cookieY, 'meals.respondInvite', {
+        inviteId,
+        action: 'accept',
+      });
+      expect(response.statusCode).toBe(404);
+      expect(trpcError(response)).toEqual({
+        httpStatus: 404,
+        code: 'NOT_FOUND',
+        message: '這個邀請已經不在了',
+      });
+    });
+
+    it('hides an open table whose member is blocked and answers like a nonexistent meal', async () => {
+      const pair = await makePair();
+      const { rig } = pair;
+      const sides = await applyBlock(pair, direction);
+      ack(rig, sides.blockerId);
+
+      const hostId = addUser(rig.h);
+      const mealId = insertMeal(rig, hostId);
+      insertMember(rig, mealId, hostId, 'host');
+      insertMember(rig, mealId, sides.blockedId);
+      insertChat(rig, mealId, [hostId, sides.blockedId]);
+
+      const joinable = readData<{ tables: Array<{ id: string }> }>(
+        await queryRaw(rig, sides.cookieBlocker, 'meals.joinable', {
+          lat: GATE.lat,
+          lng: GATE.lng,
+        }),
+      );
+      expect(joinable.tables.some((table) => table.id === mealId)).toBe(false);
+
+      const missingId = nextId();
+      const table = await queryRaw(rig, sides.cookieBlocker, 'meals.table', { id: mealId });
+      const missingTable = await queryRaw(rig, sides.cookieBlocker, 'meals.table', {
+        id: missingId,
+      });
+      expect(table.statusCode).toBe(404);
+      expect(trpcError(table)).toEqual(trpcError(missingTable));
+
+      const request = await mutateRaw(rig, sides.cookieBlocker, 'meals.requestJoin', {
+        id: mealId,
+      });
+      expect(request.statusCode).toBe(404);
+      expect(trpcError(request)).toEqual({
+        httpStatus: 404,
+        code: 'NOT_FOUND',
+        message: '找不到這個飯局',
+      });
+
+      const strangerId = addUser(rig.h);
+      const strangerCookie = await signIn(rig, strangerId);
+      ack(rig, strangerId);
+      const strangerMissing = await mutateRaw(rig, strangerCookie, 'meals.requestJoin', {
+        id: missingId,
+      });
+      expect(trpcError(request)).toEqual(trpcError(strangerMissing));
+    });
+  });
   it.todo('excludes blocked pairs from 餐客榜 (Phase 5 rank)');
 });

@@ -207,7 +207,7 @@ Wire shapes live in `packages/shared/src/meals-api.ts`; error messages in `MEAL_
 
 **Joining (any path)**: member row `joined` (a re-join after leaving reuses the row: `joined_at = now`, swipe progress cleared), conversation member (`left_at` cleared), system line 「{name} 加入了」.
 
-**Guest links**: `createInviteLink` makes a new 24-byte base64url token per call (sha256 in `meal_links`), expiring at `meet_at + 3 h`. `guest.preview`/`join` with an unknown or expired token or a meal not `choosing`/`decided` → 404 `GUEST_LINK_INVALID`; full → 409 `MEAL_FULL`. Anonymous: nickname required (`GUEST_NICKNAME`), creates `meal_guests` (species/colour picked deterministically from the guest id), member `g:<id>`, sets `bm_gst`, `as:'guest'`. Signed in: joins as a user member, `as:'user'` (idempotent when already joined); a block with any joined member → 404 `GUEST_LINK_INVALID`.
+**Guest links**: `createInviteLink` makes a new 24-byte base64url token per call (sha256 in `meal_links`), expiring at `meet_at + 3 h`. `guest.preview`/`join` with an unknown or expired token or a meal not `choosing`/`decided` → 404 `GUEST_LINK_INVALID`; full → 409 `MEAL_FULL`. Anonymous: nickname required (missing → 400 `GUEST_NICKNAME`; blank or over 12 chars is a schema 400), creates `meal_guests` (species/colour picked deterministically from the guest id), member `g:<id>`, sets `bm_gst`, `as:'guest'`. Signed in: joins as a user member, `as:'user'` (idempotent when already joined); a block with any joined member → 404 `GUEST_LINK_INVALID`.
 
 **Deck (§8.3–8.4)**
 - The first `deck` call of a round generates it; concurrent first calls give one candidate set. Frozen afterwards. Stored per card: position, place, `why`, `score` (`deckScore` at generation).
@@ -227,8 +227,8 @@ Wire shapes live in `packages/shared/src/meals-api.ts`; error messages in `MEAL_
 
 **Open tables (§8.7)**
 - Visible to viewer V: `open_to_nearby`, `choosing`/`decided`, `now < meet_at ≤ now + 24 h`, no block between V and any joined member, mock rules. `joinable` also needs the meet point ≤ 1.5 km from `(lat,lng)`, not full, V eligible and not joined (`myStatus: 'requested'` while pending). `table` shows ineligible or full tables with the reason (checked in the order state, full, women_only, same_school); invisible → 404.
-- Eligibility: women-only → V's gender 女; same-school → V and the host verified at the same school.
-- `requestJoin`: invisible → 404; joined → 409 `MEAL_ALREADY_MEMBER`; pending → `requested` (idempotent, no events); declined before → 409 `MEAL_REQUEST_DECLINED`; no 見面之前 ack → 412 `MEAL_RULES_ACK`; ineligible → 403 `MEAL_INELIGIBLE`; full → 409 `MEAL_FULL`; approval → `requested`, else join. `approveJoin`: `ref` must be a pending request (else 404); approve when full → 409.
+- Eligibility: women-only → V's gender 女; same-school → V and the host verified at the same school. `table.seats` = one anonymous `{species, colour}` per joined member (the client draws the empty seats).
+- `requestJoin`: invisible → 404; joined → 409 `MEAL_ALREADY_MEMBER`; pending → `requested` (idempotent, no events); declined before → 409 `MEAL_REQUEST_DECLINED`; no 見面之前 ack → 412 `MEAL_RULES_ACK`; then the `table` checks in their order: full → 409 `MEAL_FULL`, women-only/same-school → 403 `MEAL_INELIGIBLE`; approval → `requested`, else join. The 1.5 km radius limits `joinable` only (`table` and `requestJoin` ignore distance). `approveJoin`: `ref` must be a pending request (else 404); approve when full → 409.
 - `table.host.name` = the display name for a friend, else the daily alias; `reliability` stays null until WP5.3.
 
 **Arrival (§11.2)**: `claimArrival`: not decided → `not_decided`; `now ∉ [meet_at − 30 min, meet_at + 90 min]` → `window`; a user with no fix in the presence store → `no_fix`, latest fix > 150 m from the place → `too_far`; guests skip the distance. Accepted: `arrived_at = now`, method `manual`, line 「{name} 到了」; repeat → the stored time, no events. 成局 is WP5.3. `setEta` stores `eta_min`, `eta_at = now` (null clears).
@@ -237,7 +237,7 @@ Wire shapes live in `packages/shared/src/meals-api.ts`; error messages in `MEAL_
 
 **Jobs** (generic runner `apps/server/src/jobs/runner.ts`, 5 s poll, `dedupe_key = mealId`): `meal.deadline` at `meet_at` (choosing → decide), `meal.window_close` at `meet_at + 90 min` (decided → expired), `meal.invites_expire` at `meet_at` (pending invites → expired). Scheduled at create and by the starter pack; a boot hook adds missing jobs for every `choosing`/`decided` meal, and overdue ones run on the first poll. Handlers re-check state, so duplicates and late runs are no-ops. In-app notification rows wait for WP6.1.
 
-**Events: exactly one per transition.** Members = joined members after the transition (users by user id, guests by hub key `g:<guestId>`) plus the member whose own status changed (leaver, declined requester). Every transition bumps `version` and sends each recipient exactly one `meal.changed {mealId, version}` with the final version, after commit. Extras:
+**Events: exactly one per transition.** Members = joined members after the transition (users by user id, guests by hub key `g:<guestId>`) plus the member whose own status changed (leaver, declined requester). Every transition bumps `version` by exactly 1 and sends each recipient exactly one `meal.changed {mealId, version}` with the final version, after commit. One call is one transition: a swipe (or leave) that completes the round and triggers the decision or redeal bumps the version once in total. Extras:
 
 | Transition | Extra events |
 |---|---|
