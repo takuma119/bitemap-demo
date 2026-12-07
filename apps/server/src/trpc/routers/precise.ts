@@ -16,7 +16,13 @@ export const preciseRouter = router({
   active: userProcedure
     .output(preciseActiveOutput)
     .query(({ ctx }) =>
-      preciseActive(ctx.h, ctx.presence, ctx.userId, Math.trunc(ctx.clock.now())),
+      preciseActive(
+        ctx.h,
+        ctx.presence,
+        ctx.userId,
+        Math.trunc(ctx.clock.now()),
+        ctx.mockWorld ?? true,
+      ),
     ),
 
   start: userProcedure
@@ -30,6 +36,7 @@ export const preciseRouter = router({
         userId: ctx.userId,
         friendIds: input.friendIds,
         duration: input.duration,
+        mockWorld: ctx.mockWorld ?? true,
         ...(input.mealId === undefined ? {} : { mealId: input.mealId }),
       }),
     ),

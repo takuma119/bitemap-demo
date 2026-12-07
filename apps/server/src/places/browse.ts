@@ -452,6 +452,7 @@ export function loadSocialLines(
       meetAt: meals.meetAt,
       openToNearby: meals.openToNearby,
       state: meals.state,
+      isMock: meals.isMock,
     })
     .from(meals)
     .where(
@@ -499,6 +500,8 @@ export function loadSocialLines(
       if (row.placeId === null) continue;
       if (social.blockedIds.has(row.hostUserId)) continue;
       if (mockHosts.has(row.hostUserId)) continue;
+      // Starter-pack and other `is_mock` meals can be hosted by a real user.
+      if (!social.mockVisible && row.isMock) continue;
       const visible =
         row.openToNearby || social.friendIds.has(row.hostUserId) || myMeals.has(row.id);
       if (!visible) continue;
@@ -709,6 +712,7 @@ export function pickHint(
       meetAt: meals.meetAt,
       hostUserId: meals.hostUserId,
       openToNearby: meals.openToNearby,
+      isMock: meals.isMock,
       id: meals.id,
     })
     .from(meals)
@@ -751,6 +755,7 @@ export function pickHint(
     }
     for (const row of meal) {
       if (mockHosts.has(row.hostUserId)) continue;
+      if (social !== null && !social.mockVisible && row.isMock) continue;
       if (social !== null && social.blockedIds.has(row.hostUserId)) continue;
       const visible =
         row.openToNearby ||

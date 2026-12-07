@@ -129,7 +129,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const mockDriver =
     mockDriverMode === 'off'
       ? null
-      : createMockDriver({ h, clock, hub, presence, keys, mockWorld });
+      : createMockDriver({ h, clock, hub, presence, keys, mockWorld, log: app.log });
   app.decorate('mockDriver', mockDriver);
   if (mockDriver !== null) {
     if (mockDriverMode === 'auto') {

@@ -31,6 +31,7 @@ import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { DbHandle } from '../db';
 import { mealMembers, meals, preciseShares, preciseShareTargets, profiles } from '../db/schema';
 import { createRuntimeIds } from '../ids';
+import { hidesMock, isMockUser } from '../mock/visibility';
 import type { PresenceFix, PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
 import {
@@ -229,7 +230,17 @@ function visiblePosition(
 }
 
 /** Throws when a target is not an eligible friend for a precise share. */
-function assertEligibleTarget(h: DbHandle, userId: string, friendId: string, now: number): void {
+function assertEligibleTarget(
+  h: DbHandle,
+  userId: string,
+  friendId: string,
+  now: number,
+  mockWorld: boolean,
+): void {
+  // 示範資料 off: a persona target is treated exactly like a non-friend.
+  if (hidesMock(h, userId, mockWorld) && isMockUser(h, friendId)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: PRECISE_ERRORS.notFriend });
+  }
   if (isBlockedEitherWay(h, userId, friendId)) {
     throw new TRPCError({ code: 'FORBIDDEN', message: PRECISE_ERRORS.notFriend });
   }
@@ -277,6 +288,8 @@ export interface StartPreciseInput {
   friendIds: string[];
   duration: PreciseDuration;
   mealId?: string;
+  /** `MOCK_WORLD`; `undefined` counts as on. */
+  mockWorld?: boolean;
 }
 
 /**
@@ -295,8 +308,9 @@ export function startPreciseShare(input: StartPreciseInput): PreciseStartOutput 
   }
 
   const startedAt = Math.trunc(input.clock.now());
+  const mockWorld = input.mockWorld ?? true;
   for (const friendId of friendIdsInput) {
-    assertEligibleTarget(h, userId, friendId, startedAt);
+    assertEligibleTarget(h, userId, friendId, startedAt, mockWorld);
   }
 
   let mealMeetAt: number | null = null;
@@ -416,7 +430,9 @@ export function preciseActive(
   presence: PresenceStore,
   userId: string,
   now: number,
+  mockWorld = true,
 ): PreciseActiveOutput {
+  const hides = hidesMock(h, userId, mockWorld);
   const [current] = activeSharesFor(h, userId, now);
   let mine: PreciseMine | null = null;
   if (current !== undefined) {
@@ -425,7 +441,8 @@ export function preciseActive(
       .from(preciseShareTargets)
       .innerJoin(profiles, eq(profiles.userId, preciseShareTargets.friendId))
       .where(eq(preciseShareTargets.shareId, current.id))
-      .all();
+      .all()
+      .filter((target) => !(hides && isMockUser(h, target.userId)));
     mine = {
       shareId: current.id,
       duration: durationOf(current),
@@ -469,6 +486,7 @@ export function preciseActive(
   const visible: PreciseVisible[] = [];
   for (const row of rows) {
     if (!friends.has(row.sharerId) || blocked.has(row.sharerId)) continue;
+    if (hides && isMockUser(h, row.sharerId)) continue;
     const { position, privacyZone } = visiblePosition(h, presence, row, now);
     visible.push({
       sharerId: row.sharerId,
