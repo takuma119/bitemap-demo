@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 import { chromiumFlags } from './chromium-flags';
+import {
+  MOCKWORLD_API_PORT,
+  MOCKWORLD_BASE_URL,
+  MOCKWORLD_WEB_PORT,
+} from './lib/mockworld-constants';
 import { PARITY_NOW_MS } from './lib/parity-data-constants';
 import {
   PRESENCE_API_PORT,
@@ -46,11 +51,15 @@ const contribHealthURL = `http://127.0.0.1:${contribApiPort}/healthz`;
 const presenceBaseURL = `http://127.0.0.1:${PRESENCE_WEB_PORT}`;
 const presenceHealthURL = `http://127.0.0.1:${PRESENCE_API_PORT}/healthz`;
 
+/** The mock-world journey: the in-process driver runs and the spec moves the clock. */
+const mockworldHealthURL = `http://127.0.0.1:${MOCKWORLD_API_PORT}/healthz`;
+
 /** A throwaway DB per port; `db:reset` (re)creates it before the server starts. */
 const e2eDbPath = join(tmpdir(), `bitemap-e2e-${apiPort}.db`);
 const parityDbPath = join(tmpdir(), `bitemap-e2e-${parityApiPort}.db`);
 const contribDbPath = join(tmpdir(), `bitemap-e2e-contrib-${contribApiPort}.db`);
 const presenceDbPath = join(tmpdir(), `bitemap-e2e-presence-${PRESENCE_API_PORT}.db`);
+const mockworldDbPath = join(tmpdir(), `bitemap-e2e-mockworld-${MOCKWORLD_API_PORT}.db`);
 
 function envWith(extra: Record<string, string>): Record<string, string> {
   const inherited = Object.entries(process.env).filter(
@@ -84,6 +93,7 @@ export default defineConfig({
         '**/place-contrib.spec.ts',
         '**/presence.spec.ts',
         '**/*.presence.spec.ts',
+        '**/*.mockworld.spec.ts',
       ],
       use: {
         launchOptions: { args: [...chromiumFlags] },
@@ -114,6 +124,18 @@ export default defineConfig({
       workers: 1,
       use: {
         baseURL: presenceBaseURL,
+        launchOptions: { args: [...chromiumFlags] },
+      },
+    },
+    {
+      // The mock-world journey: its server runs the in-process driver and the
+      // spec moves that server's clock, so the instance is isolated and runs
+      // one worker at a time.
+      name: 'mockworld',
+      testMatch: '**/*.mockworld.spec.ts',
+      workers: 1,
+      use: {
+        baseURL: MOCKWORLD_BASE_URL,
         launchOptions: { args: [...chromiumFlags] },
       },
     },
@@ -234,6 +256,35 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
       env: envWith({ WEB_PORT: PRESENCE_WEB_PORT, PORT: PRESENCE_API_PORT }),
+    },
+    {
+      // The mock-world instance is the only one that runs the in-process driver
+      // and keeps the real clock (the spec shifts it through /api/dev/clock).
+      command:
+        'pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts',
+      url: mockworldHealthURL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({
+        HOST: '127.0.0.1',
+        PORT: MOCKWORLD_API_PORT,
+        NODE_ENV: 'test',
+        DEV_AUTH: '1',
+        MOCK_DRIVER: 'on',
+        DB_PATH: mockworldDbPath,
+      }),
+    },
+    {
+      // The fifth Vite instance for this checkout also needs the lock bypass.
+      command: 'pnpm --filter @bitemap/web exec vite --bypass-lock',
+      url: MOCKWORLD_BASE_URL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({ WEB_PORT: MOCKWORLD_WEB_PORT, PORT: MOCKWORLD_API_PORT }),
     },
   ],
 });
