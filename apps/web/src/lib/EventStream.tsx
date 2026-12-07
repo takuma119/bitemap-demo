@@ -1,25 +1,40 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 
 import { createEventRouter } from './events';
 import { useTRPC } from './trpc';
+import { useViewer } from './useViewer';
 
-/** Opens the one SSE stream per tab once a session exists, and dispatches events. */
-export function EventStream(): null {
+/**
+ * Opens the one SSE stream per tab once a user or guest session exists, and
+ * dispatches events. The stream is keyed by the viewer so an anon → guest or
+ * guest → user change reconnects with the new cookie instead of keeping the
+ * old identity's subscription.
+ */
+export function EventStream(): ReactNode {
+  const viewer = useViewer();
+  const identity =
+    viewer.kind === 'user'
+      ? `u:${viewer.userId}`
+      : viewer.kind === 'guest'
+        ? `g:${viewer.mealId}:${viewer.nickname}`
+        : null;
+  if (identity === null) return null;
+  return <StreamForViewer key={identity} />;
+}
+
+/** The subscription itself; mounted once per viewer identity. */
+function StreamForViewer(): null {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const router = useMemo(() => createEventRouter(queryClient), [queryClient]);
-  // Gate the stream on the same session query the route guard uses, so a
-  // logout that clears the cache drops the subscription before it reconnects.
-  const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
-  const userId = session.data?.userId ?? null;
 
   useSubscription(
     trpc.events.stream.subscriptionOptions(
       {},
       {
-        enabled: userId !== null,
         onData: (event) => {
           if (isDebugLogging()) {
             const entry: { id: string; type: string; n?: number } = {

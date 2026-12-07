@@ -232,6 +232,16 @@ export function guestJoin(
   return { mealId: meal.id, as: 'guest' };
 }
 
+/** `guest.session` (§8.9): the guest cookie's meal and nickname, nothing else. */
+export function guestSession(ctx: Context): { mealId: string; nickname: string } | null {
+  if (ctx.guest === null || ctx.userId !== null) return null;
+  const row = ctx.h.sqlite
+    .prepare('SELECT nickname FROM meal_guests WHERE id = ?')
+    .get(ctx.guest.guestId) as { nickname: string } | undefined;
+  if (row === undefined) return null;
+  return { mealId: ctx.guest.mealId, nickname: row.nickname };
+}
+
 function guestCookieOptions(ctx: Context, meal: MealRow, now: number) {
   const remainingMs = meal.meetAt + GUEST_LINK_TTL_AFTER_MEET_MS - now;
   return {

@@ -10,6 +10,7 @@ import {
   withMessage,
   type MessagesPages,
 } from './chat-cache';
+import { emitMealDecided } from './meal-events';
 
 declare global {
   interface Window {
@@ -23,6 +24,20 @@ type EventOf<T extends ServerEvent['type']> = Extract<ServerEvent, { type: T }>;
 /** The prefix key tRPC builds for one `places` procedure (`trpc.*.queryKey()`). */
 function placesKey(procedure: string): QueryKey {
   return [['places', procedure]];
+}
+
+/** The prefix key tRPC builds for one `meals` procedure. */
+function mealsKey(procedure: string): QueryKey {
+  return [['meals', procedure]];
+}
+
+/** The cached queries for one `meals` procedure whose input carries `mealId`. */
+function mealQueryKeysFor(queryClient: QueryClient, procedure: string, mealId: string): QueryKey[] {
+  return queryClient
+    .getQueryCache()
+    .findAll({ queryKey: mealsKey(procedure) })
+    .filter((query) => JSON.stringify(query.queryKey[1] ?? null).includes(mealId))
+    .map((query) => query.queryKey);
 }
 
 /** Changes that make the map labels and place lists stale, not just the card. */
@@ -91,11 +106,29 @@ export const eventHandlers: EventHandlers = {
   notification: () => {
     /* WP6.1: prepend to the bell list and toast */
   },
-  'meal.changed': () => {
-    /* WP4.2: refetch meals.get when the version is newer */
+  'meal.changed': (queryClient, event) => {
+    // A `meals.get` already at this version (or newer) is current; refetching
+    // it would only flash the screen. Everything else about the meal moved.
+    for (const queryKey of mealQueryKeysFor(queryClient, 'get', event.mealId)) {
+      const cached = queryClient.getQueryData<{ version: number }>(queryKey);
+      if (cached !== undefined && cached.version >= event.version) continue;
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    }
+    for (const procedure of ['deck', 'table']) {
+      for (const queryKey of mealQueryKeysFor(queryClient, procedure, event.mealId)) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
+    }
+    void queryClient.invalidateQueries({ queryKey: mealsKey('listMine') });
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
   },
-  'meal.decided': () => {
-    /* WP4.2: route members to deck-win, roulette or chat */
+  'meal.decided': (queryClient, event) => {
+    for (const procedure of ['get', 'deck']) {
+      for (const queryKey of mealQueryKeysFor(queryClient, procedure, event.mealId)) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
+    }
+    emitMealDecided(event);
   },
   'meal.chengju': () => {
     /* WP5.3: show the chengju sheet */
@@ -130,8 +163,10 @@ export const eventHandlers: EventHandlers = {
       void queryClient.invalidateQueries({ queryKey: [['friends', procedure]] });
     }
   },
-  invite: () => {
-    /* WP4.2: refetch the invites list */
+  invite: (queryClient) => {
+    for (const procedure of ['invitesForMe', 'listMine', 'joinable']) {
+      void queryClient.invalidateQueries({ queryKey: mealsKey(procedure) });
+    }
   },
   visit: () => {
     /* WP5.2: drive the arrival and stamp screens */

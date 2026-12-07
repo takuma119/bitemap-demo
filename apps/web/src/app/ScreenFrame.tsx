@@ -8,6 +8,7 @@ import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { IntentScreen } from '../screens/map/IntentScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_OVERLAY_SCREENS, ME_SCREENS, SafetyContactScreen, SafetyScreen } from '../screens/me';
+import { MEAL_SCREENS } from '../screens/meals';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { PEOPLE_SCREENS } from '../screens/people';
@@ -85,6 +86,14 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
     return (
       <ScreenBoundary>
         <MeBody />
+      </ScreenBoundary>
+    );
+  }
+  const MealBody = MEAL_SCREENS[screen.id];
+  if (MealBody !== undefined) {
+    return (
+      <ScreenBoundary>
+        <MealBody />
       </ScreenBoundary>
     );
   }

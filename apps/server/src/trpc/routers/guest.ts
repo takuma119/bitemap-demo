@@ -8,9 +8,10 @@ import {
   guestJoinOutputSchema,
   guestPreviewInputSchema,
   guestPreviewOutputSchema,
+  guestSessionOutputSchema,
 } from '@bitemap/shared';
 
-import { guestJoin, guestPreview } from '../../meals/guests';
+import { guestJoin, guestPreview, guestSession } from '../../meals/guests';
 import { publicProcedure, router } from '../init';
 
 export const guestRouter = router({
@@ -23,4 +24,7 @@ export const guestRouter = router({
     .input(guestJoinInputSchema)
     .output(guestJoinOutputSchema)
     .mutation(({ ctx, input }) => guestJoin(ctx, input.token, input.nickname)),
+
+  /** The guest cookie's own session; `null` when anonymous or signed in. */
+  session: publicProcedure.output(guestSessionOutputSchema).query(({ ctx }) => guestSession(ctx)),
 });

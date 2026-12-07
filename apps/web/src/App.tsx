@@ -40,10 +40,14 @@ function MapLayout() {
 const routes: RouteObject[] = [
   {
     element: <MapLayout />,
-    children: ALL_SCREENS.map((screen) => ({
-      path: screen.path,
-      element: <ScreenFrame id={screen.id} />,
-    })),
+    children: [
+      ...ALL_SCREENS.map((screen) => ({
+        path: screen.path,
+        element: <ScreenFrame id={screen.id} />,
+      })),
+      // The guest link carries its token in the path (`/j/:token`).
+      { path: '/j/:token', element: <ScreenFrame id="guest" /> },
+    ],
   },
 ];
 

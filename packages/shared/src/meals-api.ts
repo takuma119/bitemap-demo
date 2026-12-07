@@ -697,3 +697,13 @@ export const guestJoinOutputSchema = z.object({
 });
 
 export type GuestJoinOutput = z.infer<typeof guestJoinOutputSchema>;
+
+/** The live guest session (`guest.session`): null for anonymous or signed-in callers. */
+export const guestSessionOutputSchema = z
+  .object({
+    mealId: id,
+    nickname: z.string(),
+  })
+  .nullable();
+
+export type GuestSessionOutput = z.infer<typeof guestSessionOutputSchema>;
