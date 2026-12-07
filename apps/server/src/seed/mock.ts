@@ -3,11 +3,15 @@
  * counted visits and their place stats. `seedBase` must run first.
  */
 import {
+  DWELL_MS,
+  MINUTE_MS,
+  addDays,
   createIdFactory,
   fixedClock,
   haversineM,
   mulberry32,
   normalizeHours,
+  taipeiTimeAt,
   type CuisineKey,
   type LatLng,
   type Rng,
@@ -18,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { DbHandle } from '../db';
 import {
+  mealMembers,
+  meals,
   mockPersonas,
   placeHours,
   placeStats,
@@ -45,6 +51,9 @@ import {
 
 /** Default RNG seed for the mock world. */
 export const MOCK_SEED: number = 0x6d6f636b; // "mock"
+
+/** Rows per multi-row insert, under SQLite's bound-variable limit. */
+const MEAL_BATCH_ROWS = 200;
 
 interface PlacedAnchor {
   lat: number;
@@ -334,8 +343,84 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
   });
 
   const planned = planMockHistory({ now, rng, personas, places: historyPlaces, targets });
+  const placeById = new Map(rows.map((row) => [row.id, row]));
+  const mealIds = planned.meals.map(() => ids.next());
+  const mealIdAt = (index: number): string => {
+    const id = mealIds[index];
+    if (id === undefined) throw new Error('missing meal id');
+    return id;
+  };
 
-  h.db.transaction(() => {
+  h.db.transaction((tx) => {
+    if (planned.meals.length > 0) {
+      const mealRows = planned.meals.map((meal, index) => {
+        const place = placeById.get(meal.placeId);
+        if (place === undefined) throw new Error(`missing mock place ${meal.placeId}`);
+        const dayEnd = taipeiTimeAt(addDays(meal.visitDay, 1), 0);
+        const doneAt = Math.min(meal.meetAt + DWELL_MS, dayEnd - 1);
+        return {
+          id: mealIdAt(index),
+          hostUserId: meal.hostUserId,
+          title: `${place.name}一起吃`,
+          meetAt: meal.meetAt,
+          meetLat: place.lat,
+          meetLng: place.lng,
+          meetLabel: place.name,
+          meetSpotId: null,
+          mode: 'fixed' as const,
+          placeId: meal.placeId,
+          state: 'done' as const,
+          budgetMax: null,
+          openToNearby: false,
+          approvalRequired: false,
+          womenOnly: false,
+          sameSchoolOnly: false,
+          capacity: meal.memberUserIds.length,
+          deckRound: 1,
+          decidedAt: meal.meetAt - 10 * MINUTE_MS,
+          decisionKind: 'fixed' as const,
+          rouletteSeed: null,
+          spinStartAt: null,
+          doneAt,
+          isMock: true,
+          updatedAt: doneAt,
+          version: 1,
+          createdAt: meal.meetAt - 20 * MINUTE_MS,
+        };
+      });
+      for (let offset = 0; offset < mealRows.length; offset += MEAL_BATCH_ROWS) {
+        tx.insert(meals)
+          .values(mealRows.slice(offset, offset + MEAL_BATCH_ROWS))
+          .run();
+      }
+
+      const memberRows = planned.meals.flatMap((meal, index) =>
+        meal.memberUserIds.map((userId, position) => {
+          const joinedAt = meal.meetAt - (position === 0 ? 20 : 15) * MINUTE_MS;
+          return {
+            mealId: mealIdAt(index),
+            memberKey: `u:${userId}`,
+            userId,
+            guestId: null,
+            role: position === 0 ? ('host' as const) : ('member' as const),
+            status: 'joined' as const,
+            joinedAt,
+            swipeDoneAt: null,
+            etaMin: null,
+            etaAt: null,
+            arrivedAt: meal.meetAt,
+            arrivalMethod: 'gps' as const,
+            createdAt: joinedAt,
+          };
+        }),
+      );
+      for (let offset = 0; offset < memberRows.length; offset += MEAL_BATCH_ROWS) {
+        tx.insert(mealMembers)
+          .values(memberRows.slice(offset, offset + MEAL_BATCH_ROWS))
+          .run();
+      }
+    }
+
     const insertVisit = h.sqlite.prepare(
       `INSERT INTO visits (
          id, user_id, place_id, visit_day, arrived_at, pressed_at, counted_at,
@@ -343,7 +428,7 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
          is_mock, created_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    for (const visit of planned) {
+    for (const visit of planned.visits) {
       insertVisit.run(
         ids.next(),
         visit.userId,
@@ -354,7 +439,7 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
         visit.countedAt,
         'counted',
         'auto',
-        null,
+        visit.mealIndex === null ? null : (mealIds[visit.mealIndex] ?? null),
         visit.comment,
         visit.commentAt,
         0,
@@ -365,12 +450,12 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
     }
   });
 
-  const statsVisits = planned.map((visit) => ({
+  const statsVisits = planned.visits.map((visit) => ({
     userId: visit.userId,
     placeId: visit.placeId,
     visitDay: visit.visitDay,
     countedAt: visit.countedAt,
-    mealId: null,
+    mealId: visit.mealIndex === null ? null : (mealIds[visit.mealIndex] ?? null),
   }));
   const allPlaceIds = rows.map((row) => row.id);
   const stats = computePlaceStats(statsVisits, now, allPlaceIds);

@@ -77,6 +77,22 @@ export interface PlannedVisit {
   comment: string | null;
   commentAt: number | null;
   createdAt: number;
+  /** Index into `PlanHistory.meals`, or null for a solo visit. */
+  mealIndex: number | null;
+}
+
+/** One past mock group meal shared by 2–4 personas (§13 solo share). */
+export interface PlannedMeal {
+  placeId: string;
+  visitDay: string;
+  meetAt: number;
+  hostUserId: string;
+  memberUserIds: readonly string[];
+}
+
+export interface PlanHistory {
+  visits: PlannedVisit[];
+  meals: PlannedMeal[];
 }
 
 export interface PlanHistoryOptions {
@@ -91,6 +107,100 @@ export interface PlanHistoryOptions {
 const COMMENT_SHARE = 0.12;
 /** At most this many counted visits per persona per Taipei day. */
 const MAX_VISITS_PER_DAY = 3;
+
+/** Cuisines whose visits plausibly happen as a group meal. */
+const MEALISH_CATEGORIES: ReadonlySet<CuisineKey> = new Set([
+  'ramen',
+  'curry',
+  'bento',
+  'noodles',
+  'snack',
+]);
+
+/** Target share of a place's visits that happen in group meals, by cuisine. */
+const MEALISH_GROUP_SHARE: readonly [number, number] = [0.35, 0.75];
+const OTHER_GROUP_SHARE: readonly [number, number] = [0.05, 0.4];
+
+/** Smallest and largest past group meal. */
+const MIN_GROUP_SIZE = 2;
+const MAX_GROUP_SIZE = 4;
+
+function groupShareFor(category: CuisineKey, rng: Rng): number {
+  if (!MEALISH_CATEGORIES.has(category)) {
+    const [low, high] = OTHER_GROUP_SHARE;
+    return low + rng() * (high - low);
+  }
+  // A place can only group the visits that already share a day, so a target
+  // below the band midpoint would leave even the busiest meal-ish places
+  // solo-dominant and the 一個人吃 filter could not tell them apart.
+  const [low, high] = MEALISH_GROUP_SHARE;
+  const mid = (low + high) / 2;
+  return mid + rng() * (high - mid);
+}
+
+function compareVisits(a: PlannedVisit, b: PlannedVisit): number {
+  if (a.visitDay !== b.visitDay) return a.visitDay < b.visitDay ? -1 : 1;
+  if (a.arrivedAt !== b.arrivedAt) return a.arrivedAt - b.arrivedAt;
+  if (a.userId !== b.userId) return a.userId < b.userId ? -1 : 1;
+  return 0;
+}
+
+/**
+ * Splits `count` (≥ 2) into group sizes of 2–4, never leaving a group of one.
+ */
+function chunkSizes(count: number, rng: Rng): number[] {
+  const sizes: number[] = [];
+  let left = count;
+  while (left > 0) {
+    if (left <= MAX_GROUP_SIZE) {
+      sizes.push(left);
+      break;
+    }
+    let size = MIN_GROUP_SIZE + Math.floor(rng() * (MAX_GROUP_SIZE - MIN_GROUP_SIZE + 1));
+    if (left - size === 1) size -= 1;
+    if (size < MIN_GROUP_SIZE) size = MAX_GROUP_SIZE - 1;
+    sizes.push(size);
+    left -= size;
+  }
+  return sizes;
+}
+
+/**
+ * Clusters visits at one place into same-day groups of 2–4 personas until the
+ * place's target share is reached. Group members take the group's earliest
+ * arrival (already inside opening hours), so visit days and counts stay put.
+ */
+function groupPlaceVisits(
+  visits: readonly PlannedVisit[],
+  share: number,
+  rng: Rng,
+): PlannedVisit[][] {
+  const byDay = new Map<string, PlannedVisit[]>();
+  for (const visit of visits) {
+    const list = byDay.get(visit.visitDay) ?? [];
+    list.push(visit);
+    byDay.set(visit.visitDay, list);
+  }
+  const days = [...byDay.keys()].sort();
+  const target = Math.min(visits.length, Math.round(share * visits.length));
+  const groups: PlannedVisit[][] = [];
+  let remaining = target;
+  for (const day of days) {
+    if (remaining < MIN_GROUP_SIZE) break;
+    const pool = (byDay.get(day) ?? []).sort(compareVisits);
+    if (pool.length < MIN_GROUP_SIZE) continue;
+    const take = Math.min(pool.length, remaining);
+    if (take < MIN_GROUP_SIZE) continue;
+    const selected = pool.slice(0, take);
+    let cursor = 0;
+    for (const size of chunkSizes(take, rng)) {
+      groups.push(selected.slice(cursor, cursor + size));
+      cursor += size;
+    }
+    remaining -= take;
+  }
+  return groups;
+}
 
 /** R that minimises |round(100 R / V) − target|, preferring more returners. */
 export function chooseReturners(visitors: number, target: number): number {
@@ -195,8 +305,8 @@ function inventedCounts(index: number, rng: Rng): { visitors: number; returners:
   return { visitors, returners: Math.round(visitors * share) };
 }
 
-/** Plans every counted visit of the mock world; deterministic for an rng. */
-export function planMockHistory(options: PlanHistoryOptions): PlannedVisit[] {
+/** Plans every counted visit and group meal of the mock world. */
+export function planMockHistory(options: PlanHistoryOptions): PlanHistory {
   const { now, rng, personas, places, targets } = options;
   const targetById = new Map(targets.map((target) => [target.placeId, target]));
   const today = taipeiDay(now);
@@ -280,9 +390,57 @@ export function planMockHistory(options: PlanHistoryOptions): PlannedVisit[] {
           comment: comment ?? null,
           commentAt: comment === null ? null : countedAt + (1 + Math.floor(rng() * 8)) * MINUTE_MS,
           createdAt: arrivedAt,
+          mealIndex: null,
         });
       }
     }
   }
-  return visits;
+  return { visits, meals: planMeals(visits, places, rng) };
+}
+
+/** Groups a share of each place's visits into same-day past meals. */
+function planMeals(
+  visits: PlannedVisit[],
+  places: readonly HistoryPlace[],
+  rng: Rng,
+): PlannedMeal[] {
+  const visitsByPlace = new Map<string, PlannedVisit[]>();
+  for (const visit of visits) {
+    const list = visitsByPlace.get(visit.placeId) ?? [];
+    list.push(visit);
+    visitsByPlace.set(visit.placeId, list);
+  }
+
+  const meals: PlannedMeal[] = [];
+  for (const place of places) {
+    const placeVisits = visitsByPlace.get(place.placeId);
+    if (placeVisits === undefined) continue;
+    const groups = groupPlaceVisits(placeVisits, groupShareFor(place.category, rng), rng);
+    for (const group of groups) {
+      const mealIndex = meals.length;
+      const arrival = group[0]?.arrivedAt;
+      if (arrival === undefined) continue;
+      for (const visit of group) {
+        const delta = arrival - visit.arrivedAt;
+        if (delta !== 0) {
+          visit.arrivedAt += delta;
+          visit.pressedAt += delta;
+          visit.countedAt += delta;
+          if (visit.commentAt !== null) visit.commentAt += delta;
+          visit.createdAt += delta;
+        }
+        visit.mealIndex = mealIndex;
+      }
+      const host = group[0];
+      if (host === undefined) continue;
+      meals.push({
+        placeId: place.placeId,
+        visitDay: host.visitDay,
+        meetAt: arrival,
+        hostUserId: host.userId,
+        memberUserIds: group.map((visit) => visit.userId),
+      });
+    }
+  }
+  return meals;
 }

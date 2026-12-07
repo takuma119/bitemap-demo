@@ -403,6 +403,7 @@ The app runs on **mock data on the real map** (user, 2026-12-05): fictional plac
   - Mock stamp comments (≤ 30 chars, e.g. 「香料味重，加飯免費」) feed the why lines and comment lists.
   - Mock 成局 history gives personas reliability (e.g. 害羞的蛋餅 赴約 5/5). *Deferred from WP2.1 to the WP that builds §11.3 reliability; personas carry a `habits.reliability` hint for it.*
   - As built (WP2.1): the 7 v5 places sit on street points whose walk from 校門口 equals v5's minutes (夜市豆花: 6 instead of 7, no exact point inside 夜市一帶); street lines and shop-front slots are committed in `apps/server/seed/streets.json` and `mock-places.json` (`pnpm place:mock`, `--offline --check` recomputes without network). History visits fall on `[today−178, today−1]`.
+  - As built (WP3.9): a cuisine-band share of each place's history visits is grouped into past same-day mock meals (2–4 personas, `is_mock = 1`, `state = 'done'`, `mode = 'fixed'`), so `solo_share` varies across places while visit days, visitor/returner counts and per-persona counts stay put.
 
 ### 20.2 Starter pack (created once, when a real user finishes onboarding)
 
