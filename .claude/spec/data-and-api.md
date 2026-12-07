@@ -82,7 +82,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 
 **me**
 - `get()` U → profile, level, xp, xpToNext, title, Bites (balance, today), counts (friends, passport), unread counts, visibility, town, active intent, active share
-- `update({displayName?, handle?, gender?, lineId?, phoneSearchable?})` · `setCreature({species, colour})` (onboarding: grants both items) · `setTaste({tags≤3, budgetBand})` · `setVisibility({mode})` · `setHomeZone({lat,lng} | null)` · `joinTown({townId})` · `completeOnboarding()` (creates the starter pack, `rules.md` §20.2) · `setMockVisible({on})` · `deleteAccount({confirm:'刪除'})` U
+- `update({displayName?, handle?, gender?, lineId?, phoneSearchable?})` · `setCreature({species, colour})` (onboarding: grants both items) · `setTaste({tags≤3, budgetBand})` · `setVisibility({mode})` (hidden = 立刻隱身's side effects: ends the intent, stops shares) · `setHomeZone({zone: {lat,lng} | null})` → `{homeZone}` · `privacy()` → `{mode, alias (my daily alias), homeZone}` (WP3.2) · `joinTown({townId})` · `completeOnboarding()` (creates the starter pack, `rules.md` §20.2) · `setMockVisible({on})` · `deleteAccount({confirm:'刪除'})` U
 - `unlinkProvider({provider})` U · REST `GET /api/me/export` U (JSON download)
 
 **towns**
@@ -106,13 +106,13 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `snapshot({bbox})` U → `{nearbyCount, ghosts: Ghost[], friends: FriendPin[], zones?: ZoneCount[]}`, polled every 20 s while the map is visible. It contains only what the privacy engine allows.
 
 **intents**
-- `mine()` U · `upsert({foodKey, untilAt, seats, audience})` U · `end()` U
+- `mine()` U · `upsert({foodKey, untilAt, seats, audience})` U (one active row, updated in place) · `end()` U. Valid `untilAt` = `intentUntilOptions(now)` in `packages/shared` (none during 23:00–07:00, lead 2026-12-07)
 
 **people**
 - `ghost({ghostId})` U → stranger card (alias, title, creature without acc, tags, reliability, sameSchool, visible intent, state) · `profile({userId})` U → friend profile
 
 **requests** (message requests)
-- `send({ghostId | userId, body})` U · `inbox()` U · `accept({id})` U → conversation id · `remove({id})` U
+- `send({ghostId, body})` U (ghost only in v1; a shadow-restricted sender gets `{ok:true}` and nothing is delivered) · `inbox()` U → `{id, alias (sender's alias on the send day), species, colour, hat, foodKey, body, createdAt}` (no identity) · `accept({id})` U → `{conversationId}`: creates the friendship (`source = message_request`) and the DM, whose first message is the request body · `remove({id})` U (silent)
 
 **friends**
 - `list()` · `search({q})` (exact handle, or exact phone if searchable) · `request({userId})` · `respond({requestId, accept})` · `suggestions()` · `remove({userId})` · `myQr()` → signed token (24 h) · `addByQr({token})` U
@@ -152,7 +152,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `start({friendIds≤10, duration: 15m|1h|meal|8h, mealId?, consent: true})` U · `stop()` U · `active()` U → my share + shares visible to me
 
 **safety**
-- `goInvisible()` U (undo = `me.setVisibility`) · `contacts.list/add/update/remove` U · `blocks.list/add/remove` U · `reports.list/create` U
+- `goInvisible()` U → `{previousMode}` (undo = `me.setVisibility`) · `contacts.list/add/update/remove` U (≤ 3, phone normalised) · `blocks.list/add/remove` U · `reports.list/create` U (`reports.list` carries no target identity)
 
 **notifications**
 - `list({cursor})` · `markRead({ids} | {all:true})` · `pushSubscribe({subscription})` · `pushUnsubscribe({endpoint})` U
@@ -183,7 +183,7 @@ Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream open
 | `invite` | `{inviteId, mealId}` | invites list |
 | `visit` | `{visitId, placeId, status, arrivedAt, dwellMs, countedAt?}` | arrival / stamp screens |
 | `rewards` | `{bites, xp, items[], levelUp?: {level, rewards}}` | toasts; queue levelup |
-| `precise` | `{sharerId, lat, lng, at} | {sharerId, ended:true}` | move the friend's live pin |
+| `precise` | `{sharerId, lat, lng, at} | {sharerId, privacyZone:true, at} | {sharerId, ended:true}` | move the friend's live pin |
 | `ready` | `{}` | stream marker: its id is the client's resume cursor |
 | `resync` | `{}` | stream marker: invalidate every query, then apply the events that follow |
 | `debug` | `{n}` | dev/test only (`/api/dev/emit` with `DEV_AUTH=1`) |
