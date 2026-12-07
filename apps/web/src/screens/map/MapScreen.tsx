@@ -115,7 +115,15 @@ function QuickChipIcon({ icon }: { icon: string }) {
   );
 }
 
-function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+function HomeSheet({
+  signedIn,
+  me,
+  meLoaded,
+}: {
+  signedIn: boolean;
+  me: MapMe | null;
+  meLoaded: boolean;
+}) {
   const navigate = useNavigate();
   const engine = useMapEngine();
   const filters = useMapFilters();
@@ -153,7 +161,12 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
           <Icon name="users" className="ic-s" />
           附近 {people} 人
         </button>
-        <button type="button" className="pill sky" onClick={() => void navigate('/visibility')}>
+        <button
+          type="button"
+          className="pill sky"
+          aria-busy={signedIn ? (meLoaded ? 'false' : 'true') : undefined}
+          onClick={() => void navigate('/visibility')}
+        >
           <Icon name="eye" className="ic-s" />
           誰看得到我 · {visibilityText(me)}
         </button>
@@ -482,7 +495,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
   const engine = useMapEngine();
   const { session } = useSession();
   const signedIn = session !== null;
-  const me = useMapMe(session !== null && session.onboardingDone);
+  const { me, loaded: meLoaded } = useMapMe(session !== null && session.onboardingDone);
   const mode = engine?.mode ?? (screen.id === 'map-night' ? 'night' : 'home');
   const isMain = screen.id === 'map-home' || screen.id === 'map-night' || screen.id === 'map-away';
 
@@ -494,7 +507,7 @@ export function MapScreen({ screen }: { screen: ScreenMeta }) {
       ) : isMain && mode === 'night' ? (
         <NightSheet />
       ) : isMain ? (
-        <HomeSheet signedIn={signedIn} me={me} />
+        <HomeSheet signedIn={signedIn} me={me} meLoaded={meLoaded} />
       ) : (
         <MapSheet screen={screen} signedIn={signedIn} me={me} />
       )}

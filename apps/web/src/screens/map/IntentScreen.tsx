@@ -64,7 +64,7 @@ function foodLabel(foodKey: FoodKey): string {
 export function IntentScreen() {
   const { ready, session } = useSession();
   const enabled = ready && session !== null && session.onboardingDone;
-  const me = useMapMe(enabled);
+  const { me } = useMapMe(enabled);
   const myIntent = useMyIntent(enabled);
 
   // Keying the form on the active id prefills the controls once the intent

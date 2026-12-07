@@ -18,32 +18,38 @@ export interface MapMe {
   unread: { notifications: number };
 }
 
+export interface MapMeState {
+  me: MapMe | null;
+  /** False until the `me.get` fetch settles; always true when there is nothing to fetch. */
+  loaded: boolean;
+}
+
 interface MeEnvelope {
   result?: { data?: MapMe };
 }
 
-export function useMapMe(enabled: boolean): MapMe | null {
-  const [me, setMe] = useState<MapMe | null>(null);
+export function useMapMe(enabled: boolean): MapMeState {
+  const [state, setState] = useState<MapMeState>({ me: null, loaded: false });
 
   useEffect(() => {
     if (!enabled) return undefined;
     let alive = true;
-    fetch('/api/trpc/me.get')
+    fetch('/api/trpc/me.get', { cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) return null;
         const body = (await response.json()) as MeEnvelope;
         return body.result?.data ?? null;
       })
       .then((data) => {
-        if (alive) setMe(data);
+        if (alive) setState({ me: data, loaded: true });
       })
       .catch(() => {
-        if (alive) setMe(null);
+        if (alive) setState({ me: null, loaded: true });
       });
     return () => {
       alive = false;
     };
   }, [enabled]);
 
-  return enabled ? me : null;
+  return enabled ? state : { me: null, loaded: true };
 }

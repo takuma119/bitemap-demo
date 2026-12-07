@@ -42,10 +42,14 @@ async function setMode(page: Page, label: string): Promise<void> {
 }
 
 async function expectMapPill(page: Page, label: string): Promise<void> {
+  // Catch the uncached profile fetch before navigating: the pill renders its
+  // pre-load default (大概位置) until `me.get` lands, so asserting text alone
+  // could pass or fail on that default.
+  const meLoaded = page.waitForResponse((candidate) => candidate.url().includes('me.get'));
   await page.goto('/');
-  await expect(page.locator('button.pill.sky', { hasText: '誰看得到我' })).toHaveText(
-    `誰看得到我 · ${label}`,
-  );
+  expect((await meLoaded).ok()).toBe(true);
+  const pill = page.locator('button.pill.sky[aria-busy="false"]', { hasText: '誰看得到我' });
+  await expect(pill).toHaveText(`誰看得到我 · ${label}`);
 }
 
 async function openHomeZone(page: Page): Promise<void> {

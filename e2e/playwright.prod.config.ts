@@ -54,6 +54,7 @@ export default defineConfig({
     env: envWith({
       NODE_ENV: 'test',
       DEV_AUTH: '1',
+      MOCK_DRIVER: 'off',
       HOST: '127.0.0.1',
       PORT: port,
       DB_PATH: e2eDbPath,

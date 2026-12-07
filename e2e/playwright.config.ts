@@ -132,6 +132,9 @@ export default defineConfig({
         PORT: apiPort,
         NODE_ENV: 'test',
         DEV_AUTH: '1',
+        // The mock driver moves strangers around the seeded world, which would
+        // change ghost counts mid-spec; specs that need it opt in explicitly.
+        MOCK_DRIVER: 'off',
         DB_PATH: e2eDbPath,
       }),
     },
@@ -159,6 +162,7 @@ export default defineConfig({
         PORT: parityApiPort,
         NODE_ENV: 'test',
         DEV_AUTH: '1',
+        MOCK_DRIVER: 'off',
         DB_PATH: parityDbPath,
         FIXED_NOW_MS: String(PARITY_NOW_MS),
       }),
@@ -187,6 +191,7 @@ export default defineConfig({
         PORT: contribApiPort,
         NODE_ENV: 'test',
         DEV_AUTH: '1',
+        MOCK_DRIVER: 'off',
         DB_PATH: contribDbPath,
         FIXED_NOW_MS: String(E2E_NOW_MS),
       }),
@@ -215,6 +220,7 @@ export default defineConfig({
         PORT: PRESENCE_API_PORT,
         NODE_ENV: 'test',
         DEV_AUTH: '1',
+        MOCK_DRIVER: 'off',
         LOG_LEVEL: 'info',
         DB_PATH: presenceDbPath,
       }),
