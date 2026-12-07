@@ -122,6 +122,12 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('ghost-report', '檢舉與封鎖', null, '/ghost-report', { base: 'map-home', scrimBack: true }),
   extra('my-qr', '我的 QR', null, '/my-qr', {}),
   extra('home-zone', '隱私區域：家', 'me', '/home-zone', { base: 'map-home' }),
+  extra('safety-contact', '安全聯絡人', 'me', '/safety-contact', {
+    base: 'safety',
+    scrimBack: true,
+  }),
+  extra('safety-reports', '我的檢舉', 'me', '/safety/reports', {}),
+  extra('safety-blocks', '封鎖名單', 'me', '/safety/blocks', {}),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */

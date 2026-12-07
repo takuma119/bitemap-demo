@@ -7,7 +7,7 @@ import { FRIENDS_SCREENS } from '../screens/friends';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
 import { IntentScreen } from '../screens/map/IntentScreen';
 import { MapScreen } from '../screens/map/MapScreen';
-import { ME_SCREENS } from '../screens/me';
+import { ME_SCREENS, SafetyContactScreen, SafetyScreen } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { PEOPLE_SCREENS } from '../screens/people';
@@ -64,6 +64,9 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   if (screen.id === 'intent') return <IntentScreen />;
   const PeopleScreen = PEOPLE_SCREENS[screen.id];
   if (PeopleScreen !== undefined) return <PeopleScreen />;
+  if (screen.id === 'safety-contact') return <SafetyContactScreen />;
+  // 安全聯絡人 is a sheet over the real 安全中心, drawn as its base.
+  if (screen.id === 'safety') return <SafetyScreen />;
   const PlaceScreen = PLACE_SCREENS[screen.id];
   if (PlaceScreen !== undefined) return <PlaceScreen />;
   const ChatScreen = CHAT_SCREENS[screen.id];

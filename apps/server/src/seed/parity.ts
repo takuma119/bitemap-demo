@@ -38,6 +38,7 @@ import { seedBase } from './base';
 import { seedParityBrowse } from './parity-browse';
 import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
+import { seedParitySafety } from './parity-safety';
 import { SCHOOL, TOWN } from '../../seed/town';
 
 /** Noon on Monday 2026-12-07 in Taipei, the instant the v5 prototype shows. */
@@ -1152,7 +1153,12 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
     // WP3.5 friends parity: 一起吃過 counts and the co-arrival suggestion.
     // Off by default: the committed seed test reproduces exactly kit.js's
     // seven people, so the parity e2e instance opts in with `parity-friends`.
-    if (opts.friends === true) seedParityFriends(tx, PARITY_NOW_MS);
+    if (opts.friends === true) {
+      seedParityFriends(tx, PARITY_NOW_MS);
+      // The safety rows ride the same opt-in: the committed seed test pins the
+      // seven-person v5 world, so the default seed keeps exactly that cast.
+      seedParitySafety(tx, PARITY_NOW_MS);
+    }
   });
 }
 

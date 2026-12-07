@@ -4111,3 +4111,17 @@
   aspect-ratio: 1;
   object-fit: cover;
 }
+/* WP3.8 安全中心: the 復原 toast keeps the regular pill look but takes taps */
+.bm-toast.bm-undo-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 10px;
+  pointer-events: auto;
+}
+.bm-undo-toast .b.sm {
+  height: 30px;
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 13px;
+}
