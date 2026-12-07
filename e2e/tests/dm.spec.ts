@@ -55,6 +55,16 @@ async function trpcPost<T>(page: Page, path: string, input: unknown): Promise<T>
   return (response.body as TrpcData<T>).result.data;
 }
 
+/**
+ * A 約飯 row matched by its title only. Group previews carry a sender name
+ * (`小美：…`), so a plain `hasText` on the row would also match meal rows.
+ */
+function rowByTitle(page: Page, title: string) {
+  return page
+    .locator('.rows .row')
+    .filter({ has: page.locator('.tx b', { hasText: new RegExp(`^${title}$`) }) });
+}
+
 async function signIn(page: Page, handle: string): Promise<void> {
   const response = await page.context().request.post('/api/dev/session', { data: { handle } });
   expect(response.ok(), `dev session ${handle} HTTP ${response.status()}`).toBe(true);
@@ -151,7 +161,7 @@ test.describe.serial('DM', () => {
 
     await pageB.goto('/meals-home');
     const tabBadge = pageB.locator('.ph-tabs button').nth(1).locator('.bdg');
-    const row = pageB.locator('.rows .row').filter({ hasText: '阿哲' });
+    const row = rowByTitle(pageB, '阿哲');
     // Wait for the list to render this row with no badge before reading the
     // tab baseline, or the list's own first render could be mistaken for zero.
     await expect(row).toBeVisible();
@@ -183,8 +193,8 @@ test.describe.serial('DM', () => {
     await expect(pageB).toHaveURL(new RegExp(`/dm\\?id=${dmId}`));
     await expect(pageB.locator('.msg .bb').filter({ hasText: '第二則未讀' })).toBeVisible();
     await pageB.goBack();
-    await expect(pageB.locator('.rows .row').filter({ hasText: '阿哲' })).toBeVisible();
-    const rowAfter = pageB.locator('.rows .row').filter({ hasText: '阿哲' });
+    const rowAfter = rowByTitle(pageB, '阿哲');
+    await expect(rowAfter).toBeVisible();
     await expect(rowAfter.locator('.bdg')).toHaveCount(0);
     if (baseline === 0) {
       await expect(tabBadge).toHaveCount(0);
@@ -256,7 +266,7 @@ test.describe.serial('DM', () => {
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: '封鎖', exact: true }).click();
     await expect(pageB).toHaveURL(/\/meals-home/);
-    await expect(pageB.locator('.rows .row').filter({ hasText: '阿哲' })).toHaveCount(0);
+    await expect(rowByTitle(pageB, '阿哲')).toHaveCount(0);
 
     // A's send is refused and leaves no bubble; the optimistic row is undone.
     await pageA.bringToFront();
@@ -270,7 +280,21 @@ test.describe.serial('DM', () => {
     // Reloading A's 約飯 shows no DM row.
     await pageA.bringToFront();
     await pageA.goto('/meals-home');
-    await expect(pageA.locator('.rows .row').filter({ hasText: '小美' })).toHaveCount(0);
+    // Wait for the list to load (the skeleton also renders `.rows .row`) and
+    // confirm on the server before asserting zero DM rows.
+    await expect(pageA.locator('.bm-chat-skeleton')).toHaveCount(0);
+    await expect
+      .poll(
+        async () => {
+          const listA = await trpcGet<{ items: ConversationLike[] }>(pageA, 'conversations.list', {
+            limit: 50,
+          });
+          return listA.items.some((item) => item.id === dmId);
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(false);
+    await expect(rowByTitle(pageA, '小美')).toHaveCount(0);
 
     // The refused fetch is the only allowed console error.
     const unexpectedA = errorsA.filter((entry) => !entry.includes('403'));
