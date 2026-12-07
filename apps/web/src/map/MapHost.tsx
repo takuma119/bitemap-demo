@@ -154,7 +154,11 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     mapReady,
     mode,
     town,
-    enabled: userId !== null && onboarded && (screenId === 'map-home' || screenId === 'map-away'),
+    // 誰看得到我 shows the real 附近 N 人 while the map stays mounted hidden.
+    enabled:
+      userId !== null &&
+      onboarded &&
+      (screenId === 'map-home' || screenId === 'map-away' || screenId === 'visibility'),
   });
 
   useForceDark(visible && mode === 'night');
@@ -233,9 +237,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     map.setStyle(buildMapStyle(styleMode));
   }, [map, styleMode]);
 
-  // place-new and place-pin own the camera (they fly to their own point and
-  // pad the map), so the browse-preset ease must not fight them.
-  const screenOwnsCamera = screenId === 'place-new' || screenId === 'place-pin';
+  // place-new, place-pin and home-zone own the camera (they fly to their own
+  // point and pad the map), so the browse-preset ease must not fight them.
+  const screenOwnsCamera =
+    screenId === 'place-new' || screenId === 'place-pin' || screenId === 'home-zone';
 
   // Ease to the camera preset for the current presentation.
   useEffect(() => {

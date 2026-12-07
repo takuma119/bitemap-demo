@@ -23,6 +23,8 @@ import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../../auth/ses
 import { nearestSpotName } from '../../demo/demo';
 import { createStarterPack } from '../../mock/starter-pack';
 import { items, profileTasteTags, profiles, towns, userItems } from '../../db/schema';
+import { dailyAlias } from '../../privacy/alias';
+import { goHidden } from '../../privacy/invisible';
 import { publicProcedure, router, userProcedure } from '../init';
 
 /** The profile columns `me.get` needs; the town join fills the rest. */
@@ -34,11 +36,6 @@ function nowMs(clock: { now: () => number }): number {
 
 function profileMissing(): never {
   throw new TRPCError({ code: 'NOT_FOUND', message: 'profile not found' });
-}
-
-/** WP3.8 fills the home-zone body; WP3.3 fills the privacy preview. */
-function notImplemented(): never {
-  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
 }
 
 /** 「+886 912 *** 678」 from an E.164 Taiwan mobile, or null otherwise (§22). */
@@ -378,13 +375,56 @@ export const meRouter = router({
   setHomeZone: userProcedure
     .input(setHomeZoneInput)
     .output(setHomeZoneOutput)
-    .mutation(notImplemented),
+    .mutation(({ ctx, input }) => {
+      const changed = ctx.h.db
+        .update(profiles)
+        .set({
+          homeLat: input.zone?.lat ?? null,
+          homeLng: input.zone?.lng ?? null,
+          updatedAt: nowMs(ctx.clock),
+        })
+        .where(eq(profiles.userId, ctx.userId))
+        .run().changes;
+      if (changed === 0) return profileMissing();
+      return { homeZone: input.zone };
+    }),
 
-  privacy: userProcedure.output(mePrivacyOutput).query(notImplemented),
+  privacy: userProcedure.output(mePrivacyOutput).query(({ ctx }) => {
+    const keys = ctx.keys;
+    if (keys === undefined) {
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'social keys unavailable' });
+    }
+    const profile = ctx.h.db
+      .select({
+        visibility: profiles.visibility,
+        homeLat: profiles.homeLat,
+        homeLng: profiles.homeLng,
+      })
+      .from(profiles)
+      .where(eq(profiles.userId, ctx.userId))
+      .get();
+    if (profile === undefined) return profileMissing();
+
+    return {
+      mode: profile.visibility,
+      alias: dailyAlias(ctx.userId, taipeiDay(nowMs(ctx.clock)), keys.alias),
+      homeZone:
+        profile.homeLat === null || profile.homeLng === null
+          ? null
+          : { lat: profile.homeLat, lng: profile.homeLng },
+    };
+  }),
 
   setVisibility: userProcedure
     .input(z.object({ mode: visibilitySchema }))
     .mutation(({ ctx, input }) => {
+      // 隱身 carries 立刻隱身's side effects (`rules.md` §3.7, §7).
+      if (input.mode === 'hidden') {
+        const previous = goHidden(ctx.h, ctx.hub, ctx.userId, nowMs(ctx.clock));
+        if (previous === null) return profileMissing();
+        return { mode: input.mode };
+      }
+
       const changed = ctx.h.db
         .update(profiles)
         .set({ visibility: input.mode, updatedAt: nowMs(ctx.clock) })

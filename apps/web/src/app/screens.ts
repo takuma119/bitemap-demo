@@ -120,6 +120,7 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('place-pin', '調整位置', null, '/place-pin', { base: 'map-home' }),
   extra('report-block', '檢舉與封鎖', null, '/report-block', { base: 'dm' }),
   extra('my-qr', '我的 QR', null, '/my-qr', {}),
+  extra('home-zone', '隱私區域：家', 'me', '/home-zone', { base: 'map-home' }),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */

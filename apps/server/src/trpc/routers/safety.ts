@@ -36,6 +36,7 @@ import {
   users,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { goHidden } from '../../privacy/invisible';
 import { computeBadge, findVisibleConversation } from '../../social/conversations';
 import { pairKey } from '../../social/relations';
 import { router, userProcedure } from '../init';
@@ -58,7 +59,13 @@ function notImplemented(): never {
 }
 
 export const safetyRouter = router({
-  goInvisible: userProcedure.output(goInvisibleOutput).mutation(notImplemented),
+  goInvisible: userProcedure.output(goInvisibleOutput).mutation(({ ctx }) => {
+    const previous = goHidden(ctx.h, ctx.hub, ctx.userId, nowMs(ctx));
+    if (previous === null) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'profile not found' });
+    }
+    return { previousMode: previous };
+  }),
 
   contacts: router({
     list: userProcedure.output(safetyContactsListOutput).query(notImplemented),

@@ -3711,7 +3711,8 @@
 /* WP2.2 contribution map overlays: the shared map stays pannable, their own
    chrome opts back in through `.bm-map-ui`. */
 .bm-app .ph-view[data-screen='place-new'],
-.bm-app .ph-view[data-screen='place-pin'] {
+.bm-app .ph-view[data-screen='place-pin'],
+.bm-app .ph-view[data-screen='home-zone'] {
   pointer-events: none;
 }
 .bm-centre-pin {
@@ -3731,6 +3732,14 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--c-coral-hi) 12%, transparent);
   pointer-events: none;
+}
+/* 隱私區域：家 uses sky, the privacy colour. */
+.bm-home-zone-ring {
+  border-color: var(--c-sky);
+  background: color-mix(in srgb, var(--c-sky) 12%, transparent);
+}
+.bm-home-zone-pin {
+  color: var(--c-sky);
 }
 .bm-longpin {
   position: absolute;

@@ -16,6 +16,12 @@ const ID = '01901234-5678-7abc-8def-0123456789ab';
 const MEAL_ID = '01901234-5678-7abc-8def-0123456789ac';
 const GHOST_ID = 'AbCdEfGh_-012345';
 
+/**
+ * WP3.2 replaced these stubs with real handlers; every other new procedure is
+ * still a stub until its own WP lands.
+ */
+const WP32_IMPLEMENTED = new Set(['safety.goInvisible', 'me.setHomeZone', 'me.privacy']);
+
 const handles: DbHandle[] = [];
 
 afterAll(() => {
@@ -147,6 +153,7 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
     for (const [name] of NEW_PROCEDURES) {
       // WP3.3 implemented the three intent procedures.
       if (name.startsWith('intents.')) continue;
+      if (WP32_IMPLEMENTED.has(name)) continue;
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
       });

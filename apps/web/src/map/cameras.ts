@@ -35,6 +35,12 @@ export const CAMERA_PRESETS = {
 
 export type CameraPresetName = keyof typeof CAMERA_PRESETS;
 
+/**
+ * 隱私區域：家 (`screens.md` §7): at this flat zoom a 300 m radius draws about
+ * 148 px, so the circle fits the 394 px phone viewport above the bottom card.
+ */
+export const HOME_ZONE_ZOOM = 15.1;
+
 /** Zooming past this on a browse map eases into the street camera. */
 export const STREET_ZOOM_IN = 19;
 /** Zooming back below this returns to the diorama pitch. */
