@@ -5,8 +5,12 @@
  */
 import { z } from 'zod';
 
-import { REPORT_NOTE_MAX_CHARS } from './constants';
-import { colour, displayName, id, species } from './schemas';
+import {
+  REPORT_NOTE_MAX_CHARS,
+  SAFETY_CONTACT_NAME_MAX_CHARS,
+  SAFETY_CONTACTS_MAX,
+} from './constants';
+import { colour, displayName, id, species, visibility } from './schemas';
 
 /** `reports.reason` values. */
 export const reportReason = z.enum(['harass', 'scam', 'inappropriate', 'impersonation', 'other']);
@@ -33,6 +37,81 @@ export type ReportCreateInput = z.infer<typeof reportCreateInput>;
 export const reportCreateOutput = z.object({ ok: z.literal(true) });
 
 export type ReportCreateOutput = z.infer<typeof reportCreateOutput>;
+
+/** `safety.goInvisible` result: the mode the undo returns to. */
+export const goInvisibleOutput = z.object({ previousMode: visibility });
+
+export type GoInvisibleOutput = z.infer<typeof goInvisibleOutput>;
+
+/** One safety contact; the phone is stored E.164 but shown as entered. */
+export const safetyContactSchema = z
+  .object({
+    id,
+    name: z.string(),
+    phone: z.string(),
+    notifyAfterMeal: z.boolean(),
+  })
+  .strict();
+
+export type SafetyContact = z.infer<typeof safetyContactSchema>;
+
+export const safetyContactsListOutput = z.object({ items: z.array(safetyContactSchema) });
+
+export type SafetyContactsListOutput = z.infer<typeof safetyContactsListOutput>;
+
+export const safetyContactAddInput = z.object({
+  name: z.string().trim().min(1).max(SAFETY_CONTACT_NAME_MAX_CHARS),
+  phone: z.string().trim().min(1).max(32),
+});
+
+export type SafetyContactAddInput = z.infer<typeof safetyContactAddInput>;
+
+export const safetyContactAddOutput = safetyContactSchema;
+
+export type SafetyContactAddOutput = z.infer<typeof safetyContactAddOutput>;
+
+export const safetyContactUpdateInput = safetyContactAddInput.partial().extend({ id });
+
+export type SafetyContactUpdateInput = z.infer<typeof safetyContactUpdateInput>;
+
+export const safetyContactUpdateOutput = safetyContactSchema;
+
+export type SafetyContactUpdateOutput = z.infer<typeof safetyContactUpdateOutput>;
+
+export const safetyContactRemoveInput = z.object({ id });
+
+export type SafetyContactRemoveInput = z.infer<typeof safetyContactRemoveInput>;
+
+export const safetyContactRemoveOutput = z.object({ ok: z.literal(true) });
+
+export type SafetyContactRemoveOutput = z.infer<typeof safetyContactRemoveOutput>;
+
+/** One of my reports; the target's identity is never echoed back. */
+export const myReportSchema = z
+  .object({
+    id,
+    targetKind: reportTargetKind,
+    reason: reportReason,
+    note: z.string().nullable(),
+    status: z.enum(['open', 'actioned', 'dismissed']),
+    createdAt: z.number().int(),
+  })
+  .strict();
+
+export type MyReport = z.infer<typeof myReportSchema>;
+
+export const myReportsOutput = z.object({ items: z.array(myReportSchema) });
+
+export type MyReportsOutput = z.infer<typeof myReportsOutput>;
+
+/** `TRPCError.message` values the safety contact procedures throw. */
+export const SAFETY_ERRORS = {
+  contactsFull: `最多 ${SAFETY_CONTACTS_MAX} 位安全聯絡人`,
+  phoneInvalid: '電話號碼格式不對',
+  contactNotFound: '找不到這位聯絡人',
+} as const;
+
+export type SafetyError = (typeof SAFETY_ERRORS)[keyof typeof SAFETY_ERRORS];
 
 export const blockAddInput = z.object({ userId: id });
 

@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 
+import { intentAudience } from './intents-api';
 import { acc, colour, foodKey, hat, id, latLng, species, tasteTag } from './schemas';
 
 /** A map bounding box; `presence.snapshot` only looks inside it. */
@@ -29,6 +30,11 @@ export const awayIntentSchema = z
   .strict();
 
 export type AwayIntent = z.infer<typeof awayIntentSchema>;
+
+/** A friend's active intent; friends see intents of either audience (§7). */
+export const friendIntentSchema = awayIntentSchema.extend({ audience: intentAudience }).strict();
+
+export type FriendIntent = z.infer<typeof friendIntentSchema>;
 
 /** One stranger ghost on the map: jittered cell centre, alias, no identity. */
 export const ghostSchema = z
@@ -68,6 +74,7 @@ export const friendPinSchema = z
       .object({ id, name: z.string().min(1) })
       .strict()
       .nullable(),
+    intent: friendIntentSchema.nullable(),
   })
   .strict();
 

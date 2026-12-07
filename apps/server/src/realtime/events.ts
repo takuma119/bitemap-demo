@@ -117,14 +117,33 @@ const rewardsEventSchema = z.object({
     .optional(),
 });
 
-const preciseEventSchema = z.object({
-  type: z.literal('precise'),
-  sharerId: z.string(),
-  lat: z.number().optional(),
-  lng: z.number().optional(),
-  at: z.number().int().optional(),
-  ended: z.literal(true).optional(),
-});
+/** A moved pin, a privacy-zone crossing, or the end of a share. */
+const preciseEventSchema = z.union([
+  z
+    .object({
+      type: z.literal('precise'),
+      sharerId: z.string(),
+      lat: z.number(),
+      lng: z.number(),
+      at: z.number().int(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('precise'),
+      sharerId: z.string(),
+      privacyZone: z.literal(true),
+      at: z.number().int(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('precise'),
+      sharerId: z.string(),
+      ended: z.literal(true),
+    })
+    .strict(),
+]);
 
 const placeChangedEventSchema = z.object({
   type: z.literal('place.changed'),
@@ -136,7 +155,7 @@ const placeChangedEventSchema = z.object({
  * Every event that can cross the per-user SSE stream (`data-and-api.md` §3)
  * plus the stream's own `ready`/`resync` markers and the dev `debug` event.
  */
-export const serverEventSchema = z.discriminatedUnion('type', [
+export const serverEventSchema = z.union([
   readyEventSchema,
   resyncEventSchema,
   debugEventSchema,

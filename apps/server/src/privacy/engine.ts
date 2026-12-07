@@ -258,6 +258,8 @@ export function viewFor(
         lat: point.lat,
         lng: point.lng,
         place: place === null ? null : { id: place.id, name: place.name },
+        // WP3.3 fills a friend's active intent; friends see either audience.
+        intent: null,
       },
     };
   }

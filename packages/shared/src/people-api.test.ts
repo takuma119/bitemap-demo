@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   awayIntentSchema,
+  friendIntentSchema,
+  friendPinSchema,
   ghostCardSchema,
   ghostSchema,
   peopleGhostInput,
   presenceSnapshotOutput,
+  type FriendPin,
   type Ghost,
 } from './people-api';
 
@@ -70,6 +73,7 @@ describe('people api schemas', () => {
           lat: 24.958,
           lng: 121.241,
           place: { id: ID, name: '拉麵職人' },
+          intent: null,
         },
       ],
       zones: [{ zoneId: 'z1', name: '校門口', lat: 24.957, lng: 121.24, count: 3 }],
@@ -82,6 +86,34 @@ describe('people api schemas', () => {
         zones: [{ zoneId: 'z1', name: '校門口', lat: 24.957, lng: 121.24, count: 2 }],
       }).success,
     ).toBe(false);
+  });
+
+  it('parses a friend pin with and without an intent', () => {
+    const pin: FriendPin = {
+      userId: ID,
+      displayName: '阿哲',
+      species: 'pig',
+      colour: 'taro',
+      hat: null,
+      acc: null,
+      lat: 24.958,
+      lng: 121.241,
+      place: null,
+      intent: null,
+    };
+    expect(friendPinSchema.parse(pin)).toEqual(pin);
+
+    const intent = {
+      foodKey: 'ramen' as const,
+      untilAt: 1_800_000_000_000,
+      seats: 2,
+      audience: 'friends' as const,
+    };
+    expect(friendIntentSchema.parse(intent)).toEqual(intent);
+    expect(friendPinSchema.parse({ ...pin, intent })).toEqual({ ...pin, intent });
+    expect(friendPinSchema.safeParse({ ...pin, intent: { ...intent, userId: ID } }).success).toBe(
+      false,
+    );
   });
 
   it('accepts only a 16-character ghost id', () => {

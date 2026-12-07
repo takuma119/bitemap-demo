@@ -9,9 +9,18 @@ import {
   blockAddInput,
   blockListOutput,
   blockRemoveInput,
+  goInvisibleOutput,
+  myReportsOutput,
   okOutput,
   reportCreateInput,
   reportCreateOutput,
+  safetyContactAddInput,
+  safetyContactAddOutput,
+  safetyContactRemoveInput,
+  safetyContactRemoveOutput,
+  safetyContactUpdateInput,
+  safetyContactUpdateOutput,
+  safetyContactsListOutput,
 } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, gt, or } from 'drizzle-orm';
@@ -43,7 +52,30 @@ function mockWorldOn(ctx: Context): boolean {
   return ctx.mockWorld ?? true;
 }
 
+/** WP3.8 fills the temporary-invisibility body. */
+function notImplemented(): never {
+  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+}
+
 export const safetyRouter = router({
+  goInvisible: userProcedure.output(goInvisibleOutput).mutation(notImplemented),
+
+  contacts: router({
+    list: userProcedure.output(safetyContactsListOutput).query(notImplemented),
+    add: userProcedure
+      .input(safetyContactAddInput)
+      .output(safetyContactAddOutput)
+      .mutation(notImplemented),
+    update: userProcedure
+      .input(safetyContactUpdateInput)
+      .output(safetyContactUpdateOutput)
+      .mutation(notImplemented),
+    remove: userProcedure
+      .input(safetyContactRemoveInput)
+      .output(safetyContactRemoveOutput)
+      .mutation(notImplemented),
+  }),
+
   blocks: router({
     list: userProcedure.output(blockListOutput).query(({ ctx }) => {
       const userId = ctx.userId;
@@ -147,6 +179,8 @@ export const safetyRouter = router({
   }),
 
   reports: router({
+    list: userProcedure.output(myReportsOutput).query(notImplemented),
+
     create: userProcedure
       .input(reportCreateInput)
       .output(reportCreateOutput)

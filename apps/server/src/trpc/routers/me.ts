@@ -4,7 +4,10 @@ import {
   colour as colourSchema,
   deleteAccountInput,
   levelForXp,
+  mePrivacyOutput,
   profileUpdateInput,
+  setHomeZoneInput,
+  setHomeZoneOutput,
   species as speciesSchema,
   taipeiDay,
   tasteTag as tasteTagSchema,
@@ -31,6 +34,11 @@ function nowMs(clock: { now: () => number }): number {
 
 function profileMissing(): never {
   throw new TRPCError({ code: 'NOT_FOUND', message: 'profile not found' });
+}
+
+/** WP3.8 fills the home-zone body; WP3.3 fills the privacy preview. */
+function notImplemented(): never {
+  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
 }
 
 /** 「+886 912 *** 678」 from an E.164 Taiwan mobile, or null otherwise (§22). */
@@ -366,6 +374,13 @@ export const meRouter = router({
 
       return { tags, budgetBand: input.budgetBand };
     }),
+
+  setHomeZone: userProcedure
+    .input(setHomeZoneInput)
+    .output(setHomeZoneOutput)
+    .mutation(notImplemented),
+
+  privacy: userProcedure.output(mePrivacyOutput).query(notImplemented),
 
   setVisibility: userProcedure
     .input(z.object({ mode: visibilitySchema }))

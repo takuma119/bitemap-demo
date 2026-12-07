@@ -70,6 +70,8 @@ export const PRESENCE_JITTER_MAX_M = 80;
 export const HOME_ZONE_RADIUS_M = 300;
 /** Radius of the 「附近 N 人」 count, in metres. */
 export const NEARBY_RADIUS_M = 1_500;
+/** How long 「臨時隱身」 can be undone before the mode sticks (`rules.md` §3.7). */
+export const GO_INVISIBLE_UNDO_MS = 5_000;
 /** Presence disappears this long after the last fix. */
 export const PRESENCE_TTL_MS = 15 * 60_000;
 /** Worst fix accuracy still usable as presence evidence, in metres. */
@@ -115,7 +117,11 @@ export const ALIAS_MIN_NOUNS = 40;
 /** Characters of the base64url ghost id prefix. */
 export const GHOST_ID_LENGTH = 16;
 
-// §5 Blocks and reports
+// §5 Safety contacts, blocks and reports
+/** Maximum safety contacts per user. */
+export const SAFETY_CONTACTS_MAX = 3;
+/** Maximum length of a safety contact's name. */
+export const SAFETY_CONTACT_NAME_MAX_CHARS = 20;
 /** Maximum note length on a report. */
 export const REPORT_NOTE_MAX_CHARS = 200;
 /** Distinct open reports within the window that shadow-restrict a user. */

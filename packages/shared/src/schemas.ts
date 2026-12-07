@@ -147,6 +147,24 @@ export const profileUpdateInput = z.object({
 
 export type ProfileUpdateInput = z.infer<typeof profileUpdateInput>;
 
+/** `me.setHomeZone` input; `null` clears the home zone. */
+export const setHomeZoneInput = z.object({ zone: latLng.nullable() });
+
+export type SetHomeZoneInput = z.infer<typeof setHomeZoneInput>;
+
+export const setHomeZoneOutput = z.object({ homeZone: latLng.nullable() });
+
+export type SetHomeZoneOutput = z.infer<typeof setHomeZoneOutput>;
+
+/** `me.privacy`: the visibility preview needs my own daily alias. */
+export const mePrivacyOutput = z.object({
+  mode: visibility,
+  alias: z.string().min(1),
+  homeZone: latLng.nullable(),
+});
+
+export type MePrivacyOutput = z.infer<typeof mePrivacyOutput>;
+
 /** `me.deleteAccount` confirmation (§22): the user must type 刪除. */
 export const deleteAccountInput = z.object({ confirm: z.literal('刪除') });
 
