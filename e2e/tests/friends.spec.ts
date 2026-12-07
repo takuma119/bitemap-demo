@@ -50,6 +50,9 @@ async function openFriends(page: Page): Promise<void> {
 const SEARCH_PLACEHOLDER = '用 ID 或手機號碼找朋友';
 
 async function search(page: Page, query: string): Promise<void> {
+  // The screen drops an Enter until `auth.session` says onboarding is done;
+  // the skeleton it gates is gone once the session (and the list) landed.
+  await expect(page.locator('.bm-friend-skeleton')).toHaveCount(0, { timeout: 30_000 });
   const input = page.getByPlaceholder(SEARCH_PLACEHOLDER);
   await input.fill(query);
   await input.press('Enter');

@@ -466,6 +466,12 @@ export const QUICK_PRICE_MAX = 150;
 export const QUICK_NEAR_WALK_MIN = 3;
 /** Radius of the map-night sheet's nearby list, in metres. */
 export const NIGHT_LIST_RADIUS_M = 1_500;
+/**
+ * A moving fix (GPS or the joystick) must settle this long before the map
+ * refetches its places: the joystick emits a fix every animation frame, and a
+ * request per frame would saturate the server.
+ */
+export const MAP_PLACES_FIX_DEBOUNCE_MS = 400;
 
 // §16 Map label decluttering
 /** Maximum labels on the map at once. */

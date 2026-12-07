@@ -126,30 +126,16 @@ test('a returning user skips onboarding and a phone sign-in goes straight to the
   const otpSentAt = Date.now();
 
   // Signed in and onboarded: every onboarding route redirects to the map.
-  // Landing on the map mounts `useMapMe`, so wait for its `me.get` response
-  // before logging out; otherwise it can race the logout and log a 401.
   const meLoaded = page.waitForResponse((response) => response.url().includes('/api/trpc/me.get'));
   await page.goto('/onboard-phone');
   await page.waitForURL((url) => url.pathname === '/', { timeout: 10_000 });
   await meLoaded;
 
-  // Log out and reload in one round trip: idling on the map screen lets the
-  // SSE stream reconnect without a session and log a 401.
-  await page
-    .evaluate(async () => {
-      const response = await fetch('/api/trpc/auth.logout', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: 'null',
-      });
-      if (!response.ok) throw new Error(`logout failed: ${response.status}`);
-      window.location.replace('/onboard-phone');
-    })
-    .catch((error: unknown) => {
-      // The navigation may destroy the evaluate context before it returns;
-      // the logout request has already succeeded by then.
-      if (!/Execution context was destroyed|navigation/i.test(String(error))) throw error;
-    });
+  // Log out through 設定, as a user would. Its handler cancels and clears the
+  // cached queries before navigating, so nothing refetches with the cleared
+  // cookie; a bare `auth.logout` fetch would race the map's queries and 401.
+  await page.goto('/settings');
+  await page.getByRole('button', { name: '登出', exact: true }).click();
   await page.waitForURL('**/onboard-phone', { timeout: 10_000 });
 
   // OTP resend is rate-limited for 60 s; wait out the window recorded above.

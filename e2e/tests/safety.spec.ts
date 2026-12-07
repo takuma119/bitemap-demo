@@ -7,6 +7,7 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
+import { taipeiDaytime } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 
 const HANDLE = 'mochi';
@@ -100,6 +101,10 @@ test('safety contacts, go-invisible undo and unblock work', async ({ page, brows
   const errors = watchErrors(page);
   await mockMapTiles(page);
   await signIn(page);
+  // The map pill lives on the daytime home sheet; at Taipei night the map
+  // shows the night sheet instead. Pin each page to a weekday noon.
+  const daytime = new Date(taipeiDaytime(Date.now()));
+  await page.clock.setFixedTime(daytime);
 
   // The undo returns to the mode in force before 立刻隱身.
   await page.goto('/');
@@ -113,6 +118,7 @@ test('safety contacts, go-invisible undo and unblock work', async ({ page, brows
   const watcher: BrowserContext = page.context();
   const watcherPage = await watcher.newPage();
   await mockMapTiles(watcherPage);
+  await watcherPage.clock.setFixedTime(daytime);
   await watcherPage.goto('/');
   await expect(mapPill(watcherPage)).toHaveText(previousLabel);
 

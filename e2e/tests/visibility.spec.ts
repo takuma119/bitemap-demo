@@ -7,6 +7,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { taipeiDaytime } from '../lib/daytime';
 import { mockMapTiles } from '../lib/mock-tiles';
 
 const HANDLE = 'mochi';
@@ -64,6 +65,9 @@ test('visibility modes drive the map pill and the home zone persists', async ({ 
   const errors = watchErrors(page);
   await mockMapTiles(page);
   await signIn(page);
+  // The map pill lives on the daytime home sheet; at Taipei night the map
+  // shows the night sheet instead. Pin the page to a weekday noon.
+  await page.clock.setFixedTime(new Date(taipeiDaytime(Date.now())));
 
   await expectMapPill(page, '大概位置');
 

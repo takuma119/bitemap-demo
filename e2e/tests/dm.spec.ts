@@ -2,9 +2,14 @@
  * WP3.6 DM: realtime delivery, unread counts on the 飯局與私訊 row and the
  * 約飯 tab, send idempotency, the report sheet and blocking.
  *
- * Two signed-in users share one server (dev sessions by handle), are made
- * friends with `/api/dev/befriend`, and open one DM. Playwright runs the file's
- * tests in order; the block test is last because a block is permanent.
+ * Two signed-in users share one server: A is the seeded persona 阿哲, B is a
+ * throwaway account this spec creates (OTP plus the onboarding mutations).
+ * B must not be a seeded persona: every new account's starter pack messages
+ * 小美, so a shared persona's tab badge grows whenever another spec onboards
+ * someone, and the unread assertions below would race it. The pair is also
+ * befriended with `/api/dev/befriend` so the DM opens without a request.
+ * Playwright runs the file's tests in order; the block test is last because a
+ * block is permanent.
  */
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
@@ -70,8 +75,37 @@ async function signIn(page: Page, handle: string): Promise<void> {
   expect(response.ok(), `dev session ${handle} HTTP ${response.status()}`).toBe(true);
 }
 
+/**
+ * A fresh account for the peer: OTP sign-up plus the onboarding mutations, so
+ * it owns its profile (and its own starter pack) instead of sharing a seeded
+ * persona with every other spec.
+ */
+async function onboardPeer(page: Page, phone: string, displayName: string): Promise<void> {
+  const base = test.info().project.use.baseURL;
+  if (typeof base !== 'string') throw new Error('the chromium project needs a baseURL');
+  const origin = new URL(base).origin;
+  const post = async (path: string, data: unknown): Promise<void> => {
+    const response = await page.context().request.post(`/api/trpc/${path}`, {
+      data,
+      headers: { origin },
+    });
+    expect(response.ok(), `POST ${path} HTTP ${response.status()}`).toBe(true);
+  };
+  await post('auth.requestOtp', { phone });
+  const dev = await page.context().request.get(`/api/dev/otp?phone=${encodeURIComponent(phone)}`);
+  expect(dev.ok(), 'dev OTP').toBe(true);
+  const { code } = (await dev.json()) as { code?: string };
+  expect(code).toMatch(/^\d{6}$/);
+  await post('auth.verifyOtp', { phone, code });
+  await post('me.setCreature', { displayName, species: 'pig', colour: 'orig' });
+  await post('me.setTaste', { tags: [], budgetBand: 'any' });
+  await post('me.setVisibility', { mode: 'anon' });
+  await post('me.completeOnboarding', null);
+}
+
 const A_HANDLE = 'azhe';
-const B_HANDLE = 'xiaomei';
+const PEER_PHONE = '0912 556 801';
+const PEER_NAME = '小美';
 
 let contextA: BrowserContext;
 let contextB: BrowserContext;
@@ -91,7 +125,7 @@ test.describe.serial('DM', () => {
     errorsB = watchErrors(pageB);
 
     await signIn(pageA, A_HANDLE);
-    await signIn(pageB, B_HANDLE);
+    await onboardPeer(pageB, PEER_PHONE, PEER_NAME);
     await pageA.goto('/meals-home');
     await pageB.goto('/meals-home');
 
@@ -166,10 +200,11 @@ test.describe.serial('DM', () => {
     // tab baseline, or the list's own first render could be mistaken for zero.
     await expect(row).toBeVisible();
     await expect(row.locator('.bdg')).toHaveCount(0);
-    const list = await trpcGet<{ items: ConversationLike[] }>(pageB, 'conversations.list', {
-      limit: 50,
-    });
-    const baseline = list.items.reduce((sum, item) => sum + item.unread, 0);
+    // The 約飯 tab shows `conversations.badge.meals` (unread plus pending
+    // invites and requests), so read the badge API itself rather than deriving
+    // it from the conversation list: B's own starter pack carries both.
+    const badge = await trpcGet<{ meals: number }>(pageB, 'conversations.badge');
+    const baseline = badge.meals;
     if (baseline === 0) {
       await expect(tabBadge).toHaveCount(0);
     } else {

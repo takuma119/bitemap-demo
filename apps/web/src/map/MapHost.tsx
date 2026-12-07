@@ -1,7 +1,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { isNight, type JoystickKnob } from '@bitemap/shared';
+import { MAP_PLACES_FIX_DEBOUNCE_MS, isNight, type JoystickKnob } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
@@ -111,15 +111,24 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     latestDemoRef.current = demoState;
   }, [demoState]);
 
+  // The joystick emits a fix every animation frame; a places request per frame
+  // would saturate the server, so the query follows a settled fix instead.
+  const [placesFix, setPlacesFix] = useState<GeoFix | null>(null);
+  useEffect(() => {
+    if (fix === null) return undefined;
+    const timer = window.setTimeout(() => setPlacesFix(fix), MAP_PLACES_FIX_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [fix]);
+
   const placesInput = useMemo(
     () => ({
-      lat: fix?.lat ?? DEFAULT_MAP_CENTER.lat,
-      lng: fix?.lng ?? DEFAULT_MAP_CENTER.lng,
+      lat: placesFix?.lat ?? DEFAULT_MAP_CENTER.lat,
+      lng: placesFix?.lng ?? DEFAULT_MAP_CENTER.lng,
       limit: 200,
       // The chips and quick filters drive the labels through the server.
       filters: toPlaceFilters({ openNow, cuisines, quick }),
     }),
-    [fix?.lat, fix?.lng, openNow, cuisines, quick],
+    [placesFix?.lat, placesFix?.lng, openNow, cuisines, quick],
   );
   // The map surface stays mounted across routes; only a visible map needs the
   // place payload (the route sweep otherwise refetches it on every screen).
