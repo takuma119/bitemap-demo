@@ -1,8 +1,11 @@
 import type Database from 'better-sqlite3';
+import { systemClock } from '@bitemap/shared';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { createRuntimeIds } from '../ids';
 
 /** Repository root, derived from this file's location (apps/server/src/db). */
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -12,6 +15,9 @@ export type RowValues = Record<string, SqlValue>;
 export type DbRow = Record<string, unknown>;
 
 const FIXTURE_NOW = 1_800_000_000_000;
+
+/** Wire schemas require UUIDv7 ids, so fixtures mint them the same way the app does. */
+const fixtureIds = createRuntimeIds(systemClock);
 
 function quoteIdent(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
@@ -753,7 +759,7 @@ export function createMeal(
   hostUserId: string,
   opts: { placeId?: string } = {},
 ): string {
-  const mealId = randomUUID();
+  const mealId = fixtureIds.next();
   insertRow(sqlite, 'meals', {
     ...validRow('meals', { mealId, userId: hostUserId }),
     place_id: opts.placeId ?? null,

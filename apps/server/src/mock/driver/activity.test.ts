@@ -70,6 +70,7 @@ describe('§20.3 stranger intents', () => {
 
     const samples: number[] = [];
     await tickFor(rig, START, NOON_END, 30_000, (at) => {
+      if (at % 60_000 !== 0) return;
       const minute = taipeiMinute(at);
       if (minute < 8 * 60 || minute > 20 * 60 + 30 || minute % 5 !== 0) return;
       samples.push(at);

@@ -199,6 +199,7 @@ describe('§20.3 movement', () => {
     await bootDriver(rig);
     const samples: number[] = [];
     await tickFor(rig, NIGHT_START, NIGHT_END, 30_000, async (at) => {
+      if (at % 60_000 !== 0) return;
       const minute = taipeiMinute(at);
       const night = minute >= 23 * 60 || minute < 7 * 60;
       if (!night || minute % 10 !== 0) return;
@@ -208,8 +209,8 @@ describe('§20.3 movement', () => {
       expect(snap.ghosts).toHaveLength(0);
     });
 
-    // 23:00, 23:10 … 06:50: 47 ten-minute samples, none with a ghost.
-    expect(samples.length).toBe(47);
+    // 23:00–23:50 (6) and 00:00–06:50 (42): 48 ten-minute samples, none with a ghost.
+    expect(samples.length).toBe(48);
 
     const strangerSet = new Set(strangerIds);
     for (const fix of cap.fixes) {
@@ -280,9 +281,9 @@ describe('§20.3 movement', () => {
     const rigB = newRig(NOW);
     const capB = capturePresence(rigB.clock);
     await bootDriver(rigB);
-    capB.restore();
     rigB.clock.set(target);
     await rigB.app.mockDriver!.tick();
+    capB.restore();
     const latestB = new Map<string, RecordedFix>();
     for (const fix of capB.fixes) latestB.set(fix.userId, fix);
 

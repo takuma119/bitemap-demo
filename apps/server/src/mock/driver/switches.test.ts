@@ -250,13 +250,15 @@ function mockConversationIdsOf(h: DbHandle, userId: string): string[] {
     `SELECT c.id AS id
        FROM conversations c
        LEFT JOIN meals m ON m.id = c.meal_id
-       WHERE c.id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?)
+       WHERE c.id IN (SELECT conversation_id FROM conversation_members WHERE member_key = 'u:' || ?)
          AND (m.is_mock = 1
               OR c.id IN (
                 SELECT cm.conversation_id
                   FROM conversation_members cm
-                  JOIN users u ON u.id = cm.user_id
-                 WHERE cm.user_id <> ? AND u.is_mock = 1))`,
+                  JOIN users u ON u.id = substr(cm.member_key, 3)
+                 WHERE cm.member_key LIKE 'u:%'
+                   AND cm.member_key <> 'u:' || ?
+                   AND u.is_mock = 1))`,
     userId,
     userId,
   ).map((row) => str(row['id']));
@@ -303,7 +305,7 @@ describe('§20.4 示範資料 switch', () => {
     const { userId: V, cookie: vCookie } = await onboard(rig, { displayName: '另一位' });
     expect(V).not.toBe(U);
     const vFriends = await query<FriendsList>(rig, vCookie, 'friends.list');
-    expect(vFriends.items).toHaveLength(5);
+    expect(vFriends.items).toHaveLength(4);
     expect(vFriends.items.some((item) => mockIds.has(item.userId))).toBe(true);
 
     // Back on: every persona row returns and the real rows never changed.
@@ -502,6 +504,7 @@ describe('§20.4 MOCK_WORLD=off', () => {
       created_at: NOW - 2_000,
     });
 
+    const intentsBefore = rows(h, 'SELECT * FROM intents ORDER BY id');
     rig.app.mockDriver!.start();
     expect(rig.app.mockDriver!.running).toBe(false);
 
@@ -516,7 +519,7 @@ describe('§20.4 MOCK_WORLD=off', () => {
       cap.restore();
     }
 
-    expect(num(one(h.sqlite, 'SELECT COUNT(*) AS c FROM intents')['c'])).toBe(0);
+    expect(rows(h, 'SELECT * FROM intents ORDER BY id')).toEqual(intentsBefore);
     const job = one(h.sqlite, `SELECT status FROM jobs WHERE kind = 'mock.react'`);
     expect(str(job['status'])).toBe('pending');
 
