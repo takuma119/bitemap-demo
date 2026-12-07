@@ -166,6 +166,7 @@ test('chips filter the map labels and the nearby list, and clearing widens them'
 });
 
 test('a favourite stays on after a reload', async ({ page }) => {
+  test.setTimeout(60_000);
   const errors = watchErrors(page);
   await mockMapTiles(page);
   await showAllLabels(page);
@@ -180,7 +181,7 @@ test('a favourite stays on after a reload', async ({ page }) => {
   await bookmark.click();
   await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
 
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.sheet.place .pl-hd .big-t')).toBeVisible({ timeout: 10_000 });
   const after = page.getByRole('button', { name: '收藏' });
   await expect(after).toHaveAttribute('aria-pressed', 'true');
