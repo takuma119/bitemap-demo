@@ -39,6 +39,8 @@ const envSchema = z.object({
   TRUST_PROXY: z.enum(['0', '1']).default('0'),
   /** Global mock world switch (`rules.md` §20.4); `off` hides every persona row. */
   MOCK_WORLD: z.enum(['on', 'off']).default('on'),
+  /** In-process mock driver (`rules.md` §20.3); inert when `MOCK_WORLD=off`. */
+  MOCK_DRIVER: z.enum(['on', 'off']).default('on'),
   /**
    * Freezes the injected server clock at this epoch-ms instant. Dev/test only,
    * honoured only with DEV_AUTH=1; the server refuses to start otherwise.
@@ -64,6 +66,7 @@ export interface Env {
   SMS_PROVIDER: 'dev';
   TRUST_PROXY: boolean;
   mockWorld: boolean;
+  mockDriver: boolean;
   FIXED_NOW_MS: number | null;
 }
 
@@ -92,6 +95,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     SMS_PROVIDER: value.SMS_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',
     mockWorld: value.MOCK_WORLD === 'on',
+    mockDriver: value.MOCK_DRIVER === 'on',
     FIXED_NOW_MS: value.FIXED_NOW_MS ?? null,
   };
 }

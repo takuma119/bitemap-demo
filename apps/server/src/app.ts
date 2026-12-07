@@ -28,6 +28,7 @@ import {
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
+import { createMockDriver, type MockDriver } from './mock/driver';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
@@ -64,6 +65,18 @@ export interface BuildAppOptions {
   trustProxy?: boolean;
   /** Global mock world (`MOCK_WORLD`); defaults to on. */
   mockWorld?: boolean;
+  /**
+   * Mock driver mode (`rules.md` §20.3): `off` (default) creates no driver,
+   * `manual` creates one tests tick by hand, `auto` also starts it on ready.
+   */
+  mockDriver?: 'off' | 'manual' | 'auto';
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** The in-process mock driver, or null when `mockDriver` is `off`. */
+    mockDriver: MockDriver | null;
+  }
 }
 
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
@@ -110,6 +123,22 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   if (ownDb) {
     app.addHook('onClose', () => {
       h.close();
+    });
+  }
+  const mockDriverMode = opts.mockDriver ?? 'off';
+  const mockDriver =
+    mockDriverMode === 'off'
+      ? null
+      : createMockDriver({ h, clock, hub, presence, keys, mockWorld });
+  app.decorate('mockDriver', mockDriver);
+  if (mockDriver !== null) {
+    if (mockDriverMode === 'auto') {
+      app.addHook('onReady', () => {
+        mockDriver.start();
+      });
+    }
+    app.addHook('onClose', () => {
+      mockDriver.stop();
     });
   }
   if (otpFixedCode !== null) {

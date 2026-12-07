@@ -582,6 +582,28 @@ export const MOCK_FRIEND_ACCEPT_MIN_MS = 10_000;
 export const MOCK_FRIEND_ACCEPT_MAX_MS = 30_000;
 /** Persona arrival window around `meet_at`, in ms. */
 export const MOCK_ARRIVE_WINDOW_MS = 10 * 60_000;
+/** Period of one in-process mock driver step. */
+export const MOCK_TICK_MS = 1_000;
+/** Minimum gap between two presence fixes per map stranger. */
+export const MOCK_FIX_INTERVAL_MS = 5_000;
+/** RNG seed for the deterministic mock driver ("driv"). */
+export const MOCK_DRIVER_SEED = 0x64726976;
+/** Extra lines a stranger sends in a DM after the wave reply (B6). */
+export const MOCK_STRANGER_EXTRA_LINES = 1;
+/**
+ * Foods a stranger may pick for an intent, by the §15 slot at creation time:
+ * breakfast, lunch, afternoon, dinner and 宵夜 (`late`).
+ */
+export const MOCK_INTENT_FOODS_BY_SLOT = {
+  breakfast: ['breakfast', 'coffee', 'drink'],
+  lunch: ['bento', 'noodles', 'ramen', 'curry', 'snack'],
+  afternoon: ['dessert', 'drink', 'coffee', 'snack'],
+  dinner: ['bento', 'noodles', 'ramen', 'curry', 'snack'],
+  late: ['snack', 'noodles', 'dessert'],
+} as const;
+
+/** The §15 slot keys {@link MOCK_INTENT_FOODS_BY_SLOT} is keyed by. */
+export type MockIntentSlot = keyof typeof MOCK_INTENT_FOODS_BY_SLOT;
 
 // §21 User contributions
 /** Maximum place name length. */

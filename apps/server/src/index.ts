@@ -51,6 +51,7 @@ const app = buildApp({
   otpFixedCode: env.OTP_FIXED_CODE,
   trustProxy: env.TRUST_PROXY,
   mockWorld: env.mockWorld,
+  mockDriver: env.mockDriver ? 'auto' : 'off',
 });
 
 let closing = false;
