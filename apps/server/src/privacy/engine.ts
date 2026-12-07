@@ -25,6 +25,7 @@ import {
   type AwayIntent,
   type ColourKey,
   type FoodKey,
+  type FriendIntent,
   type FriendPin,
   type Ghost,
   type HatKey,
@@ -230,6 +231,18 @@ function ghostIntent(subject: EngineSubject, now: number): AwayIntent | null {
   return { foodKey: intent.foodKey, untilAt: intent.untilAt, seats: intent.seats };
 }
 
+/** §7: friends see an active intent of either audience, with its audience. */
+function friendPinIntent(subject: EngineSubject, now: number): FriendIntent | null {
+  const intent = subject.intent;
+  if (intent === null || intent.untilAt <= now) return null;
+  return {
+    foodKey: intent.foodKey,
+    untilAt: intent.untilAt,
+    seats: intent.seats,
+    audience: intent.audience,
+  };
+}
+
 /** What `viewer` may see of `entry` at `now`, or `null` for nothing. */
 export function viewFor(
   viewer: EngineViewer,
@@ -258,8 +271,7 @@ export function viewFor(
         lat: point.lat,
         lng: point.lng,
         place: place === null ? null : { id: place.id, name: place.name },
-        // WP3.3 fills a friend's active intent; friends see either audience.
-        intent: null,
+        intent: friendPinIntent(subject, now),
       },
     };
   }

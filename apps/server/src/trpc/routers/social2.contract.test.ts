@@ -145,6 +145,8 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
     for (const [name] of NEW_PROCEDURES) {
+      // WP3.3 implemented the three intent procedures.
+      if (name.startsWith('intents.')) continue;
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
       });
@@ -173,10 +175,16 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
       });
     }
 
+    // WP3.3's intents accept the boundary seats and run for real.
+    await expect(call(caller, 'intents.upsert', { ...INTENT, seats: 1 })).resolves.toMatchObject({
+      seats: 1,
+    });
+    await expect(call(caller, 'intents.upsert', { ...INTENT, seats: 3 })).resolves.toMatchObject({
+      seats: 3,
+    });
+
     const ok: ReadonlyArray<readonly [string, unknown]> = [
       ['requests.send', { ghostId: GHOST_ID, body: 'x'.repeat(80) }],
-      ['intents.upsert', { ...INTENT, seats: 1 }],
-      ['intents.upsert', { ...INTENT, seats: 3 }],
       ['precise.start', { ...PRECISE_START, friendIds: Array(10).fill(ID) }],
       ['precise.start', { friendIds: [ID], duration: 'meal', mealId: MEAL_ID, consent: true }],
       ['safety.contacts.add', { name: 'x'.repeat(20), phone: '0912345678' }],

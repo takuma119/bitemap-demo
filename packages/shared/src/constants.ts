@@ -174,6 +174,8 @@ export const CHAT_TIME_GAP_MINUTES = 10;
 export const INTENT_QUARTER_MINUTES = 15;
 /** Earliest an intent may end, relative to now. */
 export const INTENT_MIN_LEAD_MS = 15 * 60_000;
+/** The intent sheet preselects the first quarter at least this far ahead. */
+export const INTENT_DEFAULT_LEAD_MS = 45 * 60_000;
 /** Last valid intent end time, in minutes of day (22:45). */
 export const INTENT_LAST_END_MIN = 22 * 60 + 45;
 /** Minimum seats offered by an intent. */

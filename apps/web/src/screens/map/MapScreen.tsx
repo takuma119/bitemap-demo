@@ -30,6 +30,7 @@ import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
 import type { MapMe } from './useMapMe';
 import { useMapMe } from './useMapMe';
+import { takeIntentToast, useMyIntent } from './useMyIntent';
 import { useNearbyPeopleCount } from './useNearbyPeopleCount';
 
 function visibilityText(me: MapMe | null): string {
@@ -118,7 +119,15 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   const engine = useMapEngine();
   const filters = useMapFilters();
   const people = useNearbyPeopleCount();
+  const myIntent = useMyIntent(signedIn);
   const [showGhosts, setShowGhosts] = useState(readShowGhosts);
+  const [toast, setToast] = useState<string | null>(takeIntentToast);
+
+  useEffect(() => {
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const toggleGhosts = () => {
     const next = !showGhosts;
@@ -159,7 +168,9 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
       <div className="fl" style={{ bottom: 235, left: 16 }}>
         <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
           <Icon name="msg" className="ic-s" />
-          想約飯？
+          {myIntent === null
+            ? '想約飯？'
+            : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
         </button>
       </div>
       <LocateButton />
@@ -234,6 +245,11 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
         </div>
       </div>
       {signedIn ? <MapLongPress /> : null}
+      {toast === null ? null : (
+        <div className="bm-toast" role="status">
+          {toast}
+        </div>
+      )}
     </>
   );
 }

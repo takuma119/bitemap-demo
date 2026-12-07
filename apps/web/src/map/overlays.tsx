@@ -27,6 +27,7 @@ import { useNavigate } from 'react-router';
 import { useSession } from '../app/useSession';
 import { useTRPCClient } from '../lib/trpc';
 import { useMapMe } from '../screens/map/useMapMe';
+import { useMyIntent } from '../screens/map/useMyIntent';
 import { foodIconUrl } from '../ui/food';
 import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
 import { useMapEngine, type MapPlace } from './MapContext';
@@ -187,7 +188,7 @@ function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghostId: string) => v
   return element;
 }
 
-/** A friend's named creature with the 「{name} 在 {place}」 pill. */
+/** A friend's named creature with the 「{name} 在 {place}」 pill and a 想約飯 bubble. */
 function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLElement {
   const element = creatureElement(friend.species, 46, {
     className: 'bm-friend',
@@ -199,6 +200,25 @@ function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLEle
   });
   element.dataset.friendId = friend.userId;
   element.addEventListener('click', () => onTap(friend.userId));
+  if (friend.intent !== null) {
+    const say = document.createElement('span');
+    say.className = 'say show bm-say';
+    say.textContent = intentLabel(friend.intent);
+    say.style.left = '50%';
+    say.style.top = '-46px';
+    element.append(say);
+  }
+  return element;
+}
+
+/** My own 想約飯 bubble over the me marker; same text as a stranger's ghost. */
+function withMySay(element: HTMLElement, intent: AwayIntent): HTMLElement {
+  const say = document.createElement('span');
+  say.className = 'say show bm-say';
+  say.textContent = intentLabel(intent);
+  say.style.left = '50%';
+  say.style.top = '-50px';
+  element.append(say);
   return element;
 }
 
@@ -282,6 +302,7 @@ export function MapOverlays(): null {
   const meSpecies = me?.species ?? 'bun';
   const meColour = me?.colour ?? 'orig';
   const meLabel = me?.displayName ?? '小晴';
+  const myIntent = useMyIntent(session !== null && session.onboardingDone);
 
   // Tapping a label selects it and opens the place screen; the `?id=` query is
   // the contract every place-opening screen uses.
@@ -373,6 +394,7 @@ export function MapOverlays(): null {
           add(makeFriend(friend, onFriendTap), friend.lng, friend.lat, 'bottom');
         }
         const meElement = creatureElement(meSpecies, 60, { className: 'me', colour: meColour });
+        if (myIntent !== null) withMySay(meElement, myIntent);
         // The e2e location tests read the marker's ground truth from the DOM.
         meElement.dataset.lat = String(center.lat);
         meElement.dataset.lng = String(center.lng);
@@ -489,6 +511,7 @@ export function MapOverlays(): null {
     meSpecies,
     meColour,
     meLabel,
+    myIntent,
   ]);
 
   return null;

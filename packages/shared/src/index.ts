@@ -15,6 +15,7 @@ export * from './friends-api';
 export * from './geo';
 export * from './hours';
 export * from './ids';
+export * from './intents';
 export * from './intents-api';
 export * from './levels';
 export * from './people-api';

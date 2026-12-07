@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { CHAT_SCREENS } from '../screens/chat';
 import { FRIENDS_SCREENS } from '../screens/friends';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
+import { IntentScreen } from '../screens/map/IntentScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_SCREENS } from '../screens/me';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
@@ -59,6 +60,7 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   // Only the map screens themselves draw map chrome; an overlay renders its
   // own content above the base map screen.
   if (screen.id === 'comments-list') return <CommentsListScreen />;
+  if (screen.id === 'intent') return <IntentScreen />;
   const PlaceScreen = PLACE_SCREENS[screen.id];
   if (PlaceScreen !== undefined) return <PlaceScreen />;
   const ChatScreen = CHAT_SCREENS[screen.id];

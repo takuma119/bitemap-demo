@@ -96,19 +96,20 @@ Per town zone, count subjects as in §3.5 whose delayed cell centre is inside th
 ## 5. Blocks and reports [test-first: block matrix]
 
 - Blocking hides both ways everywhere: map (ghosts, friend pins, counts), search, friend lists (friendship removed), message requests (pending ones deleted), DMs (hidden for both, sends rejected), invites and join requests (rejected), 餐客榜. Existing shared meals stay but no new ones can link the pair. The blocked person isn't told.
-- Reports: reason plus note; any ⋯ menu. Shadow restriction: ≥ 3 open reports from distinct reporters within 7 days hides that user's ghost and disables their message requests until an admin reviews.
+- Reports: reason plus note; any ⋯ menu. A stranger's ghost can be reported or blocked by its ghost id; the server resolves it to the user (lead, 2026-12-07, WP3.4). Shadow restriction: ≥ 3 open reports from distinct reporters within 7 days hides that user's ghost and disables their message requests until an admin reviews.
 - **Tests:** a block matrix across every feature above; the restriction threshold at 2 vs 3 reporters.
 
 ## 6. Message requests and friends [test-first: limits, consent]
 
 - A message request can be sent only to a ghost whose active intent is visible to the sender (v5: 「對方沒開想約飯，現在不能邀請」). Body 1–80 chars. 10 sends/day/sender; one pending per pair; after the recipient deletes one, the same sender can't request again for 7 days.
 - The recipient sees the sender's alias at send time, the food and the text. Accept → DM; real names and creatures become visible to both from then on. Delete → silent. The sender never learns whether it was read (no field exposes it).
+- As built (lead, 2026-12-07, WP3.4): accept creates a friendship (`source = message_request`) and the DM, whose first message is the request body. Checks run in this order: ghost visible (else 404) → visible intent (else 403) → shadow restriction (silent `{ok:true}`, nothing stored) → cooldown → one pending per ordered pair → 10 per Taipei day.
 - Friends: request via handle or phone search, or a QR code (signed 24 h token); accept creates the friendship. Suggestions = co-arrivers of 成局 meals in the last 7 days who aren't friends or blocked. 「一起吃過 N 次」 = done meals where both arrived. 「剛認識」 = connection younger than 7 days.
 - **Tests:** each limit at its boundary; the payload before acceptance contains no real name; cooldown; suggestion rules.
 
 ## 7. Intents
 
-- One active per user. `foodKey` ∈ cuisines ∪ {any}. `untilAt` from the next quarter hour (≥ now + 15 min) up to 22:45 today. Seats 1–3. Audience `nearby` (strangers and friends) or `friends`.
+- One active per user. `foodKey` ∈ cuisines ∪ {any}. `untilAt` from the next quarter hour (≥ now + 15 min) up to 22:45 today. No intents can be started during the night window 23:00–07:00 (lead, 2026-12-07, WP3.3; shared `intentUntilOptions(now)` lists the valid times). Seats 1–3. Audience `nearby` (strangers and friends) or `friends`.
 - It ends at `untilAt`, at 23:00, on `end()`, on 立刻隱身 and when visibility becomes hidden.
 - Strangers see it on the ghost only when the subject is anon and the audience is `nearby`; friends see it in 可加入 and on the friend pin.
 

@@ -79,7 +79,12 @@ export default defineConfig({
       name: 'chromium',
       // Parity-data specs run only in their own project (against the parity
       // servers), and the contribution journey runs with its frozen clock.
-      testIgnore: ['**/*.parity-data.spec.ts', '**/place-contrib.spec.ts', '**/presence.spec.ts'],
+      testIgnore: [
+        '**/*.parity-data.spec.ts',
+        '**/place-contrib.spec.ts',
+        '**/presence.spec.ts',
+        '**/*.presence.spec.ts',
+      ],
       use: {
         launchOptions: { args: [...chromiumFlags] },
       },
@@ -101,10 +106,12 @@ export default defineConfig({
       },
     },
     {
-      // The privacy journey moves the server clock through /api/dev/clock and
-      // asserts on the API's own log, so it gets its own instance.
+      // The privacy journeys move the server clock through /api/dev/clock and
+      // assert on the API's own log, so they get their own instance. The clock
+      // offset is global to that server, hence one worker.
       name: 'presence',
-      testMatch: '**/presence.spec.ts',
+      testMatch: ['**/presence.spec.ts', '**/*.presence.spec.ts'],
+      workers: 1,
       use: {
         baseURL: presenceBaseURL,
         launchOptions: { args: [...chromiumFlags] },
