@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { realClock, serverClock } from './clock';
+import { offsetClock, realClock, serverClock } from './clock';
 
 const FIXED = 1_796_000_000_000;
 
@@ -27,6 +27,24 @@ describe('serverClock', () => {
     expect(() => serverClock({ fixedNowMs: FIXED, devAuth: true, nodeEnv: 'production' })).toThrow(
       /FIXED_NOW_MS.*production/,
     );
+  });
+
+  it('wraps a clock with an absolute, replaceable offset', () => {
+    let baseNow = 1_000;
+    const clock = offsetClock({ now: () => baseNow });
+
+    expect(clock.now()).toBe(1_000);
+    expect(clock.offsetMs()).toBe(0);
+
+    clock.setOffsetMs(5_000);
+    expect(clock.now()).toBe(6_000);
+
+    // Absolute, not cumulative: setting 2 000 replaces 5 000.
+    clock.setOffsetMs(2_000);
+    expect(clock.now()).toBe(3_000);
+
+    baseNow = 4_000;
+    expect(clock.now()).toBe(6_000);
   });
 
   it('refuses FIXED_NOW_MS without DEV_AUTH rather than ignoring it', () => {

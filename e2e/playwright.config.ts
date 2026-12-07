@@ -5,6 +5,12 @@ import process from 'node:process';
 
 import { chromiumFlags } from './chromium-flags';
 import { PARITY_NOW_MS } from './lib/parity-data-constants';
+import {
+  PRESENCE_API_PORT,
+  PRESENCE_LOG_DIR,
+  PRESENCE_LOG_PATH,
+  PRESENCE_WEB_PORT,
+} from './lib/presence-constants';
 
 /**
  * The contribution journey runs on its own mock-world instance whose clock is
@@ -36,10 +42,15 @@ const parityHealthURL = `http://127.0.0.1:${parityApiPort}/healthz`;
 const contribBaseURL = `http://127.0.0.1:${contribWebPort}`;
 const contribHealthURL = `http://127.0.0.1:${contribApiPort}/healthz`;
 
+/** The presence instance: a real-clock mock world whose log the spec reads. */
+const presenceBaseURL = `http://127.0.0.1:${PRESENCE_WEB_PORT}`;
+const presenceHealthURL = `http://127.0.0.1:${PRESENCE_API_PORT}/healthz`;
+
 /** A throwaway DB per port; `db:reset` (re)creates it before the server starts. */
 const e2eDbPath = join(tmpdir(), `bitemap-e2e-${apiPort}.db`);
 const parityDbPath = join(tmpdir(), `bitemap-e2e-${parityApiPort}.db`);
 const contribDbPath = join(tmpdir(), `bitemap-e2e-contrib-${contribApiPort}.db`);
+const presenceDbPath = join(tmpdir(), `bitemap-e2e-presence-${PRESENCE_API_PORT}.db`);
 
 function envWith(extra: Record<string, string>): Record<string, string> {
   const inherited = Object.entries(process.env).filter(
@@ -68,7 +79,7 @@ export default defineConfig({
       name: 'chromium',
       // Parity-data specs run only in their own project (against the parity
       // servers), and the contribution journey runs with its frozen clock.
-      testIgnore: ['**/*.parity-data.spec.ts', '**/place-contrib.spec.ts'],
+      testIgnore: ['**/*.parity-data.spec.ts', '**/place-contrib.spec.ts', '**/presence.spec.ts'],
       use: {
         launchOptions: { args: [...chromiumFlags] },
       },
@@ -86,6 +97,16 @@ export default defineConfig({
       testMatch: '**/*.parity-data.spec.ts',
       use: {
         baseURL: parityBaseURL,
+        launchOptions: { args: [...chromiumFlags] },
+      },
+    },
+    {
+      // The privacy journey moves the server clock through /api/dev/clock and
+      // asserts on the API's own log, so it gets its own instance.
+      name: 'presence',
+      testMatch: '**/presence.spec.ts',
+      use: {
+        baseURL: presenceBaseURL,
         launchOptions: { args: [...chromiumFlags] },
       },
     },
@@ -170,6 +191,34 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
       env: envWith({ WEB_PORT: contribWebPort, PORT: contribApiPort }),
+    },
+    {
+      // Both streams go to a known temp file so the spec can assert the
+      // privacy engine never logs a coordinate.
+      command: `mkdir -p "${PRESENCE_LOG_DIR}" && pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts > "${PRESENCE_LOG_PATH}" 2>&1`,
+      url: presenceHealthURL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({
+        HOST: '127.0.0.1',
+        PORT: PRESENCE_API_PORT,
+        NODE_ENV: 'test',
+        DEV_AUTH: '1',
+        LOG_LEVEL: 'info',
+        DB_PATH: presenceDbPath,
+      }),
+    },
+    {
+      // The fourth Vite instance for this checkout also needs the lock bypass.
+      command: 'pnpm --filter @bitemap/web exec vite --bypass-lock',
+      url: presenceBaseURL,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: envWith({ WEB_PORT: PRESENCE_WEB_PORT, PORT: PRESENCE_API_PORT }),
     },
   ],
 });

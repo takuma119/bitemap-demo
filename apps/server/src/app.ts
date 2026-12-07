@@ -25,7 +25,7 @@ import {
   type SessionStore,
 } from './auth/session';
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
-import { realClock } from './clock';
+import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
@@ -72,7 +72,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     throw new Error('DEV_AUTH=1 cannot be combined with NODE_ENV=production');
   }
 
-  const clock = opts.clock ?? realClock;
+  // One clock instance for everything; the dev `/api/dev/clock` route shifts
+  // it in place so the presence store sees the same instant as every router.
+  const clock = offsetClock(opts.clock ?? realClock);
   const mockWorld = opts.mockWorld ?? true;
   const cookieSecure = opts.cookieSecure ?? nodeEnv === 'production';
   const ownDb = opts.db === undefined;
@@ -238,7 +240,7 @@ interface DevRouteDeps {
   sessionStore: SessionStore;
   cookieSecure: boolean;
   h: DbHandle;
-  clock: Clock;
+  clock: OffsetClock;
   sms: SmsAdapter;
 }
 
@@ -290,6 +292,17 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { ok: true };
   });
 
+  /**
+   * Shifts the one injected clock. The offset is absolute and applies to every
+   * consumer (presence store, sessions, routers); e2e uses it to age fixes past
+   * the stranger delay without waiting. Absent without DEV_AUTH.
+   */
+  app.post('/api/dev/clock', (req) => {
+    const body = z.object({ offsetMs: z.number().int() }).parse(req.body);
+    deps.clock.setOffsetMs(body.offsetMs);
+    return { now: deps.clock.now() };
+  });
+
   app.post('/api/dev/emit', (req) => {
     const body = z.object({ userId: z.string().min(1), event: serverEventSchema }).parse(req.body);
     deps.hub.publishToUser(body.userId, body.event);
@@ -322,7 +335,7 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   });
 
   app.log.warn(
-    'DEV_AUTH=1: /api/dev/session, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
+    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
   );
 }
 

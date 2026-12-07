@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { JoystickKnob, LatLng } from '@bitemap/shared';
+import type { JoystickKnob, LatLng, PresenceSnapshotOutput } from '@bitemap/shared';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 import type { GeoFix, GeoPermission } from './geolocation';
@@ -68,6 +68,12 @@ export interface MapEngine {
   } | null;
   /** Advance the spoofed position by joystick movement; returns the new point. */
   moveDemo?: (knob: JoystickKnob, dtMs: number) => LatLng | null;
+  /**
+   * `presence.snapshot` for the current view; shared by the overlays and the
+   * 附近 N 人 pill. Null while signed out, on map-night or before the first
+   * response.
+   */
+  presence?: PresenceSnapshotOutput | null;
 }
 
 export const MapContext = createContext<MapEngine | null>(null);

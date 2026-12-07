@@ -21,6 +21,7 @@ import { Coin, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
 import { useMapFilters } from '../../map/filters';
+import { readShowGhosts, writeShowGhosts } from '../../map/ghost-layer';
 import { browseOrigin } from './browse';
 import { MapDiceSheet } from './MapDiceSheet';
 import { MapHalfSheet } from './MapHalfSheet';
@@ -31,8 +32,6 @@ import type { MapMe } from './useMapMe';
 import { useMapMe } from './useMapMe';
 import { useNearbyPeopleCount } from './useNearbyPeopleCount';
 
-const GHOSTS_STORAGE_KEY = 'bm.showGhosts';
-
 function visibilityText(me: MapMe | null): string {
   switch (me?.visibility) {
     case 'count':
@@ -41,14 +40,6 @@ function visibilityText(me: MapMe | null): string {
       return '隱身';
     default:
       return '大概位置';
-  }
-}
-
-function readShowGhosts(): boolean {
-  try {
-    return window.localStorage.getItem(GHOSTS_STORAGE_KEY) !== '0';
-  } catch {
-    return true;
   }
 }
 
@@ -132,11 +123,7 @@ function HomeSheet({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   const toggleGhosts = () => {
     const next = !showGhosts;
     setShowGhosts(next);
-    try {
-      window.localStorage.setItem(GHOSTS_STORAGE_KEY, next ? '1' : '0');
-    } catch {
-      // Storage blocked: the session preference still holds.
-    }
+    writeShowGhosts(next);
   };
 
   const quick =

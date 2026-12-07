@@ -5,6 +5,28 @@ export const realClock: Clock = {
   now: () => Date.now(),
 };
 
+/**
+ * A clock that can be shifted by the dev-only `/api/dev/clock` route. The
+ * offset is absolute: setting it replaces the previous value, it does not add
+ * to it. Everything that receives this instance (the presence store, sessions,
+ * the routers) reads the same shifted time.
+ */
+export interface OffsetClock extends Clock {
+  setOffsetMs(offsetMs: number): void;
+  offsetMs(): number;
+}
+
+export function offsetClock(base: Clock): OffsetClock {
+  let offsetMs = 0;
+  return {
+    now: () => base.now() + offsetMs,
+    setOffsetMs(next) {
+      offsetMs = next;
+    },
+    offsetMs: () => offsetMs,
+  };
+}
+
 export interface ServerClockOptions {
   /** `FIXED_NOW_MS`: freeze the clock at this instant when set. */
   fixedNowMs?: number | null;

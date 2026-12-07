@@ -1,3 +1,4 @@
+import { createFakeClock } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildApp } from './app';
@@ -27,5 +28,65 @@ describe('buildApp', () => {
 
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ statusCode: 404 });
+  });
+
+  it('does not serve /api/dev/clock without DEV_AUTH', async () => {
+    app = buildApp({ nodeEnv: 'test' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/dev/clock',
+      payload: { offsetMs: 60_000 },
+    });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('shifts the presence store clock through /api/dev/clock', async () => {
+    const base = createFakeClock(1_800_000_000_000);
+    app = buildApp({
+      clock: base,
+      devAuth: true,
+      nodeEnv: 'test',
+      cookieSecure: false,
+      logger: false,
+    });
+
+    const host = '127.0.0.1:5181';
+    const headers = { host, origin: `http://${host}`, 'content-type': 'application/json' };
+    const signedIn = await app.inject({
+      method: 'POST',
+      url: '/api/dev/session',
+      headers,
+      payload: { userId: 'user-clock' },
+    });
+    const raw = signedIn.headers['set-cookie'];
+    const cookies = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+    const cookie = cookies.find((value) => value.startsWith('bm_sid='))?.split(';')[0] ?? '';
+    expect(cookie).not.toBe('');
+
+    const update = () =>
+      app?.inject({
+        method: 'POST',
+        url: '/api/trpc/presence.update',
+        headers: { ...headers, cookie },
+        payload: { lat: 24.957228, lng: 121.240428, accuracy: 12, at: base.now() },
+      });
+
+    // Same instant twice: the store rejects the second fix (one per 5 s).
+    expect((await update())?.statusCode).toBe(200);
+    expect((await update())?.statusCode).toBe(429);
+
+    const shifted = await app.inject({
+      method: 'POST',
+      url: '/api/dev/clock',
+      headers,
+      payload: { offsetMs: 5_000 },
+    });
+    expect(shifted.statusCode).toBe(200);
+    expect(shifted.json()).toEqual({ now: base.now() + 5_000 });
+
+    // The presence store reads the shifted clock, so the next fix is accepted.
+    expect((await update())?.statusCode).toBe(200);
   });
 });

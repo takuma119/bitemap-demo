@@ -5,18 +5,30 @@
  * in the declutter and are never hidden by a label.
  */
 import {
+  CUISINES,
   creatureParts,
   declutterLabels,
+  formatHHMM,
+  taipeiMinute,
+  type AccKey,
+  type AwayIntent,
   type ColourKey,
+  type FoodKey,
+  type FriendPin,
+  type Ghost,
+  type HatKey,
   type MapLabelCandidate,
+  type ZoneCount,
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useSession } from '../app/useSession';
+import { useTRPCClient } from '../lib/trpc';
 import { useMapMe } from '../screens/map/useMapMe';
 import { foodIconUrl } from '../ui/food';
+import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
 import { useMapEngine, type MapPlace } from './MapContext';
 import { DEFAULT_MAP_CENTER } from './cameras';
 
@@ -28,12 +40,29 @@ const BUBBLE_WIDTH = 150;
 const BUBBLE_HEIGHT = 56;
 const MAX_BUBBLES = 3;
 const VIEWPORT_MARGIN = 60;
-const GHOST_OFFSETS = [
-  { dLng: 0.00045, dLat: -0.0003 },
-  { dLng: -0.0005, dLat: 0.00025 },
-  { dLng: 0.00015, dLat: 0.00055 },
-] as const;
-const GHOST_SPECIES = ['bun', 'pudding', 'tomato', 'corn'] as const;
+/** Never render more than this many strangers, even on a busy view. */
+const MAX_GHOSTS = 40;
+/** v5's `strangersSay` timing: first at 1.4 s, then every 6.5 s, shown 3.2 s. */
+const SAY_FIRST_DELAY_MS = 1_400;
+const SAY_INTERVAL_MS = 6_500;
+const SAY_SHOW_MS = 3_200;
+
+/** The zh label for a food key; `any` has no cuisine. */
+function foodZh(foodKey: FoodKey): string {
+  return CUISINES.find((cuisine) => cuisine.key === foodKey)?.zh ?? '';
+}
+
+/** 想吃{food}・到 {HH:MM}; 隨便 has no food, so it asks for company instead. */
+function intentLabel(intent: AwayIntent): string {
+  if (intent.foodKey === 'any') return '想找人吃飯';
+  return `想吃${foodZh(intent.foodKey)}・到 ${formatHHMM(taipeiMinute(intent.untilAt))}`;
+}
+
+/** map-away's aggregated bubble adds the missing seats. */
+function awayBubbleLabel(intent: AwayIntent): string {
+  if (intent.foodKey === 'any') return '想找人吃飯';
+  return `${intentLabel(intent)}・還差 ${intent.seats} 人`;
+}
 
 let markerSerial = 0;
 
@@ -94,6 +123,8 @@ function creatureElement(
     name?: string;
     bob?: boolean;
     colour?: ColourKey;
+    hat?: HatKey | null;
+    acc?: AccKey | null;
   },
 ): HTMLElement {
   const wrapper = document.createElement('div');
@@ -104,6 +135,8 @@ function creatureElement(
       species: species as Parameters<typeof creatureParts>[0]['species'],
       colour: opts.colour ?? 'orig',
       state: opts.state ?? 'idle',
+      hat: opts.hat,
+      acc: opts.acc,
       frame: 'visual',
     },
     `bmk${(markerSerial += 1)}`,
@@ -132,10 +165,56 @@ function makePin(place: MapPlace): HTMLElement {
   return pin;
 }
 
-function makeAwayBubble(): HTMLElement {
+/** A stranger's 40 px creature, optionally with the rotating intent bubble. */
+function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghostId: string) => void): HTMLElement {
+  const element = creatureElement(ghost.species, 40, {
+    className: 'shadow bm-ghost',
+    bob: true,
+    colour: ghost.colour,
+    hat: ghost.hat,
+    state: ghost.state === 'eat' ? 'eat' : 'idle',
+  });
+  element.dataset.ghostId = ghost.ghostId;
+  element.addEventListener('click', () => onTap(ghost.ghostId));
+  if (withSay && ghost.intent !== null) {
+    const say = document.createElement('span');
+    say.className = 'say show bm-say';
+    say.textContent = intentLabel(ghost.intent);
+    say.style.left = '50%';
+    say.style.top = '-46px';
+    element.append(say);
+  }
+  return element;
+}
+
+/** A friend's named creature with the 「{name} 在 {place}」 pill. */
+function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLElement {
+  const element = creatureElement(friend.species, 46, {
+    className: 'bm-friend',
+    name:
+      friend.place === null ? friend.displayName : `${friend.displayName} 在 ${friend.place.name}`,
+    colour: friend.colour,
+    hat: friend.hat,
+    acc: friend.acc,
+  });
+  element.dataset.friendId = friend.userId;
+  element.addEventListener('click', () => onTap(friend.userId));
+  return element;
+}
+
+/** map-away's 「{zone}・{n} 人」 pill at a zone centre. */
+function makeZone(zone: ZoneCount): HTMLElement {
+  const element = document.createElement('span');
+  element.className = 'aw-zone';
+  element.textContent = `${zone.name}・${zone.count} 人`;
+  return element;
+}
+
+/** map-away's one aggregated intent bubble (no identities). */
+function makeAwayBubble(intent: AwayIntent): HTMLElement {
   const element = document.createElement('span');
   element.className = 'aw-bub bm-away-bubble';
-  element.textContent = '想吃拉麵・到 13:00・還差 2 人';
+  element.textContent = awayBubbleLabel(intent);
   return element;
 }
 
@@ -151,9 +230,53 @@ export function MapOverlays(): null {
   const mapReady = engine?.mapReady ?? false;
   const selectedPlaceId = engine?.selectedPlaceId ?? null;
   const selectPlace = engine?.selectPlace;
+  const presence = engine?.presence ?? null;
+  const ghosts = useMemo(() => presence?.ghosts ?? [], [presence]);
+  const friends = useMemo(() => presence?.friends ?? [], [presence]);
+  const zones = useMemo(() => presence?.zones ?? [], [presence]);
+  const awayIntent = presence?.awayIntent ?? null;
 
-  // My real creature and name for the home and night markers; the ghosts stay
-  // placeholders until Phase 3.
+  // The 附近 N 人 pill toggles the ghost layer; the sheet and this overlay share
+  // the localStorage preference through a window event.
+  const [showGhosts, setShowGhosts] = useState(readShowGhosts);
+  useEffect(() => {
+    const onToggle = (): void => setShowGhosts(readShowGhosts());
+    window.addEventListener(GHOSTS_CHANGED_EVENT, onToggle);
+    return () => window.removeEventListener(GHOSTS_CHANGED_EVENT, onToggle);
+  }, []);
+
+  // v5 rotates one intent bubble at a time through strangers that have one.
+  const intentGhosts = ghosts.filter((ghost) => ghost.intent !== null);
+  const intentGhostCount = intentGhosts.length;
+  const canSay = mode === 'home' && showGhosts && intentGhostCount > 0;
+  const [sayIndex, setSayIndex] = useState<number | null>(null);
+  useEffect(() => {
+    if (!canSay) return undefined;
+    let cancelled = false;
+    let cycleTimer: number | undefined;
+    let hideTimer: number | undefined;
+    let next = 0;
+    const show = (): void => {
+      if (cancelled) return;
+      setSayIndex(next % intentGhostCount);
+      next += 1;
+      hideTimer = window.setTimeout(() => {
+        if (!cancelled) setSayIndex(null);
+      }, SAY_SHOW_MS);
+      cycleTimer = window.setTimeout(show, SAY_INTERVAL_MS);
+    };
+    cycleTimer = window.setTimeout(show, SAY_FIRST_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(cycleTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [canSay, intentGhostCount]);
+  const sayGhost =
+    !canSay || sayIndex === null ? null : (intentGhosts[sayIndex % intentGhosts.length] ?? null);
+  const sayGhostId = sayGhost?.ghostId ?? null;
+
+  // My real creature and name for the home and night markers.
   const { session } = useSession();
   const me = useMapMe(session !== null && session.onboardingDone);
   const meSpecies = me?.species ?? 'bun';
@@ -169,6 +292,26 @@ export function MapOverlays(): null {
       void navigate(`/map-place?id=${encodeURIComponent(id)}`);
     },
     [selectPlace, navigate],
+  );
+
+  // WP3.4 fills the ghost card; the `?g=` contract is already in place.
+  const onGhostTap = useCallback(
+    (ghostId: string) => {
+      void navigate(`/ghost-card?g=${encodeURIComponent(ghostId)}`);
+    },
+    [navigate],
+  );
+
+  // A friend's pin opens (or creates) our DM and lands on it.
+  const trpcClient = useTRPCClient();
+  const onFriendTap = useCallback(
+    (userId: string) => {
+      trpcClient.conversations.openDm
+        .mutate({ userId })
+        .then((data) => navigate(`/dm?id=${encodeURIComponent(data.conversationId)}`))
+        .catch(() => undefined);
+    },
+    [trpcClient, navigate],
   );
 
   useEffect(() => {
@@ -215,23 +358,20 @@ export function MapOverlays(): null {
         sleeping.dataset.lng = String(center.lng);
         add(sleeping, center.lng, center.lat, 'bottom');
       } else if (mode === 'home') {
-        GHOST_OFFSETS.forEach((offset, index) => {
-          add(
-            creatureElement(GHOST_SPECIES[index % GHOST_SPECIES.length] ?? 'bun', 40, {
-              className: 'shadow',
-              bob: true,
-            }),
-            center.lng + offset.dLng,
-            center.lat + offset.dLat,
-            'bottom',
-          );
-        });
-        add(
-          creatureElement('taro', 46, { className: 'shadow', name: '阿哲' }),
-          center.lng + 0.00052,
-          center.lat + 0.0002,
-          'bottom',
-        );
+        if (showGhosts) {
+          for (const ghost of ghosts.slice(0, MAX_GHOSTS)) {
+            add(
+              makeGhost(ghost, ghost.ghostId === sayGhostId, onGhostTap),
+              ghost.lng,
+              ghost.lat,
+              'bottom',
+            );
+          }
+        }
+        // Friend pins are always on, independent of the ghost-layer toggle.
+        for (const friend of friends) {
+          add(makeFriend(friend, onFriendTap), friend.lng, friend.lat, 'bottom');
+        }
         const meElement = creatureElement(meSpecies, 60, { className: 'me', colour: meColour });
         // The e2e location tests read the marker's ground truth from the DOM.
         meElement.dataset.lat = String(center.lat);
@@ -240,7 +380,10 @@ export function MapOverlays(): null {
       }
 
       if (mode === 'away') {
-        add(makeAwayBubble(), center.lng - 0.0004, center.lat + 0.0003, 'center');
+        for (const zone of zones) add(makeZone(zone), zone.lng, zone.lat, 'center');
+        if (awayIntent !== null) {
+          add(makeAwayBubble(awayIntent), center.lng, center.lat, 'center');
+        }
       }
 
       const projected = places
@@ -335,6 +478,14 @@ export function MapOverlays(): null {
     town,
     selectedPlaceId,
     onSelect,
+    onGhostTap,
+    onFriendTap,
+    ghosts,
+    friends,
+    zones,
+    awayIntent,
+    showGhosts,
+    sayGhostId,
     meSpecies,
     meColour,
     meLabel,

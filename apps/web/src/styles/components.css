@@ -743,6 +743,12 @@
   background: rgb(40 30 10 / 0.16);
   z-index: -1;
 }
+/* Ghosts and friend pins are tappable (the decorative creatures are not). */
+.pal.bm-ghost,
+.pal.bm-friend {
+  pointer-events: auto;
+  cursor: pointer;
+}
 .name-pill {
   position: absolute;
   transform: translate(-50%, 0);

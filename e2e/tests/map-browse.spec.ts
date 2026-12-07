@@ -114,6 +114,9 @@ test('chips filter the map labels and the nearby list, and clearing widens them'
   await expect(page.locator('.lbl').first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(900);
 
+  // WP3.1 removed the WP2.3 placeholder pins (and the 阿哲 fixture marker).
+  await expect(page.getByText('阿哲', { exact: true })).toHaveCount(0);
+
   await page.getByRole('button', { name: '拉麵', exact: true }).click();
 
   const forMap = await trpcGet<{

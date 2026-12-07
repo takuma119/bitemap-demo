@@ -27,6 +27,7 @@ import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
 import { Joystick } from './Joystick';
 import { MapOverlays } from './overlays';
+import { usePresenceSnapshot } from './usePresenceSnapshot';
 import { MAP_LOCAL_IDEOGRAPH_FONT, buildMapStyle, type MapStyleMode } from './styles';
 
 export interface MapHostProps {
@@ -144,6 +145,17 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
             : 'home';
 
   const styleMode: MapStyleMode = mode === 'night' ? 'dark' : theme.resolved;
+
+  // One snapshot query for the overlays and the 附近 N 人 pill. Only the two
+  // screens that draw it opt in; `map-place`, `map-half` and the rest share the
+  // map instance but need no social snapshot.
+  const presence = usePresenceSnapshot({
+    map,
+    mapReady,
+    mode,
+    town,
+    enabled: userId !== null && onboarded && (screenId === 'map-home' || screenId === 'map-away'),
+  });
 
   useForceDark(visible && mode === 'night');
 
@@ -402,6 +414,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       selectPlace,
       demo,
       moveDemo,
+      presence,
     }),
     [
       map,
@@ -421,6 +434,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       selectPlace,
       demo,
       moveDemo,
+      presence,
     ],
   );
 
