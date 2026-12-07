@@ -1,4 +1,4 @@
-import { createFakeClock } from '@bitemap/shared';
+import { createFakeClock, TRPC_MAX_PARAM_LENGTH } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildApp } from './app';
@@ -94,6 +94,52 @@ describe('buildApp', () => {
 
     // The stored fix (and its rate limit) is gone, so the same instant accepts.
     expect((await update())?.statusCode).toBe(200);
+  });
+
+  it('serves a batched tRPC query whose path segment is longer than 100 chars', async () => {
+    app = buildApp({ devAuth: true, nodeEnv: 'test', cookieSecure: false, logger: false });
+
+    const host = '127.0.0.1:5181';
+    const headers = { host, origin: `http://${host}`, 'content-type': 'application/json' };
+    const signedIn = await app.inject({
+      method: 'POST',
+      url: '/api/dev/session',
+      headers,
+      payload: { userId: 'user-batch-path' },
+    });
+    const raw = signedIn.headers['set-cookie'];
+    const cookies = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+    const cookie = cookies.find((value) => value.startsWith('bm_sid='))?.split(';')[0] ?? '';
+    expect(cookie).not.toBe('');
+
+    const procedures = [
+      'friends.list',
+      'friends.overview',
+      'friends.incoming',
+      'friends.suggestions',
+      'requests.inbox',
+      'conversations.badge',
+    ];
+    const pathSegment = procedures.join(',');
+    expect(pathSegment.length).toBeGreaterThan(100);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/trpc/${pathSegment}?batch=1&input={}`,
+      headers: { ...headers, cookie },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json<unknown[]>();
+    expect(Array.isArray(body)).toBe(true);
+    expect(body).toHaveLength(procedures.length);
+
+    const tooLong = await app.inject({
+      method: 'GET',
+      url: `/api/trpc/${'a'.repeat(TRPC_MAX_PARAM_LENGTH + 1)}?batch=1&input={}`,
+      headers: { ...headers, cookie },
+    });
+    expect(tooLong.statusCode).toBeGreaterThanOrEqual(400);
   });
 
   it('shifts the presence store clock through /api/dev/clock', async () => {

@@ -34,6 +34,14 @@ function mapPill(page: Page) {
   return page.locator('button.pill.sky', { hasText: '誰看得到我' });
 }
 
+/** The stored visibility mode, read straight from the API so it costs no reload. */
+async function privacyMode(page: Page): Promise<string | undefined> {
+  const response = await page.request.get('/api/trpc/me.privacy');
+  expect(response.ok(), `me.privacy HTTP ${response.status()}`).toBe(true);
+  const body = (await response.json()) as { result?: { data?: { mode?: string } } };
+  return body.result?.data?.mode;
+}
+
 async function signIn(page: Page): Promise<void> {
   const response = await page.context().request.post('/api/dev/session', {
     data: { handle: HANDLE },
@@ -98,6 +106,8 @@ test('safety contacts, go-invisible undo and unblock work', async ({ page, brows
   await expect(mapPill(page)).toBeVisible();
   const previousLabel = await mapPill(page).textContent();
   if (previousLabel === null) throw new Error('the map pill has no label');
+  const previousMode = await privacyMode(page);
+  if (previousMode === undefined) throw new Error('me.privacy has no mode');
 
   // A second tab proves the hidden pill while the first keeps the undo toast.
   const watcher: BrowserContext = page.context();
@@ -106,18 +116,32 @@ test('safety contacts, go-invisible undo and unblock work', async ({ page, brows
   await watcherPage.goto('/');
   await expect(mapPill(watcherPage)).toHaveText(previousLabel);
 
+  // The undo toast only lives GO_INVISIBLE_UNDO_MS: prove 隱身 through the API
+  // and undo at once, so no reload has to happen before the 復原 click.
   await page.goto('/safety');
   await expect(safetyView(page).locator('.hd-t')).toHaveText('安全中心');
   await page.getByRole('button', { name: '立刻隱身' }).click();
   const undoToast = page.locator('.bm-undo-toast');
   await expect(undoToast).toContainText('已隱身，精確分享和想約飯都停了');
-  await watcherPage.reload();
-  await expect(mapPill(watcherPage)).toHaveText('誰看得到我 · 隱身');
+  await expect.poll(() => privacyMode(page)).toBe('hidden');
 
   await undoToast.getByRole('button', { name: '復原' }).click();
   await expect(undoToast).toHaveCount(0);
+  await expect.poll(() => privacyMode(page)).toBe(previousMode);
   await watcherPage.reload();
   await expect(mapPill(watcherPage)).toHaveText(previousLabel);
+
+  // The watcher does see 隱身. This second 立刻隱身 is restored through the API
+  // afterwards, so the undo toast never has to survive a reload.
+  await page.getByRole('button', { name: '立刻隱身' }).click();
+  await expect(undoToast).toContainText('已隱身，精確分享和想約飯都停了');
+  await watcherPage.reload();
+  await expect(mapPill(watcherPage)).toHaveText('誰看得到我 · 隱身');
+  const restore = await page.context().request.post('/api/trpc/me.setVisibility', {
+    data: { mode: previousMode },
+    headers: { origin: new URL(baseURL()).origin },
+  });
+  expect(restore.ok(), `me.setVisibility HTTP ${restore.status()}`).toBe(true);
   await watcherPage.close();
 
   // 安全聯絡人: add, edit, delete.

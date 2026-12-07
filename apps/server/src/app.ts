@@ -7,6 +7,7 @@ import {
   FRIEND_SEARCH_IP_MAX,
   FRIEND_SEARCH_IP_WINDOW_MS,
   normalizePhone,
+  TRPC_MAX_PARAM_LENGTH,
   type Clock,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
@@ -101,6 +102,10 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const app = Fastify({
     logger: withLogRedaction(opts.logger),
     trustProxy: opts.trustProxy ?? false,
+    routerOptions: {
+      // Batched tRPC calls put every procedure name in one URL parameter.
+      maxParamLength: TRPC_MAX_PARAM_LENGTH,
+    },
   });
   if (ownDb) {
     app.addHook('onClose', () => {

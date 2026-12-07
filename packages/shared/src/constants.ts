@@ -28,6 +28,12 @@ export const DEV_SMS_MAX_RECORDS = 200;
 export const AUTH_IP_BURST_MAX = 30;
 /** The auth backstop window. */
 export const AUTH_IP_BURST_WINDOW_MS = 60_000;
+/**
+ * Fastify's default URL-parameter cap is 100. A batched tRPC path
+ * (`/api/trpc/conversations.badge,friends.list,…`) easily exceeds it, and
+ * find-my-way then answers 404 "route not found" for a valid batch.
+ */
+export const TRPC_MAX_PARAM_LENGTH = 2_048;
 /** Random bytes in a session token. */
 export const SESSION_TOKEN_BYTES = 32;
 /** Session cookie lifetime, rolling. */
