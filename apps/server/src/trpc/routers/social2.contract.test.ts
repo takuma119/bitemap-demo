@@ -151,8 +151,8 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
     for (const [name] of NEW_PROCEDURES) {
-      // WP3.3 implemented the three intent procedures.
-      if (name.startsWith('intents.')) continue;
+      // WP3.3 implemented the three intent procedures; WP3.4 the requests.
+      if (name.startsWith('intents.') || name.startsWith('requests.')) continue;
       if (WP32_IMPLEMENTED.has(name)) continue;
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
@@ -190,8 +190,12 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
       seats: 3,
     });
 
+    // WP3.4's requests.send validates the body and then resolves the ghost.
+    await expect(
+      call(caller, 'requests.send', { ghostId: GHOST_ID, body: 'x'.repeat(80) }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
     const ok: ReadonlyArray<readonly [string, unknown]> = [
-      ['requests.send', { ghostId: GHOST_ID, body: 'x'.repeat(80) }],
       ['precise.start', { ...PRECISE_START, friendIds: Array(10).fill(ID) }],
       ['precise.start', { friendIds: [ID], duration: 'meal', mealId: MEAL_ID, consent: true }],
       ['safety.contacts.add', { name: 'x'.repeat(20), phone: '0912345678' }],

@@ -10,6 +10,7 @@ import {
   SAFETY_CONTACT_NAME_MAX_CHARS,
   SAFETY_CONTACTS_MAX,
 } from './constants';
+import { peopleGhostInput } from './people-api';
 import { colour, displayName, id, species, visibility } from './schemas';
 
 /** `reports.reason` values. */
@@ -22,15 +23,41 @@ export const reportTargetKind = z.enum(['user', 'message', 'meal', 'place', 'com
 
 export type ReportTargetKind = z.infer<typeof reportTargetKind>;
 
-/** `safety.reports.create` input: the target, the reason and an optional note. */
-export const reportCreateInput = z.object({
-  targetKind: reportTargetKind,
-  targetId: z.string().min(1),
-  /** The reported user, when the target is one of their rows. */
-  targetUserId: id.optional(),
-  reason: reportReason,
-  note: z.string().trim().max(REPORT_NOTE_MAX_CHARS).optional(),
-});
+/**
+ * `safety.reports.create` input: the target, the reason and an optional note.
+ * A report may address a stranger by today's ghost id instead of a target id;
+ * the server resolves it before storing the report.
+ */
+export const reportCreateInput = z
+  .object({
+    targetKind: reportTargetKind,
+    targetId: z.string().min(1).optional(),
+    /** Today's ghost id of the reported stranger (user reports only). */
+    ghostId: peopleGhostInput.shape.ghostId.optional(),
+    /** The reported user, when the target is one of their rows. */
+    targetUserId: id.optional(),
+    reason: reportReason,
+    note: z.string().trim().max(REPORT_NOTE_MAX_CHARS).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.ghostId !== undefined) {
+      if (value.targetKind !== 'user') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ghostId'],
+          message: 'ghost reports are user reports',
+        });
+      }
+      return;
+    }
+    if (value.targetId === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['targetId'],
+        message: 'targetId is required',
+      });
+    }
+  });
 
 export type ReportCreateInput = z.infer<typeof reportCreateInput>;
 
@@ -113,7 +140,12 @@ export const SAFETY_ERRORS = {
 
 export type SafetyError = (typeof SAFETY_ERRORS)[keyof typeof SAFETY_ERRORS];
 
-export const blockAddInput = z.object({ userId: id });
+/** A block addresses a known user id or a stranger's today ghost id. */
+export const blockAddInput = z
+  .object({ userId: id.optional(), ghostId: peopleGhostInput.shape.ghostId.optional() })
+  .refine((value) => (value.userId === undefined) !== (value.ghostId === undefined), {
+    message: 'exactly one of userId or ghostId is required',
+  });
 
 export type BlockAddInput = z.infer<typeof blockAddInput>;
 

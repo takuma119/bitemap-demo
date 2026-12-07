@@ -26,6 +26,7 @@ import {
   profiles,
 } from '../db/schema';
 import { hidesMock, isMockUser } from '../mock/visibility';
+import { isShadowRestricted } from '../safety/shadow';
 import { blockedEitherWaySet, friendshipCreatedAt, isBlockedEitherWay } from './relations';
 
 export type ConversationRow = typeof conversations.$inferSelect;
@@ -308,9 +309,11 @@ function requestVisible(
   mockWorld: boolean,
   blocked: Set<string>,
   senderId: string,
+  now: number,
 ): boolean {
   if (blocked.has(senderId)) return false;
   if (hidesMock(h, viewerId, mockWorld) && isMockUser(h, senderId)) return false;
+  if (isShadowRestricted(h, senderId, now)) return false;
   return true;
 }
 
@@ -329,7 +332,7 @@ export function computeBadge(
     .where(and(eq(messageRequests.toUserId, userId), eq(messageRequests.status, 'pending')))
     .all();
   const requests = requestRows.filter((row) =>
-    requestVisible(h, userId, mockWorld, blocked, row.fromUserId),
+    requestVisible(h, userId, mockWorld, blocked, row.fromUserId, now),
   ).length;
 
   const inviteRows = h.db

@@ -37,6 +37,7 @@ import {
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
 import { goHidden } from '../../privacy/invisible';
+import { resolveGhost } from '../../privacy/resolve-ghost';
 import { computeBadge, findVisibleConversation } from '../../social/conversations';
 import { pairKey } from '../../social/relations';
 import { router, userProcedure } from '../init';
@@ -107,21 +108,28 @@ export const safetyRouter = router({
       .output(okOutput)
       .mutation(({ ctx, input }) => {
         const userId = ctx.userId;
-        if (input.userId === userId) {
+        let blockedId = input.userId;
+        if (input.ghostId !== undefined) {
+          const resolved = resolveGhost(ctx, input.ghostId);
+          if (resolved === null) throw USER_NOT_FOUND();
+          blockedId = resolved.userId;
+        }
+        if (blockedId === undefined) throw USER_NOT_FOUND();
+        if (blockedId === userId) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: '不能封鎖自己' });
         }
         const target = ctx.h.db
           .select({ id: users.id })
           .from(users)
-          .where(eq(users.id, input.userId))
+          .where(eq(users.id, blockedId))
           .get();
         if (target === undefined) throw USER_NOT_FOUND();
 
         const now = nowMs(ctx);
-        const { low, high } = pairKey(userId, input.userId);
+        const { low, high } = pairKey(userId, blockedId);
         ctx.h.db.transaction((tx) => {
           tx.insert(blocks)
-            .values({ blockerId: userId, blockedId: input.userId, createdAt: now })
+            .values({ blockerId: userId, blockedId, createdAt: now })
             .onConflictDoNothing()
             .run();
           tx.delete(friendships)
@@ -135,10 +143,10 @@ export const safetyRouter = router({
                 or(
                   and(
                     eq(friendRequests.fromUserId, userId),
-                    eq(friendRequests.toUserId, input.userId),
+                    eq(friendRequests.toUserId, blockedId),
                   ),
                   and(
-                    eq(friendRequests.fromUserId, input.userId),
+                    eq(friendRequests.fromUserId, blockedId),
                     eq(friendRequests.toUserId, userId),
                   ),
                 ),
@@ -153,10 +161,10 @@ export const safetyRouter = router({
                 or(
                   and(
                     eq(messageRequests.fromUserId, userId),
-                    eq(messageRequests.toUserId, input.userId),
+                    eq(messageRequests.toUserId, blockedId),
                   ),
                   and(
-                    eq(messageRequests.fromUserId, input.userId),
+                    eq(messageRequests.fromUserId, blockedId),
                     eq(messageRequests.toUserId, userId),
                   ),
                 ),
@@ -209,14 +217,22 @@ export const safetyRouter = router({
           throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: '檢舉太頻繁，請稍後再試' });
         }
 
+        let targetId = input.targetId;
         let targetUserId: string | null = input.targetUserId ?? null;
-        if (input.targetKind === 'user') {
-          targetUserId = input.targetId;
+        if (input.ghostId !== undefined) {
+          // A ghost report stores the subject's user id, never the ghost id.
+          const resolved = resolveGhost(ctx, input.ghostId);
+          if (resolved === null) throw USER_NOT_FOUND();
+          targetId = resolved.userId;
+          targetUserId = resolved.userId;
+        } else if (input.targetKind === 'user') {
+          targetUserId = targetId ?? null;
         } else if (input.targetKind === 'message') {
+          if (targetId === undefined) throw MESSAGE_NOT_FOUND();
           const message = ctx.h.db
             .select({ conversationId: messages.conversationId, senderKey: messages.senderKey })
             .from(messages)
-            .where(eq(messages.id, input.targetId))
+            .where(eq(messages.id, targetId))
             .get();
           if (message === undefined) throw MESSAGE_NOT_FOUND();
           const visible = findVisibleConversation(
@@ -231,6 +247,9 @@ export const safetyRouter = router({
               ? message.senderKey.slice(2)
               : (input.targetUserId ?? null);
         }
+        if (targetId === undefined) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: '缺少檢舉目標' });
+        }
 
         ctx.h.db
           .insert(reports)
@@ -238,7 +257,7 @@ export const safetyRouter = router({
             id: createRuntimeIds(ctx.clock).next(),
             reporterId: userId,
             targetKind: input.targetKind,
-            targetId: input.targetId,
+            targetId,
             targetUserId,
             reason: input.reason,
             note: input.note ?? null,
