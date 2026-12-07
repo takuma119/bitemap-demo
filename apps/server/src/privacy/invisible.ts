@@ -9,6 +9,7 @@ import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { DbHandle } from '../db';
 import { intents, preciseShares, preciseShareTargets, profiles } from '../db/schema';
 import type { EventHub } from '../realtime/hub';
+import { forgetPreciseFix } from './precise';
 
 /**
  * Makes `userId` hidden and returns the mode they had before. Already hidden
@@ -76,6 +77,8 @@ export function goHidden(
   });
 
   if (stoppedTargets === null) return null;
+  // The stopped shares must not leave the last raw fix behind (§3.7).
+  forgetPreciseFix(userId);
   for (const target of stoppedTargets.targets) {
     hub.publishToUser(target, { type: 'precise', sharerId: userId, ended: true });
   }

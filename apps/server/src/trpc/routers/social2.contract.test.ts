@@ -90,6 +90,12 @@ function procedure(name: string): ProcedureDef | undefined {
 const INTENT = { foodKey: 'ramen', untilAt: NOW + 60 * 60_000, seats: 2, audience: 'nearby' };
 const PRECISE_START = { friendIds: [ID], duration: '15m', consent: true };
 
+/** Ten distinct v7 ids: the maximum target count for one precise share. */
+const TEN_FRIEND_IDS = Array.from(
+  { length: 10 },
+  (_, index) => `01901234-5678-7abc-8def-0123456789${index.toString(16).padStart(2, '0')}`,
+);
+
 /** Valid input for every procedure, so the auth guard is what runs. */
 const VALID_INPUT: Record<string, unknown> = {
   'intents.mine': undefined,
@@ -151,8 +157,9 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
     const h = makeDb();
     const caller = callerFor(h, createUserWithProfile(h.sqlite));
     for (const [name] of NEW_PROCEDURES) {
-      // WP3.3 implemented the three intent procedures; WP3.4 the requests.
+      // WP3.3 implemented the intents, WP3.4 the requests, WP3.7 the precise share.
       if (name.startsWith('intents.') || name.startsWith('requests.')) continue;
+      if (name.startsWith('precise.')) continue;
       if (WP32_IMPLEMENTED.has(name)) continue;
       await expect(call(caller, name, VALID_INPUT[name]), name).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
@@ -196,8 +203,6 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
     const ok: ReadonlyArray<readonly [string, unknown]> = [
-      ['precise.start', { ...PRECISE_START, friendIds: Array(10).fill(ID) }],
-      ['precise.start', { friendIds: [ID], duration: 'meal', mealId: MEAL_ID, consent: true }],
       ['safety.contacts.add', { name: 'x'.repeat(20), phone: '0912345678' }],
     ];
     for (const [name, input] of ok) {
@@ -205,6 +210,25 @@ describe('social contract 2 (WP3.2/3.3/3.4/3.7/3.8)', () => {
         code: 'NOT_IMPLEMENTED',
       });
     }
+
+    // WP3.7: precise runs for real, so the accepted edges reach the domain
+    // checks (a non-friend target, an inactive meal) instead of a stub.
+    await expect(
+      call(caller, 'precise.start', { ...PRECISE_START, friendIds: TEN_FRIEND_IDS }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      call(caller, 'precise.start', {
+        friendIds: [ID],
+        duration: 'meal',
+        mealId: MEAL_ID,
+        consent: true,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(call(caller, 'precise.active', undefined)).resolves.toEqual({
+      mine: null,
+      visible: [],
+    });
+    await expect(call(caller, 'precise.stop', undefined)).resolves.toEqual({ ok: true });
   });
 
   it('accepts the three precise event shapes and rejects a bare sharer id', () => {

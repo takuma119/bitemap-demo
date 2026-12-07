@@ -11,6 +11,7 @@ import {
 import { randomInt } from 'node:crypto';
 
 import type { DbHandle } from '../db';
+import { forgetPreciseFix } from '../privacy/precise';
 
 /** Lowercase base32 without the look-alike digits. */
 const HANDLE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
@@ -147,5 +148,7 @@ export function deleteAccountData(h: DbHandle, userId: string, now: number): { o
   });
 
   run();
+  // No raw position of a deleted user may stay in memory (§3.7).
+  forgetPreciseFix(userId);
   return { ok: true };
 }

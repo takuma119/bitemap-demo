@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { acceptSpoofedFix, assertSpoofedFix } from '../../demo/demo';
 import { buildSnapshot, loadViewer } from '../../privacy/assemble';
+import { recordPreciseFix } from '../../privacy/precise';
 import { router, userProcedure } from '../init';
 
 /** `data-and-api.md` §2 presence.update input. */
@@ -81,6 +82,14 @@ export const presenceRouter = router({
       });
     }
     if (spoofed) acceptSpoofedFix(ctx.h, ctx.presence, ctx.userId, point, now);
+    recordPreciseFix({
+      h: ctx.h,
+      hub: ctx.hub,
+      presence: ctx.presence,
+      userId: ctx.userId,
+      fix: { lat: input.lat, lng: input.lng, at: input.at },
+      now,
+    });
 
     const townRows = ctx.h.sqlite
       .prepare('SELECT id, center_lat, center_lng, radius_m FROM towns')

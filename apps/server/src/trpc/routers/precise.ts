@@ -1,6 +1,6 @@
 /**
  * Precise-share procedures (`rules.md` §3.7, `data-and-api.md` §2 `precise`):
- * temporary exact-location sharing with friends. WP3.7 implements the bodies.
+ * temporary exact-location sharing with friends.
  */
 import {
   okOutput,
@@ -8,18 +8,33 @@ import {
   preciseStartInput,
   preciseStartOutput,
 } from '@bitemap/shared';
-import { TRPCError } from '@trpc/server';
 
+import { preciseActive, startPreciseShare, stopPreciseShares } from '../../privacy/precise';
 import { router, userProcedure } from '../init';
 
-function notImplemented(): never {
-  throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
-}
-
 export const preciseRouter = router({
-  active: userProcedure.output(preciseActiveOutput).query(notImplemented),
+  active: userProcedure
+    .output(preciseActiveOutput)
+    .query(({ ctx }) =>
+      preciseActive(ctx.h, ctx.presence, ctx.userId, Math.trunc(ctx.clock.now())),
+    ),
 
-  start: userProcedure.input(preciseStartInput).output(preciseStartOutput).mutation(notImplemented),
+  start: userProcedure
+    .input(preciseStartInput)
+    .output(preciseStartOutput)
+    .mutation(({ ctx, input }) =>
+      startPreciseShare({
+        h: ctx.h,
+        hub: ctx.hub,
+        clock: ctx.clock,
+        userId: ctx.userId,
+        friendIds: input.friendIds,
+        duration: input.duration,
+        ...(input.mealId === undefined ? {} : { mealId: input.mealId }),
+      }),
+    ),
 
-  stop: userProcedure.output(okOutput).mutation(notImplemented),
+  stop: userProcedure
+    .output(okOutput)
+    .mutation(({ ctx }) => stopPreciseShares(ctx.h, ctx.hub, ctx.userId, ctx.clock.now())),
 });

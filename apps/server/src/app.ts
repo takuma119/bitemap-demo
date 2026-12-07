@@ -148,6 +148,19 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       }
     }
 
+    // tRPC rejects a POST without a content-type (415). A bodyless mutation is
+    // still a JSON request with no input, so give it the JSON content type; the
+    // plugin's parser turns the empty body into no input.
+    if (
+      req.method === 'POST' &&
+      path.startsWith('/api/trpc') &&
+      req.headers['content-type'] === undefined &&
+      req.headers['transfer-encoding'] === undefined &&
+      (req.headers['content-length'] === undefined || req.headers['content-length'] === '0')
+    ) {
+      req.headers['content-type'] = 'application/json';
+    }
+
     // An unauthenticated stream must fail with 401, not a 200 error event.
     if (req.method === 'GET' && path === '/api/trpc/events.stream') {
       const token = readCookie(req.headers.cookie, SESSION_COOKIE);
