@@ -97,3 +97,8 @@ export function parseHHMM(s: string): number {
   }
   return hours * 60 + minutes;
 }
+
+/** Formats an epoch-ms instant as Taipei HH:MM (00:00–23:59). */
+export function formatClockHHMM(t: number): string {
+  return formatHHMM(taipeiMinute(t));
+}

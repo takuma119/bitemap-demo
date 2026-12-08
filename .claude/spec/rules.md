@@ -288,6 +288,13 @@ Swipe, redeal, update, setEta, decline invite and window close send only meal.ch
   12. Walking straight past the place at 1.4 m/s with fixes every 5 s (not navigating) → never enters.
   13. Navigating to the place: in-radius fixes at t = 0 and 5 s while walking → enters at 5 s.
   14. `switchPlace` to a shop 40 m away keeps `arrivedAt`; to one 90 m away → rejected.
+- **As decided (lead, 2026-12-08, WP5.2).** The exact state machine is the doc comment of `apps/server/src/visits/engine.ts` (pure `step(state, event, now, {dwellMs})`, events fix/tick/press/skip, states none/candidate/dwelling/done). Points the table above left open:
+  - Engine time is the server's `now`, never the client's `at`. Boundaries are inclusive: void when `now − lastFixAt ≥ 120 s` (gap) or `now − outSince ≥ 60 s` (out); count when `now ≥ arrivedAt + dwell`, with `countedAt = arrivedAt + dwell` exactly. Each step applies the evidence, then the gap check, the out check, then the count.
+  - Lingering entry keeps only the newest fixes that are pairwise ≤ 25 m (a sliding window); `arrivedAt` = the window's first fix. A gap ≥ 120 s between candidate fixes restarts the window.
+  - A place I already stamped today is never a candidate (`stampedToday`), so no second arrival UI that day; the partial unique index is the backstop (a conflicting count is stored as `voided`).
+  - After a count, void or skip the state is `done(P)`: P can't start a new visit until an accurate fix is > 100 m from P or picks another place.
+  - `visit_day = taipeiDay(arrived_at)`. Rewards on count, in one transaction and in this order: stamp (`ref visit`), first_visit (`ref place`), the creator's contribution reward (`ref place`), then wardrobe unlocks; events after commit (`visit`, then one `rewards`).
+  - The client sends `navPlaceId` with `presence.update` while navigating; its response carries my dwelling `visit`. The server ticks dwelling visits every `VISIT_TICKER_MS` (1 s). On boot, dwelling rows resume with `lastFixAt = boot time`.
 
 ## 10. Routing and directions
 
@@ -302,7 +309,7 @@ Swipe, redeal, update, setEta, decline invite and window close send only meal.ch
 
 ### 11.1 ETA
 
-While a member navigates to the meal's place (or the meet spot before meeting), the server derives `eta_min` (rounded up) from the remaining route. Displayed 「{n} 分」; older than 3 min → 「路上」; arrived → 「已到 ✓」. Only minutes are shared, never positions.
+While a member navigates to the meal's place (or the meet spot before meeting), `eta_min` (rounded up) comes from the remaining route. (lead, 2026-12-08, WP5.1) The navigating client computes it from the route's remaining duration and sends only the minutes with `meals.setEta` (when the minute value changes, at most every 15 s; `null` on 結束); the server never sees the route position. Displayed 「{n} 分」; older than 3 min → 「路上」; arrived → 「已到 ✓」. Only minutes are shared, never positions.
 
 ### 11.2 成局
 
@@ -370,7 +377,8 @@ Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in,
 | Hats | ramen 拉麵碗帽, bento 便當盒帽, chicken 雞排帽, danbing 蛋餅帽, douhua 豆花碗帽, boba 珍奶杯帽 | Free via passport gear: 3 counted stamps of the matching cuisine (ramen, bento, snack, breakfast, dessert, drink); or 450 Bites |
 | Accessories | the 11 manifest accessories | 250 (chopsticks, spoon, napkin, flag) or 400 (others); 夜市燈籠 = Lv.13 reward (replaces v5's 「手持道具欄位」 copy) |
 
-- The accessory slot unlocks at Lv.5 (our call; v5's slot-unlock copy appears at Lv.13 in a demo).
+- The accessory slot unlocks at Lv.5 (our call; v5's slot-unlock copy appears at Lv.13 in a demo). Below it, accessories can be neither bought nor equipped (`acc-slot-locked`).
+- **As decided (lead, 2026-12-08, WP5.6).** Prices and unlock rules live in `ITEM_CATALOG` (`packages/shared/src/catalogs.ts`). Cuisine unlocks count **distinct places** with a counted stamp (hats: 3 places of that cuisine; 豆花 colour: 5 dessert places), so three stamps at one shop don't unlock a hat. 成局 count = meals in state `done` where I arrived. A purchase is one `ledger` row (`purchase`, `ref item`, −price) with the balance decremented in the same IMMEDIATE transaction; the balance never goes negative. Unlocks are granted once (`user_items` source `unlock`/`reward`) with one `rewards` event.
 - **Tests:** 10 parallel buys with a balance for 3 → exactly 3 succeed and the balance is never negative; unlock-only items can't be bought; the 3rd ramen stamp grants the hat once and emits the event; equip only owned items; the stranger payload omits the accessory.
 
 ## 13. Revisit rate and rankings [test-first: math, thresholds]
@@ -577,6 +585,7 @@ Users add to and correct the map (user, 2026-12-05). Contributions go live immed
 - **Processing:** the client resizes to ≤ 1600 px and re-encodes. The server accepts JPEG/WebP/PNG ≤ 2 MB, re-encodes to WebP with **all metadata stripped** (EXIF GPS must never survive), stores the file under the data dir and serves it with long cache headers.
 - **On the card:** the 3 newest visible photos (mock places keep v5's placeholder tiles until someone adds real ones). Tap → viewer with 檢舉.
 - 3 distinct reports hide a photo; the uploader or an admin can delete it.
+- **As decided (lead, 2026-12-08, WP5.8).** Upload is a raw image body (`Content-Type: image/jpeg|png|webp`), not multipart. The server checks the decoded format, auto-orients, resizes to ≤ 1 600 px and writes WebP with no EXIF/XMP/IPTC/ICC; only that file is stored (`<photoId>.webp`). The daily limit counts every photo uploaded that Taipei day, whatever its status now; the total limit and the 1 GB storage sum count photos that aren't `deleted`. Errors: 401, 403 `not-allowed`, 404, 413 `too-large`, 415/400 `bad-image`, 429 `daily-limit`/`total-limit`, 507 `storage-full`. `/media/<id>.webp` serves only visible photos (`Cache-Control: public, max-age=31536000, immutable`). Photo reports go through `safety.reports.create({targetKind:'photo'})`; hiding publishes `place.changed {what:'photos'}`.
 
 ### 21.6 Reports and admin
 

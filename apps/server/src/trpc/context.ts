@@ -17,10 +17,12 @@ import type { JobRunner } from '../jobs/runner';
 import type { PresenceStore } from '../presence/store';
 import type { MediaStore } from '../photos/media-store';
 import type { EventHub } from '../realtime/hub';
+import type { RouteCache } from '../routing/cache';
 import type { RoutingProvider } from '../routing/provider';
 import type { AppKeys } from '../secrets';
 import type { FriendSearchLimiter } from '../social/friend-search-limiter';
 import type { VisitService } from '../visits/service';
+import type { NavRateLimiter } from './routers/nav';
 
 /** Per-request context shared by every procedure. */
 export interface Context {
@@ -50,6 +52,10 @@ export interface Context {
   media?: MediaStore;
   /** Walking-route provider; absent only in hand-built test contexts. */
   routing?: RoutingProvider;
+  /** Walking-route TTL cache; absent only in hand-built test contexts. */
+  routeCache?: RouteCache;
+  /** Per-user `nav.route` rate limiter; absent only in hand-built test contexts. */
+  navRateLimiter?: NavRateLimiter;
   /** Auth wiring; absent only in hand-built test contexts. */
   sms?: SmsAdapter;
   sessions?: SessionStore;
@@ -73,6 +79,8 @@ export interface CreateContextDeps {
   visits?: VisitService;
   media?: MediaStore;
   routing?: RoutingProvider;
+  routeCache?: RouteCache;
+  navRateLimiter?: NavRateLimiter;
   sms: SmsAdapter;
   otpPepper: string;
   otpFixedCode: string | null;
@@ -109,6 +117,8 @@ export function createContextFactory(deps: CreateContextDeps) {
       visits: deps.visits,
       media: deps.media,
       routing: deps.routing,
+      routeCache: deps.routeCache,
+      navRateLimiter: deps.navRateLimiter,
       sms: deps.sms,
       sessions: deps.sessionStore,
       otpPepper: deps.otpPepper,

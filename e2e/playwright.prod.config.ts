@@ -57,6 +57,7 @@ export default defineConfig({
       NODE_ENV: 'test',
       DEV_AUTH: '1',
       MOCK_DRIVER: 'off',
+      ROUTING_PROVIDER: 'fake',
       HOST: '127.0.0.1',
       PORT: port,
       DB_PATH: e2eDbPath,

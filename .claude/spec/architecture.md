@@ -41,7 +41,7 @@ Why: one language and shared types end to end keeps parallel workers from drifti
 
 ## 3. Server (`apps/server`)
 
-- **Fastify 5** host with the **tRPC 11** adapter at `/api/trpc`. Plain routes for things tRPC doesn't fit: OAuth redirects and callbacks, data export download, photo upload (`@fastify/multipart`) and `/media/*` files, health, SPA fallback.
+- **Fastify 5** host with the **tRPC 11** adapter at `/api/trpc`. Plain routes for things tRPC doesn't fit: OAuth redirects and callbacks, data export download, photo upload (raw image body on one route, no multipart; WP5.8) and `/media/*` files, health, SPA fallback.
 - **Validation:** every input is a zod schema from `packages/shared`. Every procedure declares its auth level: `public`, `guest` (meal-scoped LINE guest), `user`, `admin`.
 - **Authorisation helpers** are checked in every procedure: meal membership, conversation membership, friendship, block filter (blocked pairs never see or count each other anywhere).
 - **Realtime (spike):** tRPC subscriptions over **SSE** (`httpSubscriptionLink`) using tracked event ids so a reconnect resumes from `lastEventId`. One stream per signed-in tab carries all of that user's events. Fan-out: an in-process event bus keyed `user:{id}`, `meal:{id}`, `conv:{id}`. If the app ever runs on several nodes, swap the bus for Redis pub/sub. *Spike acceptance:* a client receives 3 tracked events, drops, reconnects with `lastEventId` and gets only the missed ones; two users' streams never cross.

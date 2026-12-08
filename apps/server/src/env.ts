@@ -35,6 +35,8 @@ const envSchema = z.object({
   ),
   /** SMS provider; only `dev` is implemented in v1. */
   SMS_PROVIDER: z.enum(['dev']).default('dev'),
+  /** Walking-route provider: `osrm` (FOSSGIS OSRM foot) or `fake` (offline). */
+  ROUTING_PROVIDER: z.enum(['osrm', 'fake']).default('osrm'),
   /** `1` makes Fastify trust X-Forwarded-For (behind a reverse proxy). */
   TRUST_PROXY: z.enum(['0', '1']).default('0'),
   /** Global mock world switch (`rules.md` §20.4); `off` hides every persona row. */
@@ -64,6 +66,7 @@ export interface Env {
   APP_SECRET: string;
   OTP_FIXED_CODE: string | null;
   SMS_PROVIDER: 'dev';
+  ROUTING_PROVIDER: 'osrm' | 'fake';
   TRUST_PROXY: boolean;
   mockWorld: boolean;
   mockDriver: boolean;
@@ -93,6 +96,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     APP_SECRET: value.APP_SECRET ?? DEV_APP_SECRET,
     OTP_FIXED_CODE: value.OTP_FIXED_CODE ?? null,
     SMS_PROVIDER: value.SMS_PROVIDER,
+    ROUTING_PROVIDER: value.ROUTING_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',
     mockWorld: value.MOCK_WORLD === 'on',
     mockDriver: value.MOCK_DRIVER === 'on',

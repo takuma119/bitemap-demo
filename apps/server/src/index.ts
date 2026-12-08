@@ -9,6 +9,8 @@ import { serverClock } from './clock';
 import { migrateDb, openDb } from './db';
 import { resolveDbPath } from './db/paths';
 import { parseEnv } from './env';
+import { FakeRoutingProvider } from './routing/fake';
+import { OsrmFootProvider } from './routing/osrm';
 
 const env = parseEnv();
 
@@ -54,6 +56,7 @@ const app = buildApp({
   mockDriver: env.mockDriver ? 'auto' : 'off',
   jobs: 'auto',
   visitTicker: 'auto',
+  routing: env.ROUTING_PROVIDER === 'osrm' ? new OsrmFootProvider() : new FakeRoutingProvider(),
 });
 
 let closing = false;

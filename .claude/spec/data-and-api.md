@@ -98,7 +98,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
   - `create({name, category, lat, lng, priceMin?, priceMax?, hours?, note?, force?})` U → `{place} | {duplicates}`
   - `edit({id, changes:{name?, category?, lat?, lng?, priceMin?, priceMax?, hours?, status?}})` U · `confirmHours({id})` U · `history({id})` P · `revertEdit({editId})` place creator/admin · `remove({id})` creator ≤ 24 h/admin
   - `vote({id, tagKey, on})` U · `comments({id, cursor})` P · `photos({id})` P · `removePhoto({photoId})` uploader/admin
-- REST: `POST /api/places/:id/photos` U (multipart, ≤ 2 MB; re-encoded, metadata stripped) · `GET /media/<file>` (photo files, long cache)
+- REST: `POST /api/places/:id/photos` U (raw image body `image/jpeg|png|webp`, ≤ 2 MB → 201 `{photo}`; re-encoded to WebP, metadata stripped; errors `{error}` per `PHOTO_ERRORS`) · `GET /media/<id>.webp` (visible photos only, long cache). Shapes: `packages/shared/src/photos-api.ts` (WP5.8). `get` also returns `canAddPhoto`.
 - `get` also returns tag counts plus my votes, the latest 3 comments, photos, the creator label, `hours_checked_at` and what I may edit. As built (WP2.2/2.7): `hours`, `why`, `status` (`get` serves active and closed places), `isCreator`, `canEdit`, `canRemove`, `tags[6]{key, votes, mine, shown}`, `comments[≤3]`, `commentCount`. Errors carry a `CONTRIB_ERRORS` message (`packages/shared/src/contrib-api.ts`).
 
 **presence**

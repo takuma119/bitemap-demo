@@ -42,12 +42,15 @@ import { DiskMediaStore, type MediaStore } from './photos/media-store';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
+import { RouteCache } from './routing/cache';
+import { FakeRoutingProvider } from './routing/fake';
 import type { RoutingProvider } from './routing/provider';
 import { DEV_APP_SECRET, deriveAppKeys } from './secrets';
 import { FriendSearchLimiter } from './social/friend-search-limiter';
 import { pairKey } from './social/relations';
 import { createContextFactory } from './trpc/context';
 import { appRouter } from './trpc/root';
+import { NavRateLimiter } from './trpc/routers/nav';
 import { VisitService } from './visits/service';
 
 export interface BuildAppOptions {
@@ -179,7 +182,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   const dataDir = expandHome(process.env.DATA_DIR?.trim() || DEFAULT_DATA_DIR);
   const media = opts.media ?? new DiskMediaStore(join(dataDir, 'media'));
-  const routing = opts.routing;
+  const routing = opts.routing ?? new FakeRoutingProvider();
+  const routeCache = new RouteCache({ clock });
+  const navRateLimiter = new NavRateLimiter(clock);
   registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
   registerLedgerAuditJob(jobs, { h, clock, log: app.log });
   if (jobsMode === 'auto') {
@@ -351,6 +356,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         visits,
         media,
         routing,
+        routeCache,
+        navRateLimiter,
         sms,
         otpPepper,
         otpFixedCode,
@@ -563,6 +570,7 @@ const PRIVATE_TRPC_PROCEDURES = [
   'places.search',
   'people',
   'friends.search',
+  'nav.route',
 ] as const;
 
 const TRPC_PATH_PREFIX = '/api/trpc/';
