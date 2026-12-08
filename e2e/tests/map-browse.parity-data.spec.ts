@@ -241,6 +241,16 @@ for (const theme of THEMES) {
           const app = page
             .locator('.half-sc .rows.flat .row')
             .filter({ has: page.locator('.tx > b', { hasText: name }) });
+          if (name === '巷口咖哩') {
+            // The parity world also holds WP4.4's decided deck meals at 巷口咖哩 12:10
+            // (parity-meals-deck.ts), which v5's map-half didn't have; assert the line,
+            // then hide it so the row's own layout is still compared.
+            const social = app.locator('small.social');
+            await expect(social).toHaveText(/^\s*4 人想約飯 12:10\s*$/);
+            await social.evaluate((el) => {
+              (el as HTMLElement).style.display = 'none';
+            });
+          }
           // The separator border adds 1 px and shifts the content down; the
           // app order differs from v5's, so trim it where each side has it.
           const bordered = await app.evaluate(
