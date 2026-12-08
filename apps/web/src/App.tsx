@@ -10,6 +10,7 @@ import { MapHost } from './map/MapHost';
 import { PendingQrAdd } from './screens/friends';
 import { LevelUpWatcher } from './screens/me';
 import { ChengjuWatcher } from './screens/meals';
+import { NotificationToast } from './screens/notifications';
 import { OnboardingProvider } from './screens/onboarding';
 import { VisitWatcher } from './screens/stamps';
 
@@ -39,6 +40,7 @@ function MapLayout() {
       <VisitWatcher />
       <ChengjuWatcher />
       <LevelUpWatcher />
+      <NotificationToast />
     </MapHost>
   );
 }

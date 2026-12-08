@@ -9,6 +9,8 @@ import { useTheme } from '../../app/theme';
 import { setSessionState } from '../../app/useSession';
 import type { ThemeMode } from '../../app/theme';
 import { readJoystickPreference } from '../../map/Joystick';
+import { InstallCard } from '../../pwa/InstallCard';
+import { usePushToggle } from '../../pwa/usePushToggle';
 import { Icon, Page, Radio, Seg, Toggle } from '../../ui';
 import type { IconName } from '../../ui';
 import { visibilityLabel } from './labels';
@@ -43,6 +45,17 @@ export function SettingsScreen() {
   const navigate = useNavigate();
   const { mode, setMode } = useTheme();
   const [message, setMessage] = useState<string | null>(null);
+  const pushConfig = useQuery({
+    ...trpc.notifications.pushConfig.queryOptions(),
+    retry: false,
+  });
+  const pushSubscribe = useMutation(trpc.notifications.pushSubscribe.mutationOptions());
+  const pushUnsubscribe = useMutation(trpc.notifications.pushUnsubscribe.mutationOptions());
+  const push = usePushToggle({
+    publicKey: pushConfig.data?.publicKey,
+    subscribe: (input) => pushSubscribe.mutateAsync(input),
+    unsubscribe: (input) => pushUnsubscribe.mutateAsync(input),
+  });
   const [leaving, setLeaving] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
   const [joystickOn, setJoystickOn] = useState(readJoystickPreference);
@@ -313,8 +326,15 @@ export function SettingsScreen() {
           {
             icon: 'bell' as const,
             title: '通知',
-            subtitle: '之後開放',
-            end: <Toggle disabled label="通知" />,
+            subtitle: push.subtitle,
+            end: (
+              <Toggle
+                checked={push.enabled}
+                disabled={push.busy}
+                label="通知"
+                onChange={() => void push.toggle()}
+              />
+            ),
             chevron: false,
           },
           {
@@ -345,6 +365,7 @@ export function SettingsScreen() {
           },
         ].map((entry) => row(entry))}
       </div>
+      <InstallCard forceIosHint={push.needsInstall} />
       {message ? (
         <span role="alert" style={{ color: 'var(--c-coral-text)', fontSize: 13 }}>
           {message}

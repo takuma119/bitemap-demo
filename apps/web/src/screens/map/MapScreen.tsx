@@ -10,8 +10,8 @@ import {
   taipeiMinute,
 } from '@bitemap/shared';
 import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { QueryClientContext, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
@@ -47,10 +47,8 @@ function visibilityText(me: MapMe | null): string {
 }
 
 /** V5.mapTop: the me-pill and the bell (with an unread dot). */
-function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
   const navigate = useNavigate();
-  if (!signedIn) return null;
-  const unread = me?.unread.notifications ?? 0;
   return (
     <>
       <div className="fl" style={{ top: 58, left: 16 }}>
@@ -70,6 +68,7 @@ function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
           className="rb bm-bell"
           aria-label="通知"
           style={{ position: 'relative' }}
+          onClick={() => void navigate('/notifications')}
         >
           <Icon name="bell" />
           {unread > 0 ? (
@@ -88,6 +87,28 @@ function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
         </button>
       </div>
     </>
+  );
+}
+
+function ConnectedMapTop({ me }: { me: MapMe | null }) {
+  const trpc = useTRPC();
+  const { ready, session } = useSession();
+  const badge = useQuery({
+    ...trpc.conversations.badge.queryOptions(),
+    enabled: ready && session !== null && session.onboardingDone,
+    retry: false,
+  });
+  const unread = badge.data?.bell ?? me?.unread.notifications ?? 0;
+  return <MapTopInner me={me} unread={unread} />;
+}
+
+function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+  const client = useContext(QueryClientContext);
+  if (!signedIn) return null;
+  return client === undefined ? (
+    <MapTopInner me={me} unread={me?.unread.notifications ?? 0} />
+  ) : (
+    <ConnectedMapTop me={me} />
   );
 }
 

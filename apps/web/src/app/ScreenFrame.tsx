@@ -9,6 +9,7 @@ import { IntentScreen } from '../screens/map/IntentScreen';
 import { MapScreen } from '../screens/map/MapScreen';
 import { ME_OVERLAY_SCREENS, ME_SCREENS, SafetyContactScreen, SafetyScreen } from '../screens/me';
 import { MEAL_SCREENS } from '../screens/meals';
+import { NotificationsScreen } from '../screens/notifications';
 import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { PEOPLE_SCREENS } from '../screens/people';
@@ -111,6 +112,13 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
     return (
       <ScreenBoundary>
         <RankScreen />
+      </ScreenBoundary>
+    );
+  }
+  if (screen.id === 'notifications') {
+    return (
+      <ScreenBoundary>
+        <NotificationsScreen />
       </ScreenBoundary>
     );
   }

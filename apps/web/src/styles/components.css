@@ -4655,3 +4655,115 @@ button.pl-photo {
   justify-content: center;
   gap: 16px;
 }
+
+/* WP6.1 通知 + PWA install prompt */
+.bm-notif-readall {
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-coral-text);
+  cursor: pointer;
+}
+.bm-notif-readall:disabled {
+  color: var(--c-ink-3);
+  cursor: default;
+}
+.bm-notif-empty {
+  text-align: center;
+  padding: 48px 16px;
+  font-size: 14px;
+}
+.bm-notif-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.bm-notif-row.is-unread {
+  background: var(--c-inset);
+}
+.bm-notif-tx {
+  min-width: 0;
+  flex: 1;
+}
+.bm-notif-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bm-notif-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-notif-time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--c-ink-3);
+}
+.bm-notif-body {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-notif-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--c-coral-hi);
+  flex-shrink: 0;
+}
+.bm-notif-more {
+  margin-top: 12px;
+}
+.bm-toast.bm-notif-toast {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bm-install {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.bm-install-body {
+  min-width: 0;
+  flex: 1;
+}
+.bm-install-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-ink);
+}
+.bm-install-sub {
+  font-size: 13px;
+  color: var(--c-ink-2);
+  margin-top: 2px;
+}
+.bm-install-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.bm-install-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--c-inset);
+  color: var(--c-ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}

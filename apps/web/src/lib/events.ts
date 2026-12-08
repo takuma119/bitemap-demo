@@ -1,6 +1,12 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
-import type { ChatMessage, PreciseActiveOutput, PreciseVisible } from '@bitemap/shared';
+import type {
+  ChatMessage,
+  NotificationItem,
+  NotificationKind,
+  PreciseActiveOutput,
+  PreciseVisible,
+} from '@bitemap/shared';
 import type { ServerEvent } from '@bitemap/server';
 
 import {
@@ -12,7 +18,9 @@ import {
 import { enqueueChengju, isChengjuSeen } from './chengjuQueue';
 import { enqueueLevelUp } from './levelUpQueue';
 import { emitMealDecided } from './meal-events';
+import { emitNotificationArrived } from './notification-events';
 import { emitVisitUpdate } from './visit-events';
+import { sanitizeNotificationHref } from '../pwa/sw-logic';
 
 declare global {
   interface Window {
@@ -105,8 +113,50 @@ export const eventHandlers: EventHandlers = {
     void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });
     void queryClient.invalidateQueries({ queryKey: [['friends', 'overview']] });
   },
-  notification: () => {
-    /* WP6.1: prepend to the bell list and toast */
+  notification: (queryClient, event) => {
+    const raw = event.notification as (typeof event.notification & { href?: unknown }) | undefined;
+    if (raw == null || typeof raw.id !== 'string') return;
+    const item: NotificationItem = {
+      id: raw.id,
+      kind: raw.kind as NotificationKind,
+      refType: raw.refType ?? null,
+      refId: raw.refId ?? null,
+      title: raw.title,
+      body: raw.body,
+      createdAt: raw.createdAt,
+      readAt: raw.readAt ?? null,
+      href: sanitizeNotificationHref(raw.href ?? '/notifications'),
+    };
+    queryClient.setQueriesData({ queryKey: [['notifications', 'list']] }, (old: unknown) => {
+      if (old == null || typeof old !== 'object') return old;
+      const obj = old as Record<string, unknown>;
+      // Infinite query shape: { pages: [{ items: [...] }, ...], pageParams: [...] }
+      if (Array.isArray(obj.pages)) {
+        const pages = obj.pages as Array<{
+          items?: NotificationItem[];
+          nextCursor?: string | null;
+        }>;
+        if (pages.length === 0) return old;
+        const already = pages.some(
+          (p) => Array.isArray(p?.items) && p.items.some((x) => x.id === item.id),
+        );
+        if (already) return old;
+        const first = pages[0];
+        if (first == null || !Array.isArray(first.items)) return old;
+        return {
+          ...obj,
+          pages: [{ ...first, items: [item, ...first.items] }, ...pages.slice(1)],
+        };
+      }
+      // Single-page shape: { items: [...], nextCursor?: ... }
+      if (Array.isArray(obj.items)) {
+        const items = obj.items as NotificationItem[];
+        if (items.some((x) => x.id === item.id)) return old;
+        return { ...obj, items: [item, ...items] };
+      }
+      return old;
+    });
+    emitNotificationArrived(item);
   },
   'meal.changed': (queryClient, event) => {
     // A `meals.get` already at this version (or newer) is current; refetching
