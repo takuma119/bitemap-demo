@@ -5,6 +5,7 @@ import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } fr
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
 import { guestOrUserProcedure, publicProcedure, router, userProcedure } from './init';
+import { bitesRouter } from './routers/bites';
 import { conversationsRouter } from './routers/conversations';
 import { demoRouter } from './routers/demo';
 import { friendsRouter } from './routers/friends';
@@ -148,6 +149,7 @@ export const appRouter = router({
   guest: guestRouter,
   safety: safetyRouter,
   places: placesRouter,
+  bites: bitesRouter,
   demo: demoRouter,
   events: router({
     stream: guestOrUserProcedure.input(streamInput).subscription(async function* ({

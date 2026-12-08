@@ -1,6 +1,7 @@
 export const APP_NAME = 'BiteMap';
 
 export * from './alias-words';
+export * from './bites-api';
 export * from './catalogs';
 export * from './chat-api';
 export * from './clock';
