@@ -199,6 +199,8 @@ export interface ParityItem {
    * different subpixel positions need a little slack for glyph antialiasing.
    */
   threshold?: number;
+  /** Per-item override for the largest tolerated diff percentage. */
+  maxPct?: number;
 }
 
 export interface ItemParityOptions {
@@ -295,11 +297,12 @@ export async function expectItemParity(
       });
       results[item.name] = result.pct;
       console.log(`PARITY-ITEM ${screenId} ${theme} ${item.name}: ${result.pct.toFixed(2)}%`);
+      const limit = item.maxPct ?? maxPct;
       expect(
         result.pct,
         `parity item "${item.name}" (${screenId} ${theme}): ` +
-          `${result.pct.toFixed(2)}% differs, max ${maxPct}%`,
-      ).toBeLessThanOrEqual(maxPct);
+          `${result.pct.toFixed(2)}% differs, max ${limit}%`,
+      ).toBeLessThanOrEqual(limit);
     }
   } finally {
     await harnessPage.close();

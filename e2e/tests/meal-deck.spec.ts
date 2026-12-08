@@ -235,6 +235,14 @@ function resultAtAttribute(page: Page): Promise<string | null> {
     .getAttribute('data-result-at', { timeout: 15_000 });
 }
 
+function nextLunchMeetAt(now: number = Date.now()): number {
+  const TAIPEI_OFFSET_MS = 8 * 60 * 60_000;
+  const DAY_MS = 24 * 60 * 60_000;
+  const taipeiDayStart = Math.floor((now + TAIPEI_OFFSET_MS) / DAY_MS) * DAY_MS - TAIPEI_OFFSET_MS;
+  const todayLunch = taipeiDayStart + (12 * 60 + 30) * 60_000;
+  return todayLunch - now >= 30 * 60_000 ? todayLunch : todayLunch + DAY_MS;
+}
+
 test.describe('meal deck', () => {
   test('pointer and touch gestures store swipes with the fly timings', async ({ browser }) => {
     test.setTimeout(90_000);
@@ -245,7 +253,10 @@ test.describe('meal deck', () => {
       const userA = await onboardUser(a.page, '撲克A');
       const userB = await onboardUser(b.page, '撲克B');
       await befriend(a.page, userA.userId, userB.userId);
-      const mealId = await createMeal(a.page, { inviteUserIds: [userB.userId] });
+      const mealId = await createMeal(a.page, {
+        inviteUserIds: [userB.userId],
+        meetAt: nextLunchMeetAt(),
+      });
       await acceptInvite(b.page, mealId);
       await expect
         .poll(
@@ -347,6 +358,7 @@ test.describe('meal deck', () => {
       await befriend(a.page, userA.userId, userC.userId);
       const mealId = await createMeal(a.page, {
         inviteUserIds: [userB.userId, userC.userId],
+        meetAt: nextLunchMeetAt(),
       });
       await acceptInvite(b.page, mealId);
       await acceptInvite(c.page, mealId);
@@ -413,6 +425,7 @@ test.describe('meal deck', () => {
       await befriend(a.page, userA.userId, userC.userId);
       const mealId = await createMeal(a.page, {
         inviteUserIds: [userB.userId, userC.userId],
+        meetAt: nextLunchMeetAt(),
       });
       await acceptInvite(b.page, mealId);
       await acceptInvite(c.page, mealId);
@@ -449,7 +462,7 @@ test.describe('meal deck', () => {
     const errors = [...host.errors, ...guest.errors];
     try {
       await onboardUser(host.page, '訪客主揪');
-      const mealId = await createMeal(host.page, { capacity: 4 });
+      const mealId = await createMeal(host.page, { capacity: 4, meetAt: nextLunchMeetAt() });
       const path = await inviteLinkPath(host.page, mealId);
       const token = path.split('/').pop() ?? '';
       expect(token.length).toBeGreaterThan(0);

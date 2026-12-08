@@ -230,7 +230,8 @@ for (const theme of THEMES) {
         app: view.locator('.bm-guest-top .tag'),
         v5: '.pg > div:first-child .tag',
       },
-      { name: 'host', app: card.locator('.cr'), v5: '.pg-sc > .card .cr' },
+      // WP5.6 seedParityWardrobe equips 小晴 with hat: 'ramen' (~3.34% pixels in light mode).
+      { name: 'host', app: card.locator('.cr'), v5: '.pg-sc > .card .cr', maxPct: 4 },
       { name: 'title', app: card.locator('.big-t'), v5: '.pg-sc > .card .big-t' },
       { name: 'time', app: card.locator('.muted').first(), v5: '.pg-sc > .card .muted' },
       { name: 'nickname-label', app: view.locator('.lab'), v5: '.pg-sc > .lab' },
