@@ -4249,3 +4249,88 @@
   padding: 0 12px;
   font-size: 13px;
 }
+/* WP4.6 開放飯局: the host card, the seat strip and the 見面之前 sheet */
+.bm-table-host {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.bm-table-host .tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bm-table-host .tx b {
+  font-size: 17px;
+}
+.bm-table-meet {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.bm-table-meet b {
+  font-size: 17px;
+}
+.bm-table-count {
+  color: var(--c-leaf-text);
+}
+.bm-table-place {
+  font-size: 14px;
+  margin-top: -8px;
+}
+.bm-table-seats {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.bm-table-seat {
+  width: 62px;
+  height: 76px;
+  border-radius: 16px;
+  background: var(--c-leaf-soft);
+  border: 1.5px solid var(--c-leaf-line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--c-leaf-text);
+}
+.bm-table-seat.empty {
+  background: none;
+  border: 1.5px dashed var(--c-line-2);
+  color: var(--c-ink-3);
+}
+.bm-table-ack-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+}
+.bm-table-ack-rule {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.bm-table-ack-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--c-sky-soft);
+  color: var(--c-sky-text);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+.bm-meal-request-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}

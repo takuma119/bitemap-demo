@@ -39,6 +39,7 @@ import { seedParityBrowse } from './parity-browse';
 import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
 import { seedParityMealsDeck } from './parity-meals-deck';
+import { seedParityMealsTable } from './parity-meals-table';
 import { seedParitySafety } from './parity-safety';
 import { SCHOOL, TOWN } from '../../seed/town';
 
@@ -1161,6 +1162,7 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
       seedParitySafety(tx, PARITY_NOW_MS);
       // The deck parity meals (choose, deck-win, roulette) are additive too.
       seedParityMealsDeck(tx, PARITY_NOW_MS);
+      seedParityMealsTable(tx, PARITY_NOW_MS);
     }
   });
 }

@@ -32,6 +32,16 @@ export function useMeal(id: string | null) {
   });
 }
 
+/** `meals.table` for one open table; idle until the route supplies an id. */
+export function useTable(id: string | null) {
+  const trpc = useTRPC();
+  return useQuery({
+    ...trpc.meals.table.queryOptions({ id: id ?? '' }),
+    enabled: id !== null,
+    retry: false,
+  });
+}
+
 /** `meals.deck` for one meal, recording its clock sample like `useMeal`. */
 export function useMealDeck(id: string | null) {
   const trpc = useTRPC();
