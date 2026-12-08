@@ -43,6 +43,7 @@ import { seedParityMeals } from './parity-meals';
 import { seedParityMealsDeck } from './parity-meals-deck';
 import { seedParityMealsTable } from './parity-meals-table';
 import { seedParitySafety } from './parity-safety';
+import { seedParityWardrobe } from './parity-wardrobe';
 import { SCHOOL, TOWN } from '../../seed/town';
 
 /** Noon on Monday 2026-12-07 in Taipei, the instant the v5 prototype shows. */
@@ -535,6 +536,7 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
     // The me parity needs three 一起吃過 friends, which the v5 world lacks.
     seedParityMe(h, meId, PARITY_NOW_MS);
     seedParityBites(h, meId, PARITY_NOW_MS);
+    seedParityWardrobe(h, meId, PARITY_NOW_MS);
 
     tx.insert(mockPersonas)
       .values(

@@ -13,11 +13,12 @@ import {
   PHOTO_MAX_BYTES,
   TRPC_MAX_PARAM_LENGTH,
   VISIT_TICKER_MS,
+  taipeiDay,
   type Clock,
   type PhotoErrorCode,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -39,6 +40,8 @@ import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
 import { placePhotos } from './db/schema';
 import { DEFAULT_DATA_DIR, expandHome } from './db/paths';
+import { ledger, profiles } from './db/schema';
+import { createRuntimeIds } from './ids';
 import { createJobRunner, type JobRunner } from './jobs/runner';
 import { registerMealJobs } from './meals/jobs';
 import { registerLedgerAuditJob } from './rewards/audit-job';
@@ -587,8 +590,88 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { ok: true };
   });
 
+  /**
+   * Grants Bites and/or XP directly for e2e journeys (WP5.6). One `admin`
+   * ledger row per currency keeps the profile caches equal to their ledger
+   * sums (the nightly audit flags a bare cache bump); both land in the same
+   * IMMEDIATE transaction.
+   */
+  app.post('/api/dev/grant', (req, reply) => {
+    const body = z
+      .object({
+        userId: z.string().min(1),
+        bites: z.number().int().min(0).optional(),
+        xp: z.number().int().min(0).optional(),
+      })
+      .parse(req.body);
+    const bites = body.bites ?? 0;
+    const xp = body.xp ?? 0;
+    if (bites === 0 && xp === 0) return { ok: true };
+
+    const now = Math.trunc(deps.clock.now());
+    const day = taipeiDay(now);
+    const ids = createRuntimeIds(deps.clock);
+    const profile = deps.h.db
+      .select({ userId: profiles.userId })
+      .from(profiles)
+      .where(eq(profiles.userId, body.userId))
+      .get();
+    if (profile === undefined) {
+      return reply
+        .code(404)
+        .send({ statusCode: 404, error: 'Not Found', message: 'Unknown profile' });
+    }
+
+    deps.h.db.transaction(
+      (tx) => {
+        if (bites > 0) {
+          tx.insert(ledger)
+            .values({
+              id: ids.next(),
+              userId: body.userId,
+              currency: 'bites',
+              delta: bites,
+              reason: 'admin',
+              refType: 'dev-grant',
+              refId: ids.next(),
+              day,
+              capped: false,
+              createdAt: now,
+            })
+            .run();
+          tx.update(profiles)
+            .set({ bitesBalance: sql`${profiles.bitesBalance} + ${bites}` })
+            .where(eq(profiles.userId, body.userId))
+            .run();
+        }
+        if (xp > 0) {
+          tx.insert(ledger)
+            .values({
+              id: ids.next(),
+              userId: body.userId,
+              currency: 'xp',
+              delta: xp,
+              reason: 'admin',
+              refType: 'dev-grant',
+              refId: ids.next(),
+              day,
+              capped: false,
+              createdAt: now,
+            })
+            .run();
+          tx.update(profiles)
+            .set({ totalXp: sql`${profiles.totalXp} + ${xp}` })
+            .where(eq(profiles.userId, body.userId))
+            .run();
+        }
+      },
+      { behavior: 'immediate' },
+    );
+    return { ok: true };
+  });
+
   app.log.warn(
-    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop and /api/dev/befriend are enabled',
+    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop, /api/dev/befriend and /api/dev/grant are enabled',
   );
 }
 

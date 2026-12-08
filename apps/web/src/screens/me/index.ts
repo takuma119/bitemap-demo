@@ -12,6 +12,7 @@ import { ProfileEditScreen } from './ProfileEditScreen';
 import { SafetyScreen } from './SafetyScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { VisibilityScreen } from './VisibilityScreen';
+import { WardrobeScreen } from './WardrobeScreen';
 
 export { LegalPage } from './LegalPage';
 export { SafetyContactScreen } from './SafetyContactScreen';
@@ -21,6 +22,7 @@ export { SafetyScreen } from './SafetyScreen';
 export const ME_SCREENS: Record<string, ComponentType> = {
   me: MeScreen,
   bites: BitesScreen,
+  wardrobe: WardrobeScreen,
   settings: SettingsScreen,
   visibility: VisibilityScreen,
   'home-zone': HomeZoneScreen,
