@@ -4090,6 +4090,24 @@
   display: flex;
   gap: 8px;
 }
+/* meal chat: v5 starts the transcript 14 px below the plan band */
+.pg-sc.bm-meal-chat-sc {
+  padding-top: 14px;
+}
+/* one chip row per meal: a large meal scrolls the row instead of growing the
+   plan band (the band's height must stay stable across member counts) */
+.plan .bm-plan-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+.plan .bm-plan-chips::-webkit-scrollbar {
+  display: none;
+}
+.bm-arrival-confirm .big-t {
+  line-height: 1.3;
+}
 .bm-safety-tip {
   color: var(--c-ink-2);
   font-weight: 500;

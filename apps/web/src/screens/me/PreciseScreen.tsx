@@ -14,14 +14,17 @@ import { useLocation, useNavigate } from 'react-router';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon } from '../../ui';
 
-type OfferDuration = Exclude<PreciseDuration, 'meal'>;
-
-const DURATIONS: Array<{ value: OfferDuration; label: string }> = [
+const DURATIONS: Array<{ value: PreciseDuration; label: string }> = [
   { value: '15m', label: '15 分鐘' },
   { value: '1h', label: '1 小時' },
-  // TODO(WP4): add v5's 到飯局結束 once a live meal and its mealId exist.
   { value: '8h', label: '8 小時' },
 ];
+
+/** `precise?meal=<id>` from a meal screen preselects 到飯局結束 (§3). */
+const MEAL_DURATION: { value: PreciseDuration; label: string } = {
+  value: 'meal',
+  label: '到飯局結束',
+};
 
 const EXPLANATION = [
   '只有你選的好友看得到，陌生人永遠看不到。',
@@ -36,9 +39,10 @@ export function PreciseScreen() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const mealId = new URLSearchParams(location.search).get('meal');
 
   const [selected, setSelected] = useState<string[]>([]);
-  const [duration, setDuration] = useState<OfferDuration>('1h');
+  const [duration, setDuration] = useState<PreciseDuration>(mealId === null ? '1h' : 'meal');
   const [consent, setConsent] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
@@ -88,7 +92,13 @@ export function PreciseScreen() {
 
   const submit = () => {
     if (!consent || selected.length === 0 || start.isPending) return;
-    start.mutate({ friendIds: selected, duration, consent: true });
+    if (duration === 'meal' && mealId === null) return;
+    start.mutate({
+      friendIds: selected,
+      duration,
+      consent: true,
+      ...(duration === 'meal' && mealId !== null ? { mealId } : {}),
+    });
   };
 
   const rows = friends.data?.items ?? [];
@@ -157,7 +167,7 @@ export function PreciseScreen() {
       <div className="pr-g">
         <span className="lab">分享多久</span>
         <div className="chips">
-          {DURATIONS.map((option) => (
+          {(mealId === null ? DURATIONS : [MEAL_DURATION, ...DURATIONS]).map((option) => (
             <button
               key={option.value}
               type="button"

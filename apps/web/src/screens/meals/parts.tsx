@@ -1,37 +1,57 @@
 /**
- * The component pieces of the decided-meal screens (WP4.4): the 接下來 member
- * line and the LINE share button.
+ * The component pieces of the decided-meal screens (WP4.4): the ETA chips, the
+ * 接下來 card and the LINE share button.
  */
-import type { MealMemberView, MealView } from '@bitemap/shared';
-import { Fragment } from 'react';
+import { etaChip, type MealMemberView, type MealView } from '@bitemap/shared';
 import type { ReactNode } from 'react';
 
-import { Button } from '../../ui';
-import { meetClock, useToast, walkMinutesOf } from './meal-shared';
+import { Button, Creature } from '../../ui';
+import { meetClock, useNow, useToast, walkMinutesOf } from './meal-shared';
 
-/** 「{name} 3 分 · {name} 5 分 · {name} 已到 ✓」, arrived members last. */
-export function MemberStatusLine({ members }: { members: readonly MealMemberView[] }): ReactNode {
-  const others = members
-    .filter((member) => !member.me)
-    .sort((left, right) => Number(left.arrivedAt !== null) - Number(right.arrivedAt !== null));
-  if (others.length === 0) return <span className="muted">還沒有人出發</span>;
+/**
+ * One ETA chip per joined member (§11.1): 「{name} {n} 分」 while the ETA is
+ * fresh, 「{name} 路上」 once it went stale, 「{name} 已到 ✓」 on arrival (leaf),
+ * otherwise just the name.
+ */
+export function EtaChips({
+  members,
+  now,
+  className,
+}: {
+  members: readonly MealMemberView[];
+  now: number;
+  className?: string;
+}): ReactNode {
   return (
-    <span style={{ fontSize: 14 }}>
-      {others.map((member, index) => {
-        const status =
-          member.arrivedAt !== null
+    <div className={['chips', className].filter(Boolean).join(' ')}>
+      {members.map((member) => {
+        const chip = etaChip(member, now);
+        const label =
+          chip.kind === 'arrived'
             ? `${member.name} 已到 ✓`
-            : member.etaMin !== null
-              ? `${member.name} ${member.etaMin} 分`
-              : `${member.name} 路上`;
+            : chip.kind === 'minutes'
+              ? `${member.name} ${chip.minutes} 分`
+              : chip.kind === 'onTheWay'
+                ? `${member.name} 路上`
+                : member.name;
         return (
-          <Fragment key={member.ref}>
-            {index > 0 ? ' · ' : null}
-            {member.arrivedAt !== null ? <span className="open-t">{status}</span> : status}
-          </Fragment>
+          <span
+            key={member.ref}
+            className={chip.kind === 'arrived' ? 'eta ok' : 'eta'}
+            data-eta-kind={chip.kind}
+          >
+            <Creature
+              species={member.species}
+              colour={member.colour}
+              hat={member.hat}
+              acc={member.acc}
+              size={20}
+            />
+            {label}
+          </span>
         );
       })}
-    </span>
+    </div>
   );
 }
 
@@ -44,6 +64,7 @@ export function MealNextCard({
   children?: ReactNode;
 }): ReactNode {
   const walk = walkMinutesOf(meal);
+  const now = useNow();
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -52,7 +73,7 @@ export function MealNextCard({
           步行 {walk} 分
         </span>
       </div>
-      <MemberStatusLine members={meal.members} />
+      <EtaChips members={meal.members} now={now} />
       {children}
     </div>
   );
