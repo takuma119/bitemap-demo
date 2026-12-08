@@ -14,6 +14,7 @@ import {
 import { TRPCError } from '@trpc/server';
 
 import { createRuntimeIds } from '../ids';
+import { isMockUser } from '../mock/visibility';
 import type { Context } from '../trpc/context';
 import { bumpVersion, joinedHubKeys, mealCaller, readVersion, type LoadedMeal } from './access';
 import { filtersLocked } from './deck-service';
@@ -105,7 +106,7 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
             same_school_only, capacity, deck_round, decided_at, decision_kind, roulette_seed,
             spin_start_at, done_at, is_mock, updated_at, version, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, NULL, NULL,
-                 0, ?, 1, ?)`,
+                 ?, ?, 1, ?)`,
       )
       .run(
         mealId,
@@ -127,6 +128,7 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
         capacity,
         input.mode === 'fixed' ? now : null,
         input.mode === 'fixed' ? 'fixed' : null,
+        isMockUser(ctx.h, hostId) ? 1 : 0,
         now,
         now,
       );

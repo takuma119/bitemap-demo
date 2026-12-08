@@ -46,6 +46,7 @@ import { fileURLToPath } from 'node:url';
 import type { DbHandle } from '../../db';
 import { intents, jobs, mockPersonas, places, towns } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import type { JobRunner } from '../../jobs/runner';
 import { slotForMinute } from '../../places/browse';
 import type { PresenceStore } from '../../presence/store';
 import type { EventHub } from '../../realtime/hub';
@@ -53,6 +54,12 @@ import type { deriveAppKeys } from '../../secrets';
 import { dmKey } from '../../social/relations';
 import type { Context } from '../../trpc/context';
 import { appRouter } from '../../trpc/root';
+import {
+  MEAL_DELAY_RANGES,
+  executeMealJob,
+  scanMealTriggers,
+  type MealReactPayload,
+} from './meal-reactions';
 import {
   buildItinerary,
   hashString,
@@ -63,6 +70,7 @@ import {
   type PlacePoint,
   type Point,
 } from './movement';
+import { topUpOpenTables } from './open-tables';
 
 export interface MockDriverOptions {
   h: DbHandle;
@@ -70,6 +78,7 @@ export interface MockDriverOptions {
   hub: EventHub;
   presence: PresenceStore;
   keys: ReturnType<typeof deriveAppKeys>;
+  jobs?: JobRunner;
   mockWorld: boolean;
   /** Defaults to `MOCK_DRIVER_SEED`. */
   seed?: number;
@@ -144,7 +153,7 @@ interface FriendRequestPayload extends BasePayload {
   requestId: string;
 }
 
-type ReactPayload = WavePayload | DmPayload | FriendRequestPayload;
+type ReactPayload = WavePayload | DmPayload | FriendRequestPayload | MealReactPayload;
 
 type DbRow = Record<string, unknown>;
 
@@ -186,6 +195,7 @@ function delayFor(seed: number, payload: ReactPayload): number {
     friendDm: [MOCK_DM_REPLY_MIN_MS, MOCK_DM_REPLY_MAX_MS],
     strangerDm: [MOCK_DM_REPLY_MIN_MS, MOCK_DM_REPLY_MAX_MS],
     friendRequest: [MOCK_FRIEND_ACCEPT_MIN_MS, MOCK_FRIEND_ACCEPT_MAX_MS],
+    ...MEAL_DELAY_RANGES,
   };
   const [min, max] = range[payload.kind];
   const rng = mulberry32(mixSeed(seed, hashString(payload.key), 0x72656163));
@@ -217,7 +227,7 @@ function pickLine(pool: readonly string[], key: string): string {
 
 /** Creates the in-process mock-world driver. */
 export function createMockDriver(options: MockDriverOptions): MockDriver {
-  const { h, clock, hub, presence, keys, mockWorld, log } = options;
+  const { h, clock, hub, presence, keys, jobs: jobRunner, mockWorld, log } = options;
   const seed = options.seed ?? MOCK_DRIVER_SEED;
 
   let running = false;
@@ -464,6 +474,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       presence,
       clock,
       keys,
+      jobs: jobRunner,
       mockWorld,
     };
     return appRouter.createCaller(ctx);
@@ -666,6 +677,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     scanWaveTriggers();
     scanDmTriggers();
     scanFriendRequestTriggers();
+    scanMealTriggers({ h, now: clock.now(), enqueue });
   }
 
   function markJob(id: string, status: 'done' | 'failed', error?: unknown): void {
@@ -685,6 +697,15 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
   }
 
   async function executeJob(payload: ReactPayload): Promise<void> {
+    if (
+      payload.kind === 'mealJoin' ||
+      payload.kind === 'tableApprove' ||
+      payload.kind === 'mealDeck' ||
+      payload.kind === 'mealChat'
+    ) {
+      await executeMealJob(payload, { h, clock, keys, callerFor });
+      return;
+    }
     const caller = callerFor(payload.personaId);
     if (payload.kind === 'wave') {
       const row = h.sqlite
@@ -757,6 +778,14 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     const now = clock.now();
     advanceMovement(now);
     await topUpIntents(now);
+    await topUpOpenTables({
+      h,
+      clock,
+      keys,
+      seed,
+      strangerIds: loadWorld().strangers.map((s) => s.userId),
+      callerFor,
+    });
     scanTriggers();
     await runDueJobs(now);
   }

@@ -157,6 +157,9 @@ export function planStarterPack(options: {
   const swipeMealId = nextId();
   const dmConversationId = nextId();
   const swipeConversationId = nextId();
+  const openTableConversationId = nextId();
+  const dmPlanConversationId = nextId();
+  const inviteConversationId = nextId();
 
   const mealRows: StarterPackPlan['mealRows'] = [
     {
@@ -350,6 +353,30 @@ export function planStarterPack(options: {
       lastMessageAt: ago(8),
       createdAt: ago(40),
     },
+    {
+      id: openTableConversationId,
+      kind: 'meal',
+      mealId: openTableMealId,
+      dmKey: null,
+      lastMessageAt: ago(48),
+      createdAt: ago(48),
+    },
+    {
+      id: dmPlanConversationId,
+      kind: 'meal',
+      mealId: dmPlanMealId,
+      dmKey: null,
+      lastMessageAt: ago(24),
+      createdAt: ago(24),
+    },
+    {
+      id: inviteConversationId,
+      kind: 'meal',
+      mealId: inviteMealId,
+      dmKey: null,
+      lastMessageAt: ago(36),
+      createdAt: ago(36),
+    },
   ];
 
   const conversationMember = (
@@ -373,6 +400,12 @@ export function planStarterPack(options: {
     conversationMember(swipeConversationId, meiId, ago(40)),
     conversationMember(swipeConversationId, miaId, ago(40)),
     conversationMember(swipeConversationId, azheId, ago(40)),
+    conversationMember(openTableConversationId, actors.danbing, ago(48)),
+    conversationMember(openTableConversationId, actors.openTableGuests[0], ago(44)),
+    conversationMember(openTableConversationId, actors.openTableGuests[1], ago(42)),
+    conversationMember(dmPlanConversationId, userId, ago(24)),
+    conversationMember(dmPlanConversationId, meiId, ago(24)),
+    conversationMember(inviteConversationId, actors.zhennai, ago(36)),
   ];
 
   const messageRows: StarterPackPlan['messageRows'] = [
