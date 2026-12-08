@@ -14,6 +14,8 @@ import {
 import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
 import type { JobRunner } from '../jobs/runner';
+import type { MockDriver } from '../mock/driver';
+import type { PushTransport } from '../notifications/notify';
 import type { PresenceStore } from '../presence/store';
 import type { MediaStore } from '../photos/media-store';
 import type { EventHub } from '../realtime/hub';
@@ -44,6 +46,12 @@ export interface Context {
   keys?: AppKeys;
   /** The global mock-world switch (`MOCK_WORLD`); `undefined` counts as on. */
   mockWorld?: boolean;
+  /** Configured mock driver mode (`off` | `manual` | `auto`). */
+  mockDriverMode?: 'off' | 'manual' | 'auto';
+  /** In-process mock driver instance, or `null` when mode is `off`. */
+  mockDriver?: MockDriver | null;
+  /** Web Push transport; `null` when push is unconfigured. */
+  push?: PushTransport | null;
   /** The generic job runner (meal deadlines, window close, invite expiry). */
   jobs?: JobRunner;
   /** Visits/stamps service; absent only in hand-built test contexts. */
@@ -75,6 +83,9 @@ export interface CreateContextDeps {
   keys?: AppKeys;
   /** `MOCK_WORLD`; absent means on. */
   mockWorld?: boolean;
+  mockDriverMode?: 'off' | 'manual' | 'auto';
+  mockDriver?: MockDriver | null;
+  push?: PushTransport | null;
   jobs?: JobRunner;
   visits?: VisitService;
   media?: MediaStore;
@@ -113,6 +124,9 @@ export function createContextFactory(deps: CreateContextDeps) {
       clock: deps.clock,
       keys: deps.keys,
       mockWorld: deps.mockWorld,
+      mockDriverMode: deps.mockDriverMode,
+      mockDriver: deps.mockDriver,
+      push: deps.push,
       jobs: deps.jobs,
       visits: deps.visits,
       media: deps.media,

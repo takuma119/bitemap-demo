@@ -27,7 +27,8 @@
     "seed:base": "pnpm --filter @bitemap/server seed:base",
     "seed:mock": "pnpm --filter @bitemap/server seed:mock",
     "seed:parity": "pnpm --filter @bitemap/server seed:parity",
-    "place:mock": "pnpm --filter @bitemap/server place:mock"
+    "place:mock": "pnpm --filter @bitemap/server place:mock",
+    "mock:wipe": "pnpm --filter @bitemap/server mock:wipe"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

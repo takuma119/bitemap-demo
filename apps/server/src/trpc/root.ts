@@ -5,6 +5,7 @@ import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } fr
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
 import { guestOrUserProcedure, publicProcedure, router, userProcedure } from './init';
+import { adminRouter } from './routers/admin';
 import { bitesRouter } from './routers/bites';
 import { conversationsRouter } from './routers/conversations';
 import { demoRouter } from './routers/demo';
@@ -14,6 +15,7 @@ import { intentsRouter } from './routers/intents';
 import { mealsRouter } from './routers/meals';
 import { meRouter } from './routers/me';
 import { navRouter } from './routers/nav';
+import { notificationsRouter } from './routers/notifications';
 import { peopleRouter } from './routers/people';
 import { placesRouter } from './routers/places';
 import { preciseRouter } from './routers/precise';
@@ -159,6 +161,8 @@ export const appRouter = router({
   stamps: stampsRouter,
   wardrobe: wardrobeRouter,
   demo: demoRouter,
+  notifications: notificationsRouter,
+  admin: adminRouter,
   events: router({
     stream: guestOrUserProcedure.input(streamInput).subscription(async function* ({
       ctx,

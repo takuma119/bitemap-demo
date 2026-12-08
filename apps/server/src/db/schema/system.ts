@@ -51,6 +51,16 @@ export const jobs = sqliteTable(
   },
   (table) => [
     index('jobs_status_run_at_idx').on(table.status, table.runAt),
+    // drizzle-kit 0.31 splits SQLite index expressions on `,` before it checks
+    // whether a column is an expression, so a single `json_extract(...)` chunk is
+    // emitted backtick-quoted and the migration is invalid. Two chunks that rejoin
+    // at the comma produce the intended `json_extract(payload, '$.key')` expression.
+    index('jobs_kind_payload_key_idx').on(
+      table.kind,
+      sql`json_extract(${table.payload}`,
+      sql` '$.key')`,
+    ),
+    index('jobs_kind_dedupe_idx').on(table.kind, table.dedupeKey),
     uniqueIndex('jobs_kind_dedupe_pending')
       .on(table.kind, table.dedupeKey)
       .where(sql`${table.status} = 'pending' AND ${table.dedupeKey} IS NOT NULL`),

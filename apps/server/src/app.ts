@@ -48,6 +48,7 @@ import { registerLedgerAuditJob } from './rewards/audit-job';
 import { registerTitlesNightlyJob } from './rewards/titles';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { registerMockUpkeepJob } from './mock/upkeep';
+import type { PushTransport } from './notifications/notify';
 import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
 import { uploadPhoto } from './photos/upload';
@@ -109,6 +110,8 @@ export interface BuildAppOptions {
   media?: MediaStore;
   /** Dwelling-visit ticker mode: `manual` (default) or `auto`. */
   visitTicker?: 'auto' | 'manual';
+  /** Web Push transport; defaults to `null`. */
+  push?: PushTransport | null;
 }
 
 declare module 'fastify' {
@@ -444,6 +447,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         clock,
         keys,
         mockWorld,
+        mockDriverMode,
+        mockDriver,
+        push: opts.push ?? null,
         jobs,
         visits,
         media,

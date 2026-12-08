@@ -44,3 +44,22 @@ export const guestOrUserProcedure = t.procedure.use(({ ctx, next }) => {
   }
   return next();
 });
+
+interface AdminCheckRow {
+  role: string;
+  status: string;
+}
+
+/** Requires an active admin user; anonymous/guest get UNAUTHORIZED, others FORBIDDEN. */
+export const adminProcedure = t.procedure.use(({ ctx, next }) => {
+  if (ctx.userId === null) {
+    throw new TRPCError({ code: 'UNAUTHORIZED' });
+  }
+  const row = ctx.h.sqlite
+    .prepare('SELECT role, status FROM users WHERE id = ?')
+    .get(ctx.userId) as AdminCheckRow | undefined;
+  if (row === undefined || row.role !== 'admin' || row.status !== 'active') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'admin-only' });
+  }
+  return next({ ctx: { ...ctx, userId: ctx.userId } });
+});

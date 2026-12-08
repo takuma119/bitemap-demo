@@ -130,6 +130,8 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('safety-blocks', '封鎖名單', 'me', '/safety/blocks', {}),
   extra('place-picker', '選一家店', null, '/place-picker', { base: 'meal-new' }),
   extra('meal-menu', '飯局選單', null, '/meal-menu', { base: 'meal', scrimBack: true }),
+  extra('notifications', '通知', null, '/notifications', {}),
+  extra('admin', '管理', null, '/admin', {}),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */
