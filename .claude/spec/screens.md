@@ -110,12 +110,14 @@ Conventions:
 - **吃什麼？** 一起滑 / 已經選好店 (the second opens `place-picker` if no place is set).
 - **跟誰？** Friends (recent first, multi-select, ink check). LINE 邀請 creates an invite link (`meals.createInviteLink`) and opens the share sheet. 「也開放給附近的人」 toggle; when on it reveals rules (new rows from v5 components): 需要我同意 (on by default), 限女生 (only if I set gender 女, D8), 同校 (only if my school is verified).
 - 揪起來 creates the meal (`meals.create`), sends invites and goes to `meal/:id`. It needs at least one invitee, the open toggle, or a created link.
+- As built (WP4.3): the mini map is a second, non-interactive MapLibre instance created on mount and removed on unmount (meal-new isn't a map screen, so the shared map is hidden); spot snapping at 80 m (`MEAL_SPOT_SNAP_M`). The draft survives the place-picker round trip in `sessionStorage` (`bm-meal-draft`). LINE 邀請 marks a link to create; after 揪起來 the app opens `/meal?id=…&share=1`, whose share sheet has 複製 and the system share (the share needs a fresh user gesture, so it can't fire straight after create).
 
 ### choose · 一起滑 — `/meal/:id/choose`
 - The meal's 6 candidates (`meals.deck`, same for every member, §8.3), swiped one by one: right 想吃, left 不想吃. Each swipe is saved immediately (`meals.swipe`, queued offline and retried). The teach animation shows on the first card for users who haven't been taught (stored per user).
 - Card content (v5 ticket layout): cuisine tag, friend signal (「{friend}也想吃」 = a friend in this meal already liked it, else 「{friend}上週來過」), food art on its cuisine tint, name, address, walk minutes from the meeting point, price, 「營業到 {close at meet time}」, why line (§8.4), 「★{r} · {n} 則評論」 when the place has a rating.
 - The 6-step progress bar and 「{i}/6」. After the last card → `deck-strip`, or straight to the result if the meal is already decided.
 - Guests (LINE) use the same screen.
+- As built (WP4.4): Pointer Events (one path for mouse and touch), thresholds in `constants.ts` (`DECK_*`), pure gesture math in `screens/meals/deckGesture.ts`. Swipes that fail are queued per meal and round (`sessionStorage`) and retried in order every 5 s and on `online`. The friend signal shows only 「{friend}上週來過」 (blind swiping, user decision 2026-12-07).
 
 ### meal · 飯局 — `/meal/:id`
 - Title (auto 「{slot}{n}人組」, e.g. 午餐四人組; the host can rename). State card with the state tag; 「{HH:MM} · {spot}」; 「{k}/{n} 人滑完」.
@@ -140,6 +142,7 @@ Conventions:
 - Shown when the decision is `roulette` (§8.6). Phase 0: 平手 with the tied places (2 shown with VS when 2; a grid when 3–6) and the 3-2-1 ring counting down to the server's `spinStartAt`; 「每支手機轉出來都一樣」. 現在轉 skips my local countdown, but the winner is fixed.
 - Phase 1: the strip spins (18 items built from the tied places) and lands on the winner. Phase 2: the result with the plan, 出發 and 接下來. 再看一次 replays locally.
 - If I open it after the spin finished, it jumps to phase 2 with 再看一次.
+- As built (WP4.4): the clock offset comes from `serverNow` samples on `meals.get`/`meals.deck` (`estimateClockOffset`, smallest round trip). The screen exposes `data-phase`, `data-winner` and `data-result-at` for tests.
 
 ### guest · LINE 訪客 — `/j/:token`
 - Public page (no account). Host's creature, 「{host} 揪你吃{slot}」, 「{HH:MM} · {spot}集合 · {見面再一起決定|place}」, 「{names} 也在」.
@@ -152,6 +155,7 @@ Conventions:
 - Quick replies: 我到了 (claims arrival; accepted if GPS puts me within 150 m of the place, otherwise it's posted as text and I'm asked to confirm), 等我 5 分, 幫我點, 好啊, 在門口. Each posts a message.
 - Input ≤ 500 chars with send. The location button (sky) → `precise` scoped to this meal (duration 到飯局結束 preselected).
 - ⋯ → `meal-menu`. When 成局 fires → `chengju` over this screen.
+- As built (WP4.5): the message list and composer are shared with `dm` (`screens/chat/ChatThread.tsx`). ETA chips come from `etaChip()` (`packages/shared/src/meals/eta.ts`): arrived → 已到 ✓, ETA ≤ 3 min old → {n} 分, older → 路上, no ETA → name only; deck-win and the roulette result use the same chips. 我到了 sends a fresh fix first; `too_far`/`no_fix` posts 「我到了」 as text and opens 「定位顯示你還沒到 {place}」 with 重新定位 / 好; `window` → toast 「飯局前 30 分鐘才能報到」; guests claim directly. The location button opens `/precise?meal=<id>` with 到飯局結束 preselected.
 
 ### table · 開放飯局 — `/table/:id`
 - Host card: the host's daily alias (or real name if we're friends), creature, title, 「赴約 {a}/{b}」 (§11.3), 同校 badge if both verified at the same school; 主揪 tag. The host's taste tags.
@@ -159,6 +163,7 @@ Conventions:
 - Rule tags (sky): 需要我同意, 限女生, 同校.
 - 我也要加入: the first time ever, it opens 「見面之前」 (3 rules; the acknowledgement is stored server-side), then sends a join request (or joins directly when no approval is needed). The button becomes 「已送出 · 等主揪同意」. When approved: notification → `meal/:id`; names are revealed to members.
 - Ineligible (full, women-only, school) → the button is disabled with the reason.
+- As built (WP4.6): ineligible copy 已經滿了 / 限女生 / 限同校 / 已經結束 (`screens/meals/table-action.ts`); a declined request shows 「這次沒有加入」. The ⋯ button shows only for members. Hosts approve in 「想加入的人」 on the meal page (`MealRequests`).
 
 ### chengju · 成局 (over meal-chat)
 - When at least 2 members have arrived at the place in the meal window (§11.2). Seats = the arrived members (creatures around the table with ✓). 「成局！」, 「{n} 人都到了 · {place}」, 「每人 +40 Bites」.

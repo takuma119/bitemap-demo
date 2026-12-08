@@ -12,6 +12,7 @@ import {
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -321,7 +322,11 @@ interface DevRouteDeps {
 }
 
 function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
-  const userIdBody = z.object({ userId: z.string().min(1) });
+  const userIdBody = z.object({
+    userId: z.string().min(1),
+    // Opt-in: seed a profile stub for a newly created synthetic account.
+    profile: z.boolean().optional(),
+  });
   /** Dev sign-in by synthetic user id or by an existing profile handle. */
   const sessionBody = z.union([userIdBody, z.object({ handle: z.string().min(1) })]);
 
@@ -355,13 +360,27 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     } else {
       userId = body.userId;
       const now = deps.clock.now();
-      deps.h.sqlite
+      const inserted = deps.h.sqlite
         .prepare(
           `INSERT OR IGNORE INTO users
             (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)
            VALUES (?, NULL, 'user', 'active', 0, ?, ?, NULL)`,
         )
-        .run(userId, now, now);
+        .run(userId, now, now).changes;
+      // Opt-in: a fresh synthetic account gets the same profile stub an OTP
+      // sign-up creates, so e2e onboarding mutations have a row to update
+      // without spending the OTP per-IP budget.
+      if (inserted > 0 && body.profile === true) {
+        const handle = `u${randomBytes(6).toString('hex')}`;
+        deps.h.sqlite
+          .prepare(
+            `INSERT OR IGNORE INTO profiles
+              (user_id, display_name, handle, species, colour, budget_band, visibility,
+               title_key, updated_at, created_at)
+             VALUES (?, '新朋友', ?, 'pig', 'orig', 'any', 'anon', 'newbie', ?, ?)`,
+          )
+          .run(userId, handle, now, now);
+      }
     }
     const token = deps.sessionStore.create(userId);
     void reply.setCookie(SESSION_COOKIE, token, sessionCookieOptions(deps.cookieSecure));

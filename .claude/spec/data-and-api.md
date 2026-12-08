@@ -127,10 +127,12 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `update({id, title?, foodKeys?, budgetMax?})` host · `redeal({id})` host · `invite({id, userIds})` host/member · `createInviteLink({id})` → URL · `respondInvite({inviteId, action: accept|decline})` U
 - `table({id})` U → the stranger view of an open table (host alias unless friends, anonymous seats, rules, `myStatus`, `eligibility`, `ackNeeded`) · `requestJoin({id})` U · `approveJoin({id, ref, approve})` host · `leave({id})` U/G · `cancel({id})` host · `ackTableRules()` U
 - `deck({id})` U/G → 6 candidates (generated on first call) · `swipe({id, placeId, liked})` U/G · `decideNow({id})` host
+- As built (WP4.4): `deck` also returns `taught` (the user's `profiles.deck_taught`; always false for guests) · `markTaught()` U/G sets it after the first touch of the teach animation (a no-op for guests, who remember it in `sessionStorage`)
 - `setEta({id, minutes|null})` (normally sent automatically from navigation) · `claimArrival({id})` U/G (manual 我到了)
 
 **guest**
 - `preview({token})` P → host creature/name, meal summary, members · `join({token, nickname?})` P → `{mealId, as: guest|user}`: anonymous callers get a fresh per-guest `bm_gst` cookie; a signed-in caller joins as a user
+- `session()` P → `{mealId, nickname} | null`: the guest cookie's own meal; null when anonymous or signed in (WP4.3 contract). The web's `useViewer()` combines it with `auth.session` (user / guest / anon) and the event stream runs for guests too.
 - As built (WP4.2): wire shapes in `packages/shared/src/meals-api.ts`; behaviour, errors and events in `rules.md` §8.9. Members are addressed by an opaque per-meal `ref`, never `u:<id>` (except me and my friends); meal-chat `senderKey` is that ref. `conversations.list/messages/send/markRead` and `events.stream` accept a meal guest (its own meal chat only).
 
 **nav**
@@ -189,6 +191,8 @@ Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream open
 | `resync` | `{}` | stream marker: invalidate every query, then apply the events that follow |
 | `debug` | `{n}` | dev/test only (`/api/dev/emit` with `DEV_AUTH=1`) |
 | `place.changed` | `{placeId, what: info|hours|tags|comments|photos|status}` | refetch `places.get` if that card is open; invalidate `nearby`/`search` for info/status. Broadcast to every connected tab, coalesced to ≤ 1 per place per 2 s (fine at v1 scale): the first goes out at once, later ones in the window merge into one trailing event (`what` = `info` when they differ) |
+
+Client dispatch (WP4.3): every handler runs inside a guard (`dispatchStreamEvent` in `apps/web/src/lib/events.ts`); a throw is logged with `console.error` and the stream carries on. Before that, a throwing handler closed the SSE subscription silently and the tab missed every later event.
 
 ## 4. Shared types (packages/shared)
 

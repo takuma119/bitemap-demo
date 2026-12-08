@@ -73,7 +73,7 @@ export function MealNextCard({
           步行 {walk} 分
         </span>
       </div>
-      <EtaChips members={meal.members} now={now} />
+      <EtaChips members={meal.members} now={now} className="bm-next-chips" />
       {children}
     </div>
   );

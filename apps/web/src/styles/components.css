@@ -2728,6 +2728,33 @@
   background: var(--c-leaf-soft);
   color: var(--c-leaf-text);
 }
+/* 接下來 (deck-win, roulette result) keeps v5's single text line: the chips
+   render as plain inline text separated by 「 · 」, with no boxes or faces. */
+.bm-next-chips {
+  display: block;
+  font-size: 14px;
+}
+.bm-next-chips .eta {
+  display: inline;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--c-ink);
+}
+.bm-next-chips .eta .cr {
+  display: none;
+}
+.bm-next-chips .eta:not(:last-child)::after {
+  content: ' · ';
+}
+.bm-next-chips .eta.ok {
+  background: none;
+  color: var(--c-leaf-text);
+  font-weight: 600;
+}
 
 /* 成局 (v2 me.css) */
 .modal.cj {

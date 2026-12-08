@@ -137,6 +137,15 @@ async function measureFly(
       new Promise<{ delay: number; translateX: number }>((resolve) => {
         let released = 0;
         let delay = -1;
+        // The fly's end state is an inline `translateX(±520px)` the app sets on
+        // the flying element for the whole transition, so reading it does not
+        // depend on catching a frame mid-transition.
+        let inlineX = -1;
+        // Fallback for an app that only animates through CSS: the largest
+        // |m41| seen on any sampled frame, including the last before removal.
+        let computedX = -1;
+        let sawFlying = false;
+        let flyingGone = false;
         globalThis.addEventListener(
           'pointerup',
           () => {
@@ -144,23 +153,46 @@ async function measureFly(
           },
           { capture: true, once: true },
         );
+        const finish = (): void => {
+          const translateX =
+            Math.abs(inlineX) >= 500 ? inlineX : computedX >= 0 ? computedX : inlineX;
+          resolve({ delay, translateX });
+        };
         const started = performance.now();
         const tick = (): void => {
           const now = performance.now();
           const front = document.querySelector('.deck > .dk.front:not([data-flying])');
           const id = front?.getAttribute('data-place-id') ?? null;
+          if (released !== 0) {
+            const flying = document.querySelector<HTMLElement>('[data-flying]');
+            if (flying === null) {
+              if (sawFlying) flyingGone = true;
+            } else {
+              sawFlying = true;
+              const match = /translateX\(\s*(-?[\d.]+)px\s*\)/.exec(flying.style.transform);
+              if (match !== null) {
+                const value = Number(match[1]);
+                if (Math.abs(value) > Math.abs(inlineX)) inlineX = value;
+              }
+              const computed = getComputedStyle(flying).transform;
+              if (computed !== 'none') {
+                const m41 = new DOMMatrixReadOnly(computed).m41;
+                if (Math.abs(m41) > Math.abs(computedX)) computedX = m41;
+              }
+            }
+          }
           if (delay < 0 && released !== 0 && front !== null && id !== oldId) {
             delay = now - released;
           }
-          if (released !== 0 && now - released >= 320) {
-            const flying = document.querySelector('[data-flying]');
-            const translateX =
-              flying === null ? -1 : new DOMMatrixReadOnly(getComputedStyle(flying).transform).m41;
-            resolve({ delay, translateX });
+          // Keep sampling every frame: under load a stalled rAF callback can
+          // land before React commits the next card, or after the 320 ms mark.
+          const haveFly = Math.abs(inlineX) >= 500 || (flyingGone && computedX >= 0);
+          if (delay >= 0 && haveFly) {
+            finish();
             return;
           }
           if (now - started > 3_000) {
-            resolve({ delay, translateX: -1 });
+            finish();
             return;
           }
           requestAnimationFrame(tick);
@@ -252,11 +284,6 @@ test.describe('meal deck', () => {
       const measurement = measureFly(a.page, first.placeId);
       await dragMouse(a.page, 100);
       const { delay, translateX } = await measurement;
-      const timing = await a.page.locator('.deck').evaluate((element) => ({
-        fly: element.getAttribute('data-fly-at'),
-        next: element.getAttribute('data-next-at'),
-      }));
-      console.log('FLYTIMING', JSON.stringify({ delay, ...timing }));
       // The step is DECK_NEXT_MS (280 ms); the upper bound leaves room for
       // the software rasterizer's commit under load.
       expect(delay, 'next card appears').toBeGreaterThanOrEqual(220);

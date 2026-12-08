@@ -131,13 +131,17 @@ test('a request is approved and names are revealed on both sides', async ({ brow
       'requested',
     );
 
-    // The host approves; the requester's page follows on its own.
+    // The host approves through the meal page's 想加入的人 card; the alias is
+    // all the host is shown, never the requester's display name.
     const request = await onlyRequest(host.page, mealId);
-    await trpcPost(host.page, 'meals.approveJoin', {
-      id: mealId,
-      ref: request.ref,
-      approve: true,
-    });
+    await host.page.goto(`/meal?id=${encodeURIComponent(mealId)}`);
+    const requestsCard = host.page.locator('.bm-meal-requests');
+    await expect(requestsCard).toBeVisible();
+    const requestRow = requestsCard.locator('.row').filter({ hasText: request.alias });
+    await expect(requestRow).toHaveCount(1);
+    await expect(requestRow).not.toContainText('要求的小倫');
+    await requestRow.getByRole('button', { name: '同意' }).click();
+    await expect(requestsCard.locator('.row').filter({ hasText: request.alias })).toHaveCount(0);
     await expect(requester.page).toHaveURL(/\/meal\?id=/, { timeout: 15_000 });
 
     const requesterView = await trpcGet<MealViewLike>(requester.page, 'meals.get', { id: mealId });

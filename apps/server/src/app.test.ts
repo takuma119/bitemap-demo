@@ -2,6 +2,7 @@ import { createFakeClock, TRPC_MAX_PARAM_LENGTH } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildApp } from './app';
+import { createTestDb } from './db';
 
 describe('buildApp', () => {
   let app: ReturnType<typeof buildApp> | undefined;
@@ -94,6 +95,68 @@ describe('buildApp', () => {
 
     // The stored fix (and its rate limit) is gone, so the same instant accepts.
     expect((await update())?.statusCode).toBe(200);
+  });
+
+  it('creates a profile stub for a new synthetic user when asked', async () => {
+    const h = createTestDb();
+    const devApp = buildApp({
+      clock: createFakeClock(1_800_000_000_000),
+      db: h,
+      devAuth: true,
+      nodeEnv: 'test',
+      cookieSecure: false,
+      logger: false,
+    });
+
+    try {
+      const host = '127.0.0.1:5181';
+      const response = await devApp.inject({
+        method: 'POST',
+        url: '/api/dev/session',
+        headers: { host, origin: `http://${host}`, 'content-type': 'application/json' },
+        payload: { userId: 'user-profile-stub', profile: true },
+      });
+      expect(response.statusCode).toBe(200);
+
+      const row = h.sqlite
+        .prepare('SELECT COUNT(*) AS n FROM profiles WHERE user_id = ?')
+        .get('user-profile-stub') as { n: number };
+      expect(row.n).toBe(1);
+    } finally {
+      await devApp.close();
+      h.close();
+    }
+  });
+
+  it('creates no profile stub for a new synthetic user by default', async () => {
+    const h = createTestDb();
+    const devApp = buildApp({
+      clock: createFakeClock(1_800_000_000_000),
+      db: h,
+      devAuth: true,
+      nodeEnv: 'test',
+      cookieSecure: false,
+      logger: false,
+    });
+
+    try {
+      const host = '127.0.0.1:5181';
+      const response = await devApp.inject({
+        method: 'POST',
+        url: '/api/dev/session',
+        headers: { host, origin: `http://${host}`, 'content-type': 'application/json' },
+        payload: { userId: 'user-profile-none' },
+      });
+      expect(response.statusCode).toBe(200);
+
+      const row = h.sqlite
+        .prepare('SELECT COUNT(*) AS n FROM profiles WHERE user_id = ?')
+        .get('user-profile-none') as { n: number };
+      expect(row.n).toBe(0);
+    } finally {
+      await devApp.close();
+      h.close();
+    }
   });
 
   it('serves a batched tRPC query whose path segment is longer than 100 chars', async () => {

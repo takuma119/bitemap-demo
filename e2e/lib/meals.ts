@@ -2,12 +2,12 @@
  * Meal-domain e2e helpers (WP4.3): throwaway accounts, direct tRPC calls that
  * share the page's cookie jar, a valid future meet time and a meal created
  * through the real router. Nothing here signs in as a seeded persona; every
- * account is onboarded from a fresh phone number so parallel specs never share
- * state.
+ * account gets a fresh id through the dev sign-in route so parallel specs
+ * never share state and never spend the OTP per-IP budget.
  */
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 
 interface TrpcData<T> {
   result: { data: T };
@@ -35,16 +35,17 @@ const CYCU_CENTER = { lat: 24.957113, lng: 121.242553 } as const;
 const MEET_STEP_MS = 5 * 60_000;
 const MEET_LEAD_MS = 60 * 60_000;
 
-const usedPhones = new Set<string>();
-
-/** A fresh Taiwan mobile number for every call (the DB persists in one run). */
-export function uniquePhone(): string {
-  for (;;) {
-    const phone = `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
-    if (usedPhones.has(phone)) continue;
-    usedPhones.add(phone);
-    return phone;
-  }
+/** A fresh UUIDv7 for every call (the DB persists in one run; v4 ids are rejected). */
+function uuidv7(): string {
+  const bytes = randomBytes(16);
+  bytes.writeUIntBE(Date.now(), 0, 6);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return (
+    `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-` +
+    `${hex.slice(16, 20)}-${hex.slice(20)}`
+  );
 }
 
 /** The project's app origin, needed as `Origin` on tRPC POSTs. */
@@ -79,22 +80,21 @@ export interface OnboardOptions {
 
 export interface OnboardedUser {
   userId: string;
-  phone: string;
+  /** Synthetic dev accounts have no phone number. */
+  phone: null;
 }
 
-/** OTP sign-up plus the onboarding mutations; returns the new account's id. */
+/** Dev sign-in plus the onboarding mutations; returns the new account's id. */
 export async function onboardUser(
   page: Page,
   displayName: string,
   opts: OnboardOptions = {},
 ): Promise<OnboardedUser> {
-  const phone = uniquePhone();
-  await trpcPost(page, 'auth.requestOtp', { phone });
-  const dev = await page.context().request.get(`/api/dev/otp?phone=${encodeURIComponent(phone)}`);
-  expect(dev.ok(), 'dev OTP').toBe(true);
-  const { code } = (await dev.json()) as { code?: string };
-  expect(code).toMatch(/^\d{6}$/);
-  await trpcPost(page, 'auth.verifyOtp', { phone, code });
+  const userId = uuidv7();
+  const signedIn = await page
+    .context()
+    .request.post('/api/dev/session', { data: { userId, profile: true } });
+  expect(signedIn.ok(), `dev session HTTP ${signedIn.status()}`).toBe(true);
   await trpcPost(page, 'me.setCreature', {
     displayName,
     species: opts.species ?? 'pig',
@@ -103,8 +103,7 @@ export async function onboardUser(
   await trpcPost(page, 'me.setTaste', { tags: [], budgetBand: 'any' });
   await trpcPost(page, 'me.setVisibility', { mode: 'anon' });
   await trpcPost(page, 'me.completeOnboarding', null);
-  const session = await trpcGet<{ userId: string }>(page, 'auth.session');
-  return { userId: session.userId, phone };
+  return { userId, phone: null };
 }
 
 /** Makes two throwaway accounts friends through the dev route. */
