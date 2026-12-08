@@ -24,6 +24,7 @@ import {
 import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 
 import type { DbHandle } from '../db';
+import { reliabilityForUsers } from '../meals/chengju';
 import {
   intents,
   places,
@@ -288,6 +289,7 @@ export function assembleEntries(input: AssembleInput): Entry[] {
   const blocked = blockedEitherWaySet(h, viewer.userId);
   const friends = friendIds(h, viewer.userId);
   const restricted = shadowRestrictedSet(h, subjectIds, now);
+  const reliabilityByUser = reliabilityForUsers(h, subjectIds);
 
   const entries: Entry[] = [];
   for (const row of profileRows) {
@@ -311,7 +313,7 @@ export function assembleEntries(input: AssembleInput): Entry[] {
       acc: row.acc ?? null,
       titleKey: row.titleKey,
       tasteTags: tagsByUser.get(row.userId) ?? [],
-      reliability: null,
+      reliability: reliabilityByUser.get(row.userId) ?? null,
       schoolId: row.schoolVerifiedAt !== null ? row.schoolId : null,
       intent: intentByUser.get(row.userId) ?? null,
       placeNow: placeNowFor(candidates, latest, now),

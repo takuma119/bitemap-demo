@@ -323,6 +323,13 @@ Over the user's last 20 meals that reached `decided` while they were joined: b =
 
 **Tests:** window edges; threshold 1 vs 2; idempotent credits; guest manual claim; reliability arithmetic.
 
+**As built (WP5.3).** `apps/server/src/meals/chengju.ts`.
+- Window W = `[meet_at - 30 min, meet_at + 90 min]` inclusive at both ends.
+- Arrivals come from `meal_members.arrived_at` in W (manual claim or prior visit) or a `dwelling`/`counted` visit at place P with `arrived_at` in W (spoofed included). Newly found visit arrivals are stored on `meal_members` (`arrival_method = 'gps'`, never overwriting) and `visits.meal_id` is linked; once stored, an arrival survives a later void of the visit.
+- `evaluateChengju` runs in a single `BEGIN IMMEDIATE` transaction: transitions `decided → done` via `nextMealState` on the first time arrivals reach `CHENGJU_MIN_ARRIVALS` (2), credits each arrived user once with `earnInTx` (`reason: 'chengju'`, `refType: 'meal'`, `refId: mealId`) + `settleRewardsInTx`, and skips guests. Events publish after commit in order: `meal.changed` (via `MealFanout`), `meal.chengju` (per-recipient `arrivedMemberKeys`: `u:<id>` for self/friends, opaque meal `ref` otherwise), then `rewards` per credited user. No events when nothing changed.
+- `VisitService` calls `recordVisitArrival` after `enter` and `switchPlace` (errors caught and logged without coordinates); `claimArrival` calls `evaluateChengju` after updating and on repeat claims.
+- Reliability (`reliabilityFor`): last 20 meals (`meet_at DESC, id DESC`) with `decided_at IS NOT NULL`, `state IN ('done', 'expired')`, and `meal_members.status = 'joined'`; `arrived` = those with `arrived_at` in that meal's W; `null` when `total = 0`. Wired into stranger ghost cards (`privacy/assemble.ts`) and open-table host cards (`meals/tables.ts`).
+
 ## 12. Rewards [test-first: ledger, caps, purchases, unlocks]
 
 ### 12.1 Ledger

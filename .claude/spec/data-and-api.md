@@ -179,7 +179,7 @@ Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream open
 | `notification` | notification row | prepend to bell list, toast |
 | `meal.changed` | `{mealId, version}` | refetch `meals.get` if version is newer |
 | `meal.decided` | `{mealId, kind, placeId, roulette?: {placeIds, winnerId, spinStartAt}}` | route members to deck-win / roulette / chat |
-| `meal.chengju` | `{mealId, arrivedMemberKeys}` | show `chengju` |
+| `meal.chengju` | `{mealId, arrivedMemberKeys}` (per-recipient: `u:<id>` for self/friends, opaque `ref` otherwise) | show `chengju` |
 | `message` | `{conversationId, message}` | append; bump unread |
 | `conversation.read` | `{conversationId, memberKey, messageId}` | read state |
 | `request` | `{requestId}` | 陌生訊息 badge |

@@ -172,7 +172,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
 
-  const visits = new VisitService({ h, hub, clock, mockWorld, log: app.log });
+  const visits = new VisitService({ h, hub, clock, mockWorld, keys, log: app.log });
   app.decorate('visits', visits);
   try {
     visits.recover(clock.now());

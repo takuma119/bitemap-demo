@@ -32,6 +32,7 @@ import {
   type LoadedMeal,
   type MealRow,
 } from './access';
+import { reliabilityFor } from './chengju';
 import { MealFanout } from './fanout';
 import {
   fanoutSystemLine,
@@ -157,7 +158,7 @@ function hostView(ctx: Context, meal: MealRow, viewerId: string): MealTableOutpu
     titleKey: profile?.titleKey ?? 'newbie',
     tasteTags: tags,
     sameSchool: sameVerifiedSchool(ctx, viewerId, meal.hostUserId),
-    reliability: null,
+    reliability: reliabilityFor(ctx.h, meal.hostUserId),
   };
 }
 

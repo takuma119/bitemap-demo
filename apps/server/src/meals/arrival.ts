@@ -14,6 +14,7 @@ import {
 import { createRuntimeIds } from '../ids';
 import type { Context } from '../trpc/context';
 import { bumpVersion, joinedHubKeys, mealCaller, type LoadedMeal, type MealRow } from './access';
+import { evaluateChengju } from './chengju';
 import { MealFanout } from './fanout';
 import { fanoutSystemLine, insertSystemLine, memberDisplayName } from './membership';
 
@@ -59,6 +60,7 @@ export function claimArrival(ctx: Context, loaded: LoadedMeal): MealClaimArrival
   }
 
   if (membership.arrivedAt !== null) {
+    evaluateChengju({ h: ctx.h, hub: ctx.hub, keys: ctx.keys }, meal.id, now);
     return { accepted: true, arrivedAt: membership.arrivedAt };
   }
 
@@ -80,5 +82,6 @@ export function claimArrival(ctx: Context, loaded: LoadedMeal): MealClaimArrival
   );
   if (line !== null) fanoutSystemLine(fanout, ctx.h, line);
   fanout.publish(ctx.hub, version);
+  evaluateChengju({ h: ctx.h, hub: ctx.hub, keys: ctx.keys }, meal.id, now);
   return { accepted: true, arrivedAt: now };
 }

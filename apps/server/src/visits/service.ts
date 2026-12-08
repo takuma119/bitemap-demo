@@ -23,11 +23,13 @@ import type { DbHandle } from '../db';
 import { ledger, places, userItems, users, visits } from '../db/schema';
 import { dwellMsForUser } from '../demo/dwell';
 import { createRuntimeIds } from '../ids';
+import { recordVisitArrival } from '../meals/chengju';
 import type { EventHub } from '../realtime/hub';
 import { earnInTx, type EarnResult } from '../rewards/ledger';
 import { settleRewardsInTx, type SettledRewards } from '../rewards/levels';
 import { refreshTitleInTx } from '../rewards/titles';
 import { recomputeTownStats } from '../stats/job';
+import type { AppKeys } from '../secrets';
 import {
   INITIAL_ENGINE_STATE,
   step,
@@ -48,6 +50,7 @@ export interface VisitServiceDeps {
   hub: EventHub;
   clock: Clock;
   mockWorld?: boolean;
+  keys?: AppKeys;
   log?: { warn?(obj: unknown, msg?: string): void };
 }
 
@@ -265,6 +268,17 @@ export class VisitService {
           dwellMs,
           countedAt: null,
         });
+        try {
+          recordVisitArrival(
+            { h: this.deps.h, hub: this.deps.hub, keys: this.deps.keys },
+            { userId, visitId, placeId: effect.placeId, arrivedAt: effect.arrivedAt, now },
+          );
+        } catch (err) {
+          this.deps.log?.warn?.(
+            { err: err instanceof Error ? err.message : String(err) },
+            'recordVisitArrival failed',
+          );
+        }
       } else if (effect.kind === 'press') {
         if (entry.visitId === null) continue;
         const visitId = entry.visitId;
@@ -928,7 +942,6 @@ export class VisitService {
   }
 
   switchPlace(userId: string, visitId: string, placeId: string, now: number): VisitSummary {
-    void now;
     const row = this.requireVisitRow(userId, visitId);
     if (row.status !== 'dwelling') {
       throw new TRPCError({ code: 'CONFLICT', message: STAMP_ERRORS.notActive });
@@ -964,6 +977,18 @@ export class VisitService {
         placeId: target.id,
         place: { lat: target.lat, lng: target.lng },
       };
+    }
+
+    try {
+      recordVisitArrival(
+        { h: this.deps.h, hub: this.deps.hub, keys: this.deps.keys },
+        { userId, visitId, placeId: target.id, arrivedAt: row.arrivedAt, now },
+      );
+    } catch (err) {
+      this.deps.log?.warn?.(
+        { err: err instanceof Error ? err.message : String(err) },
+        'recordVisitArrival failed',
+      );
     }
 
     const dwellMs = dwellMsForUser(this.deps.h, userId);
