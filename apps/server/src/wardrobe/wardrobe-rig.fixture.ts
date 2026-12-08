@@ -204,7 +204,7 @@ export function createPlace(
       `INSERT INTO places (
          id, town_id, name, category, lat, lng, source, hours_source,
          status, search_name, search_initials, is_mock, updated_at, created_at
-       ) VALUES (?, NULL, ?, ?, 24.957, 121.24, 'seed', 'none', 'active', ?, '', 0, ?, ?)`,
+       ) VALUES (?, NULL, ?, ?, 24.957, 121.24, 'mock', 'none', 'active', ?, '', 0, ?, ?)`,
     )
     .run(id, name, cuisine, name, now, now);
   return id;
