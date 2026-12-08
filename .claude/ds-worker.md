@@ -5,9 +5,10 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 ## This machine is shared: safety first
 
 - **Never kill a process you didn't start.** Never match processes by name (`pkill`, `killall`, `ps … | grep … | kill`, or a script that walks `/proc` or `psutil`). Stop only PIDs you launched yourself, recorded when you launched them. Other agents, a game server and Hermes run here.
-- **At most 2 browsers at once** (Playwright workers ≤ 2). Close them when done.
+- **At most 3 browsers at once across the VM** (standalone Playwright runs: `workers ≤ 3`; if other worktrees are verifying concurrently, use `workers = 1` per worker so total browsers stay ≤ 3). Close them when done.
+- **Up to 4 parallel workers** when files are disjoint (4 vCPUs / ~8.7 GiB free RAM), keeping disk tidy (**~4.5 GiB free** — drop finished worktrees promptly and avoid extra caches).
 - Stay inside this repo and your worktree. Don't touch `~/BiteMap*`, `~/reze`, `~/agy`, `~/crew`, `~/.config` (except reading `~/.config/bitemap/env` if the brief says so) or system files. No `sudo`.
-- Disk is tight (≈ 6.5 GB free): no large downloads, no map tiles, no Docker. Playwright Chromium only.
+- Disk is tight (≈ 4 GB free): no large downloads, no map tiles, no Docker. Playwright Chromium only.
 - Ports: web 5180, server 5181 (worktrees: the brief gives ports). Check `ss -ltn` before binding; never stop whatever already holds a port. Override with `WEB_PORT=… PORT=… pnpm dev` / `pnpm e2e` (Vite, the server and `e2e/playwright.config.ts` all read them).
 - Prefer letting Playwright's `webServer` start and stop the app. If you start `pnpm dev` yourself, launch it as `setsid pnpm dev > log 2>&1 &`, find its session id from the port holder (`ss -ltnp` → pid → `ps -o sid= -p <pid>`), and stop every PID in that session (`kill $(ps -o pid= -s <sid>)`). pnpm 12 spreads its children over several process groups, so killing `$!` or one group leaves servers running.
 - Playwright is pinned to `1.63.0` to match the cached Chromium build 1243. Don't bump it or run `playwright install`.

@@ -8,10 +8,14 @@ You are the tech lead for the BiteMap build (`.claude/spec/README.md`). Gemini N
   - The plan is approved.
   - You may make local checkpoint commits on the working branch `dev` with `~/.claude/bin/ds commit` (never `-p`). That covers the committed tests of test-first WPs and a checkpoint after each verified WP.
   - Never push, and never commit on `main`.
+- **Workers** (user, 2026-12-08, via Neon):
+  - Run `agy usage` before each worker wave. While **both** Gemini limits (5-hour and weekly) are **> 10 %**, implementation and test-first workers run on `agy --model gemini-4-neon-low` in ds-compatible worktrees via `~/.claude/bin/agy-worker start <name> <brief> -v "<verify>"` (`wait`, `watch`, `resume`, `stop`, `ps`; `ds land/drop <name>` still apply). The launcher prepends the required USER OVERRIDE line and `.claude/ds-worker.md`. (Neon's literal `agy -p --model … < brief.md` fails: `-p` takes the prompt as its argument.)
+  - Either Gemini limit ≤ 10 % or a quota error → fall back to `ds` workers (OpenCode Go), so Neon keeps ≥ 10 % headroom.
+  - Up to **4 parallel workers** when their files are disjoint. At most **3 browsers** across the VM: a standalone full e2e uses `--workers=3`; worktree verifies that run at the same time use `workers=1` each.
+  - Keep disk tidy: drop or land finished worktrees right away.
 - **Global rules still apply** (global CLAUDE.md):
-  - You never write app code; ds workers do.
+  - You never write app code; workers (agy or ds) do.
   - No `ds -F`, no Claude subagents.
-  - At most 2 implementing workers at once.
   - Run `df -h ~` before each launch, and stop below 3 GB free.
 - **Ask, don't act:** a product decision, spending money, pushing, deploying or deleting user files. End your report with the question, and Neon takes it to the user.
 - **Progress log:** after each WP, done or blocked, add one line to `.claude/spec/progress.md` (WP, status, date, commit, notes).
