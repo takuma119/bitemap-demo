@@ -11,6 +11,8 @@ import { and, eq } from 'drizzle-orm';
 
 import type { DbHandle } from '../db';
 import { mealMembers, meals } from '../db/schema';
+import type { JobRunner } from '../jobs/runner';
+import type { PushTransport } from '../notifications/notify';
 import type { EventHub } from '../realtime/hub';
 import type { AppKeys } from '../secrets';
 import type { Context } from '../trpc/context';
@@ -75,6 +77,8 @@ export interface MealRuntime {
   keys: AppKeys;
   clock: Clock;
   mockWorld: boolean;
+  push?: PushTransport | null;
+  jobs?: JobRunner;
 }
 
 export function runtimeOf(ctx: Context): MealRuntime {
@@ -84,6 +88,8 @@ export function runtimeOf(ctx: Context): MealRuntime {
     keys: appKeys(ctx),
     clock: ctx.clock,
     mockWorld: ctx.mockWorld ?? true,
+    push: ctx.push ?? null,
+    jobs: ctx.jobs,
   };
 }
 

@@ -32,6 +32,7 @@ import type { DbHandle } from '../db';
 import { mealMembers, meals, preciseShares, preciseShareTargets, profiles } from '../db/schema';
 import { createRuntimeIds } from '../ids';
 import { hidesMock, isMockUser } from '../mock/visibility';
+import { notify, type PushTransport } from '../notifications/notify';
 import type { PresenceFix, PresenceStore } from '../presence/store';
 import type { EventHub } from '../realtime/hub';
 import {
@@ -290,6 +291,7 @@ export interface StartPreciseInput {
   mealId?: string;
   /** `MOCK_WORLD`; `undefined` counts as on. */
   mockWorld?: boolean;
+  push?: PushTransport | null;
 }
 
 /**
@@ -379,6 +381,33 @@ export function startPreciseShare(input: StartPreciseInput): PreciseStartOutput 
 
   for (const target of droppedTargets) {
     hub.publishToUser(target, { type: 'precise', sharerId: userId, ended: true });
+  }
+
+  const sharerName =
+    h.db
+      .select({ displayName: profiles.displayName })
+      .from(profiles)
+      .where(eq(profiles.userId, userId))
+      .get()?.displayName ?? '';
+  const durationLabel: Record<PreciseDuration, string> = {
+    '15m': '15 分鐘',
+    '1h': '1 小時',
+    '8h': '8 小時',
+    meal: '到飯局結束',
+  };
+  const body = `${sharerName} 開始跟你分享位置（${durationLabel[duration]}）`;
+  for (const friendId of friendIdsInput) {
+    void notify(
+      { h, hub, clock: input.clock, push: input.push ?? null, mockWorld },
+      {
+        userId: friendId,
+        actorId: userId,
+        kind: 'precise.started',
+        refType: 'user',
+        refId: userId,
+        body,
+      },
+    );
   }
   return { shareId, endsAt };
 }

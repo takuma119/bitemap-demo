@@ -17,6 +17,7 @@ import type { DbHandle } from '../db';
 import { placePhotos, places, profiles, reports, users, visits } from '../db/schema';
 import { createRuntimeIds } from '../ids';
 import { contributorLabel } from '../places/labels';
+import { notifyContentHidden, type PushTransport } from '../notifications/notify';
 import type { EventHub } from '../realtime/hub';
 import { notifyPlaceChanged } from '../realtime/place-changes';
 import { PhotoError } from './errors';
@@ -318,10 +319,15 @@ export function applyPhotoReport(
   hub: EventHub,
   photoId: string,
   now: number,
+  opts?: { clock?: Clock; push?: PushTransport | null; mockWorld?: boolean },
 ): { hidden: boolean } {
-  void now;
   const row = h.db
-    .select({ id: placePhotos.id, placeId: placePhotos.placeId, status: placePhotos.status })
+    .select({
+      id: placePhotos.id,
+      placeId: placePhotos.placeId,
+      userId: placePhotos.userId,
+      status: placePhotos.status,
+    })
     .from(placePhotos)
     .where(eq(placePhotos.id, photoId))
     .get();
@@ -340,6 +346,18 @@ export function applyPhotoReport(
   if (distinctReporters >= PHOTO_REPORT_HIDE_COUNT) {
     h.db.update(placePhotos).set({ status: 'hidden' }).where(eq(placePhotos.id, photoId)).run();
     notifyPlaceChanged(hub, row.placeId, 'photos');
+    if (row.userId !== null) {
+      void notifyContentHidden(
+        {
+          h,
+          hub,
+          clock: opts?.clock ?? { now: () => now },
+          push: opts?.push ?? null,
+          mockWorld: opts?.mockWorld ?? true,
+        },
+        { userId: row.userId, what: 'photo', placeId: row.placeId },
+      );
+    }
     return { hidden: true };
   }
 

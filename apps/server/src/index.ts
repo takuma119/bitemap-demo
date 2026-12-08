@@ -9,6 +9,9 @@ import { serverClock } from './clock';
 import { migrateDb, openDb } from './db';
 import { resolveDbPath } from './db/paths';
 import { parseEnv } from './env';
+import { FakePushTransport } from './notifications/fake-push';
+import type { PushTransport } from './notifications/notify';
+import { WebPushTransport } from './notifications/web-push';
 import { FakeRoutingProvider } from './routing/fake';
 import { OsrmFootProvider } from './routing/osrm';
 
@@ -39,6 +42,17 @@ const sms = new DevSmsAdapter({
   log: (line) => process.stdout.write(`${line}\n`),
 });
 
+const push: PushTransport | null =
+  env.PUSH_TRANSPORT === 'webpush' && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
+    ? new WebPushTransport({
+        subject: env.VAPID_SUBJECT,
+        publicKey: env.VAPID_PUBLIC_KEY,
+        privateKey: env.VAPID_PRIVATE_KEY,
+      })
+    : env.PUSH_TRANSPORT === 'fake'
+      ? new FakePushTransport()
+      : null;
+
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
   clock,
@@ -57,6 +71,8 @@ const app = buildApp({
   jobs: 'auto',
   visitTicker: 'auto',
   routing: env.ROUTING_PROVIDER === 'osrm' ? new OsrmFootProvider() : new FakeRoutingProvider(),
+  push,
+  vapidPublicKey: env.VAPID_PUBLIC_KEY,
 });
 
 let closing = false;

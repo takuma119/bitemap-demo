@@ -17,6 +17,7 @@ import { TRPCError } from '@trpc/server';
 
 import { createRuntimeIds } from '../ids';
 import { isMockUser } from '../mock/visibility';
+import { formatTaipeiHHMM, notify } from '../notifications/notify';
 import { dailyAlias } from '../privacy/alias';
 import { areFriends, isBlockedEitherWay } from '../social/relations';
 import type { Context } from '../trpc/context';
@@ -419,6 +420,23 @@ export function requestJoin(ctx: Context, mealId: string): MealRequestJoinOutput
     const fanout = new MealFanout(meal.id);
     fanout.addRecipients([meal.hostUserId]);
     fanout.publish(ctx.hub, version);
+    void notify(
+      {
+        h: ctx.h,
+        hub: ctx.hub,
+        clock: ctx.clock,
+        push: ctx.push ?? null,
+        mockWorld: ctx.mockWorld ?? true,
+      },
+      {
+        userId: meal.hostUserId,
+        actorId: viewerId,
+        kind: 'meal.joinRequest',
+        refType: 'meal',
+        refId: meal.id,
+        body: '有人想加入你的開放飯局',
+      },
+    );
     return { status: 'requested' };
   }
 
@@ -486,6 +504,23 @@ export function approveJoin(
   );
   if (line !== null) fanoutSystemLine(fanout, ctx.h, line);
   fanout.publish(ctx.hub, version);
+  void notify(
+    {
+      h: ctx.h,
+      hub: ctx.hub,
+      clock: ctx.clock,
+      push: ctx.push ?? null,
+      mockWorld: ctx.mockWorld ?? true,
+    },
+    {
+      userId: target.userId,
+      actorId: meal.hostUserId,
+      kind: 'meal.approved',
+      refType: 'meal',
+      refId: meal.id,
+      body: `你加入了 ${formatTaipeiHHMM(meal.meetAt)} 的飯局`,
+    },
+  );
   return { status: 'joined' };
 }
 

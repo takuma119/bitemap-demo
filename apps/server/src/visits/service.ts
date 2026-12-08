@@ -24,6 +24,7 @@ import { ledger, places, userItems, users, visits } from '../db/schema';
 import { dwellMsForUser } from '../demo/dwell';
 import { createRuntimeIds } from '../ids';
 import { recordVisitArrival } from '../meals/chengju';
+import { notify, type PushTransport } from '../notifications/notify';
 import type { EventHub } from '../realtime/hub';
 import { earnInTx, type EarnResult } from '../rewards/ledger';
 import { settleRewardsInTx, type SettledRewards } from '../rewards/levels';
@@ -51,6 +52,7 @@ export interface VisitServiceDeps {
   clock: Clock;
   mockWorld?: boolean;
   keys?: AppKeys;
+  push?: PushTransport | null;
   log?: { warn?(obj: unknown, msg?: string): void };
 }
 
@@ -301,6 +303,7 @@ export class VisitService {
           | {
               outcome: 'counted';
               placeId: string;
+              placeName: string;
               townId: string | null;
               arrivedAt: number;
               stampReward: EarnResult;
@@ -393,7 +396,7 @@ export class VisitService {
             // 3. Contribution reward to place creator (another real user, first other-user stamp)
             let creatorPending: { creatorId: string; reward: EarnResult } | null = null;
             const place = tx
-              .select({ createdBy: places.createdBy, townId: places.townId })
+              .select({ name: places.name, createdBy: places.createdBy, townId: places.townId })
               .from(places)
               .where(eq(places.id, row.placeId))
               .get();
@@ -465,6 +468,7 @@ export class VisitService {
             return {
               outcome: 'counted',
               placeId: row.placeId,
+              placeName: place?.name ?? '',
               townId: place?.townId ?? null,
               arrivedAt: row.arrivedAt,
               stampReward,
@@ -500,18 +504,37 @@ export class VisitService {
             dwellMs,
             countedAt: effect.countedAt,
           });
+          const totalUserBites =
+            txResult.stampReward.bites +
+            (txResult.firstVisitReward?.bites ?? 0) +
+            txResult.userSettled.levelUpBites;
           this.deps.hub.publishToUser(userId, {
             type: 'rewards',
-            bites:
-              txResult.stampReward.bites +
-              (txResult.firstVisitReward?.bites ?? 0) +
-              txResult.userSettled.levelUpBites,
+            bites: totalUserBites,
             xp: txResult.stampReward.xp + (txResult.firstVisitReward?.xp ?? 0),
             items: txResult.userSettled.items,
             ...(txResult.userSettled.levelUp !== null
               ? { levelUp: txResult.userSettled.levelUp }
               : {}),
           });
+          if (entry.notifyVisitIds.delete(visitId)) {
+            void notify(
+              {
+                h: this.deps.h,
+                hub: this.deps.hub,
+                clock: this.deps.clock,
+                push: this.deps.push ?? null,
+                mockWorld: this.deps.mockWorld ?? true,
+              },
+              {
+                userId,
+                kind: 'stamp.counted',
+                refType: 'place',
+                refId: txResult.placeId,
+                body: `印章乾了！${txResult.placeName} +${totalUserBites} Bites`,
+              },
+            );
+          }
           if (txResult.creatorCredit !== null && !txResult.creatorCredit.reward.duplicate) {
             this.deps.hub.publishToUser(txResult.creatorCredit.creatorId, {
               type: 'rewards',
@@ -523,6 +546,23 @@ export class VisitService {
                 ? { levelUp: txResult.creatorCredit.settled.levelUp }
                 : {}),
             });
+            void notify(
+              {
+                h: this.deps.h,
+                hub: this.deps.hub,
+                clock: this.deps.clock,
+                push: this.deps.push ?? null,
+                mockWorld: this.deps.mockWorld ?? true,
+              },
+              {
+                userId: txResult.creatorCredit.creatorId,
+                actorId: userId,
+                kind: 'place.firstVisitor',
+                refType: 'place',
+                refId: txResult.placeId,
+                body: `有人去了你新增的${txResult.placeName}！+20 Bites`,
+              },
+            );
           }
         } else if (txResult.outcome === 'voided_conflict') {
           this.deps.hub.publishToUser(userId, {

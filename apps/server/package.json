@@ -19,7 +19,8 @@
     "seed:parity": "tsx scripts/seed-parity.ts",
     "seed:parity-friends": "tsx scripts/seed-parity-friends.ts",
     "place:mock": "tsx scripts/place-mock-places.ts",
-    "mock:wipe": "tsx scripts/mock-wipe.ts"
+    "mock:wipe": "tsx scripts/mock-wipe.ts",
+    "vapid:keys": "tsx scripts/vapid-keys.ts"
   },
   "dependencies": {
     "@bitemap/shared": "workspace:*",

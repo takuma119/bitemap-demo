@@ -52,6 +52,8 @@ export interface Context {
   mockDriver?: MockDriver | null;
   /** Web Push transport; `null` when push is unconfigured. */
   push?: PushTransport | null;
+  /** VAPID public key for `notifications.pushConfig`, or `null` when unset. */
+  vapidPublicKey?: string | null;
   /** The generic job runner (meal deadlines, window close, invite expiry). */
   jobs?: JobRunner;
   /** Visits/stamps service; absent only in hand-built test contexts. */
@@ -86,6 +88,7 @@ export interface CreateContextDeps {
   mockDriverMode?: 'off' | 'manual' | 'auto';
   mockDriver?: MockDriver | null;
   push?: PushTransport | null;
+  vapidPublicKey?: string | null;
   jobs?: JobRunner;
   visits?: VisitService;
   media?: MediaStore;
@@ -127,6 +130,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       mockDriverMode: deps.mockDriverMode,
       mockDriver: deps.mockDriver,
       push: deps.push,
+      vapidPublicKey: deps.vapidPublicKey,
       jobs: deps.jobs,
       visits: deps.visits,
       media: deps.media,

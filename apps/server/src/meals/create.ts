@@ -19,7 +19,7 @@ import type { Context } from '../trpc/context';
 import { bumpVersion, joinedHubKeys, mealCaller, readVersion, type LoadedMeal } from './access';
 import { filtersLocked } from './deck-service';
 import { MealFanout } from './fanout';
-import { insertInvites, selectInvitees } from './invites';
+import { insertInvites, notifyMealInvites, selectInvitees } from './invites';
 import { scheduleMealJobs } from './jobs';
 import { profileOf } from './membership';
 
@@ -158,11 +158,15 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
       )
       .run(conversationId, `u:${hostId}`, now, now);
     insertInvites(ctx.h, ids, mealId, hostId, selection.invited, now);
-    scheduleMealJobs(jobs, {
-      id: mealId,
-      meetAt: input.meetAt,
-      mode: input.mode,
-    });
+    scheduleMealJobs(
+      jobs,
+      {
+        id: mealId,
+        meetAt: input.meetAt,
+        mode: input.mode,
+      },
+      now,
+    );
   })();
 
   const version = readVersion(ctx.h, mealId);
@@ -177,6 +181,13 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
     fanout.push(invitee.userId, { type: 'invite', inviteId: invitee.id, mealId });
   }
   fanout.publish(ctx.hub, version);
+  notifyMealInvites(
+    ctx,
+    mealId,
+    hostId,
+    input.meetAt,
+    invitees.map((i) => i.userId),
+  );
 
   return { id: mealId, invited: selection.invited, skipped: selection.skipped };
 }

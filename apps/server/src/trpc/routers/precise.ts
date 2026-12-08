@@ -37,6 +37,7 @@ export const preciseRouter = router({
         friendIds: input.friendIds,
         duration: input.duration,
         mockWorld: ctx.mockWorld ?? true,
+        push: ctx.push ?? null,
         ...(input.mealId === undefined ? {} : { mealId: input.mealId }),
       }),
     ),

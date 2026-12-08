@@ -380,7 +380,11 @@ export const safetyRouter = router({
           })
           .run();
         if (input.targetKind === 'photo') {
-          applyPhotoReport(ctx.h, ctx.hub, targetId, now);
+          applyPhotoReport(ctx.h, ctx.hub, targetId, now, {
+            clock: ctx.clock,
+            push: ctx.push ?? null,
+            mockWorld: ctx.mockWorld ?? true,
+          });
         }
         return { ok: true as const };
       }),

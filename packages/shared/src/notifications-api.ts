@@ -102,14 +102,39 @@ export const pushPayloadSchema = z.object({
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
-/** Deep link for a notification (implemented in WP6.1). */
+/** Deep link for a notification (WP6.1). */
 export function notificationHref(
   kind: NotificationKind,
   refType: string | null,
   refId: string | null,
 ): string {
-  void kind;
-  void refType;
-  void refId;
-  throw new Error('not implemented: notificationHref');
+  const id = refId && refId.trim().length > 0 ? encodeURIComponent(refId) : null;
+  switch (kind) {
+    case 'meal.invite':
+      return '/meals-home';
+    case 'meal.joinRequest':
+      return id ? `/table?id=${id}` : '/meals-home';
+    case 'meal.approved':
+    case 'meal.decided':
+    case 'meal.soon':
+    case 'message.meal':
+      return id ? `/meal-chat?id=${id}` : '/meals-home';
+    case 'request.message':
+      return '/friends?tab=req';
+    case 'message.dm':
+      return id ? `/dm?id=${id}` : '/friends';
+    case 'stamp.counted':
+    case 'place.firstVisitor':
+      return id ? `/map-place?id=${id}` : '/';
+    case 'friend.request':
+    case 'friend.accepted':
+      return '/friends';
+    case 'precise.started':
+      return '/';
+    case 'content.hidden':
+      if (refType === 'place' || refType === 'photo' || refType === 'comment') {
+        return id ? `/map-place?id=${id}` : '/';
+      }
+      return id ? `/map-place?id=${id}` : '/';
+  }
 }

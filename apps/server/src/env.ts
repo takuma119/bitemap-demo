@@ -51,6 +51,11 @@ const envSchema = z.object({
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.coerce.number().int().nonnegative().optional(),
   ),
+  /** Web Push VAPID keys and transport selection (WP6.1). */
+  VAPID_PUBLIC_KEY: optionalString(),
+  VAPID_PRIVATE_KEY: optionalString(),
+  VAPID_SUBJECT: optionalString().default('mailto:admin@bitemap.invalid'),
+  PUSH_TRANSPORT: z.enum(['webpush', 'fake', 'off']).optional(),
 });
 
 export interface Env {
@@ -71,6 +76,10 @@ export interface Env {
   mockWorld: boolean;
   mockDriver: boolean;
   FIXED_NOW_MS: number | null;
+  VAPID_PUBLIC_KEY: string | null;
+  VAPID_PRIVATE_KEY: string | null;
+  VAPID_SUBJECT: string;
+  PUSH_TRANSPORT: 'webpush' | 'fake' | 'off';
 }
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -81,12 +90,22 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (value.NODE_ENV === 'production' && value.APP_SECRET === undefined) {
     throw new Error('APP_SECRET is required when NODE_ENV=production');
   }
+  const devAuth = value.DEV_AUTH === '1';
+  const hasVapidKeys =
+    value.VAPID_PUBLIC_KEY !== undefined && value.VAPID_PRIVATE_KEY !== undefined;
+  const pushTransport = value.PUSH_TRANSPORT ?? (hasVapidKeys ? 'webpush' : 'off');
+  if (pushTransport === 'fake' && !devAuth) {
+    throw new Error('PUSH_TRANSPORT=fake is only allowed with DEV_AUTH=1');
+  }
+  if (pushTransport === 'webpush' && !hasVapidKeys) {
+    throw new Error('PUSH_TRANSPORT=webpush requires VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY');
+  }
   return {
     NODE_ENV: value.NODE_ENV,
     HOST: value.HOST,
     PORT: value.PORT,
     LOG_LEVEL: value.LOG_LEVEL,
-    DEV_AUTH: value.DEV_AUTH === '1',
+    DEV_AUTH: devAuth,
     COOKIE_SECURE:
       value.COOKIE_SECURE === undefined
         ? value.NODE_ENV === 'production'
@@ -101,5 +120,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     mockWorld: value.MOCK_WORLD === 'on',
     mockDriver: value.MOCK_DRIVER === 'on',
     FIXED_NOW_MS: value.FIXED_NOW_MS ?? null,
+    VAPID_PUBLIC_KEY: value.VAPID_PUBLIC_KEY ?? null,
+    VAPID_PRIVATE_KEY: value.VAPID_PRIVATE_KEY ?? null,
+    VAPID_SUBJECT: value.VAPID_SUBJECT ?? 'mailto:admin@bitemap.invalid',
+    PUSH_TRANSPORT: pushTransport,
   };
 }

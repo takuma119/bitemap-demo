@@ -38,6 +38,8 @@ import {
   users,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { memberDisplayName } from '../../meals/membership';
+import { notify } from '../../notifications/notify';
 import {
   computeBadge,
   findVisibleConversationFor,
@@ -484,6 +486,47 @@ export const conversationsRouter = router({
             type: 'badge',
             ...computeBadge(ctx.h, memberKey, now, mockWorldOn(ctx)),
           });
+        }
+
+        const senderName = memberDisplayName(ctx.h, caller.memberKey);
+        const snippet = [...result.row.body].slice(0, 30).join('');
+        const isDm = visible.conversation.kind === 'dm';
+        const unmutedRecipients = ctx.h.db
+          .select({ memberKey: conversationMembers.memberKey })
+          .from(conversationMembers)
+          .where(
+            and(
+              eq(conversationMembers.conversationId, input.conversationId),
+              isNull(conversationMembers.leftAt),
+              eq(conversationMembers.muted, false),
+            ),
+          )
+          .all();
+        for (const row of unmutedRecipients) {
+          if (!row.memberKey.startsWith('u:')) continue;
+          const recipientId = row.memberKey.slice(2);
+          if (recipientId === caller.hubKey) continue;
+          void notify(
+            {
+              h: ctx.h,
+              hub: ctx.hub,
+              clock: ctx.clock,
+              push: ctx.push ?? null,
+              mockWorld: mockWorldOn(ctx),
+            },
+            {
+              userId: recipientId,
+              actorId: caller.userId ?? undefined,
+              kind: isDm ? 'message.dm' : 'message.meal',
+              refType: isDm ? 'conversation' : 'meal',
+              refId: isDm
+                ? input.conversationId
+                : (visible.conversation.mealId ?? input.conversationId),
+              body: `${senderName}：${snippet}`,
+              tag: `conv:${input.conversationId}`,
+              bell: false,
+            },
+          );
         }
       }
 

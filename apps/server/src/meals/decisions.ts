@@ -16,10 +16,12 @@ import {
 import { TRPCError } from '@trpc/server';
 
 import { createRuntimeIds } from '../ids';
+import { formatTaipeiHHMM, notify } from '../notifications/notify';
 import type { MealDecision, MealSwipeOutput } from '@bitemap/shared';
 import {
   bumpVersion,
   joinedHubKeys,
+  joinedUserIds,
   mealStateError,
   readMeal,
   readVersion,
@@ -27,6 +29,7 @@ import {
   type MealRow,
   type MealRuntime,
 } from './access';
+import { scheduleMealSoonJob } from './jobs';
 import {
   commitDecision,
   commitRedeal,
@@ -111,11 +114,34 @@ function queueDecisionExtras(
   for (const key of recipients) fanout.push(key, event);
 
   const name = placeName(rt, stored.placeId);
+  const now = Math.trunc(rt.clock.now());
   if (name !== null) {
-    const now = Math.trunc(rt.clock.now());
     const line = insertSystemLine(rt.h, createRuntimeIds(rt.clock), meal.id, `就吃 ${name}！`, now);
     if (line !== null) fanoutSystemLine(fanout, rt.h, line);
   }
+
+  const hhmm = formatTaipeiHHMM(meal.meetAt);
+  const body = `就吃 ${name ?? ''}！${hhmm} ${meal.meetLabel}集合`;
+  for (const userId of joinedUserIds(rt.h, meal.id)) {
+    void notify(
+      {
+        h: rt.h,
+        hub: rt.hub,
+        clock: rt.clock,
+        push: rt.push ?? null,
+        mockWorld: rt.mockWorld,
+      },
+      {
+        userId,
+        kind: 'meal.decided',
+        refType: 'meal',
+        refId: meal.id,
+        body,
+      },
+    );
+  }
+
+  scheduleMealSoonJob(rt.jobs, meal.id, meal.meetAt, now);
 }
 
 export interface DecisionRun {
@@ -378,4 +404,29 @@ export function invitesExpireJob(rt: MealRuntime, mealId: string): void {
     fanout.push(invite.userId, { type: 'invite', inviteId: invite.id, mealId });
   }
   fanout.publish(rt.hub, version);
+}
+
+/** 30-min-before-meeting reminder job (`rules.md` §19). */
+export function mealSoonJob(rt: MealRuntime, mealId: string, expectedMeetAt: number): void {
+  const meal = readMeal(rt.h, mealId);
+  if (meal === undefined || meal.state !== 'decided' || meal.meetAt !== expectedMeetAt) return;
+  const body = `${formatTaipeiHHMM(meal.meetAt)} 要集合囉 · ${meal.meetLabel}`;
+  for (const userId of joinedUserIds(rt.h, mealId)) {
+    void notify(
+      {
+        h: rt.h,
+        hub: rt.hub,
+        clock: rt.clock,
+        push: rt.push ?? null,
+        mockWorld: rt.mockWorld,
+      },
+      {
+        userId,
+        kind: 'meal.soon',
+        refType: 'meal',
+        refId: meal.id,
+        body,
+      },
+    );
+  }
 }

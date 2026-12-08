@@ -10,6 +10,7 @@ export const notificationRowSchema = z.object({
   body: z.string(),
   createdAt: z.number().int(),
   readAt: z.number().int().nullish(),
+  href: z.string().optional(),
 });
 
 /** A chat message carried by the `message` event. */

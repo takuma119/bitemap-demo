@@ -8,11 +8,13 @@ import { MEAL_EXPIRE_AFTER_MEET_MS, type IdFactory } from '@bitemap/shared';
 import type { DbHandle } from '../db';
 import type { JobRunner } from '../jobs/runner';
 import type { MealRuntime } from './access';
-import { deadlineJob, invitesExpireJob, windowCloseJob } from './decisions';
+import { deadlineJob, invitesExpireJob, mealSoonJob, windowCloseJob } from './decisions';
 
 export const MEAL_DEADLINE_JOB = 'meal.deadline';
 export const MEAL_WINDOW_CLOSE_JOB = 'meal.window_close';
 export const MEAL_INVITES_EXPIRE_JOB = 'meal.invites_expire';
+export const MEAL_SOON_JOB = 'meal.soon';
+export const MEAL_SOON_BEFORE_MS = 30 * 60 * 1000;
 
 export interface SchedulableMeal {
   id: string;
@@ -20,11 +22,26 @@ export interface SchedulableMeal {
   mode: 'swipe' | 'fixed';
 }
 
+/** Schedules the 30-min-before-meeting reminder for a decided meal (`rules.md` §19). */
+export function scheduleMealSoonJob(
+  jobs: JobRunner | undefined,
+  mealId: string,
+  meetAt: number,
+  now: number,
+): void {
+  if (!jobs) return;
+  const runAt = meetAt - MEAL_SOON_BEFORE_MS;
+  if (runAt <= now) return;
+  jobs.schedule(MEAL_SOON_JOB, runAt, { mealId, meetAt }, { dedupeKey: `meal.soon:${mealId}` });
+}
+
 /** Schedules the jobs of one meal (create, starter pack, boot reconcile). */
-export function scheduleMealJobs(jobs: JobRunner, meal: SchedulableMeal): void {
+export function scheduleMealJobs(jobs: JobRunner, meal: SchedulableMeal, now?: number): void {
   const payload = { mealId: meal.id };
   if (meal.mode === 'swipe') {
     jobs.schedule(MEAL_DEADLINE_JOB, meal.meetAt, payload, { dedupeKey: meal.id });
+  } else if (now !== undefined) {
+    scheduleMealSoonJob(jobs, meal.id, meal.meetAt, now);
   }
   jobs.schedule(MEAL_INVITES_EXPIRE_JOB, meal.meetAt, payload, { dedupeKey: meal.id });
   jobs.schedule(MEAL_WINDOW_CLOSE_JOB, meal.meetAt + MEAL_EXPIRE_AFTER_MEET_MS, payload, {
@@ -60,14 +77,19 @@ export function insertMealJobs(
 }
 
 /** Adds the missing jobs of every choosing/decided meal (boot hook). */
-export function reconcileMealJobs(h: DbHandle, jobs: JobRunner): void {
+export function reconcileMealJobs(h: DbHandle, jobs: JobRunner, now?: number): void {
   const rows = h.sqlite
     .prepare(
-      `SELECT id, meet_at AS meetAt, mode FROM meals
+      `SELECT id, meet_at AS meetAt, mode, state FROM meals
         WHERE state IN ('choosing', 'decided')`,
     )
-    .all() as SchedulableMeal[];
-  for (const row of rows) scheduleMealJobs(jobs, row);
+    .all() as Array<SchedulableMeal & { state: string }>;
+  for (const row of rows) {
+    scheduleMealJobs(jobs, row, now);
+    if (row.state === 'decided' && now !== undefined) {
+      scheduleMealSoonJob(jobs, row.id, row.meetAt, now);
+    }
+  }
 }
 
 function mealIdOf(payload: unknown): string | null {
@@ -76,7 +98,15 @@ function mealIdOf(payload: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** Registers the three handlers and the boot reconcile on the app's runner. */
+function mealSoonPayloadOf(payload: unknown): { mealId: string; meetAt: number } | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const mealId = (payload as { mealId?: unknown }).mealId;
+  const meetAt = (payload as { meetAt?: unknown }).meetAt;
+  if (typeof mealId !== 'string' || typeof meetAt !== 'number') return null;
+  return { mealId, meetAt };
+}
+
+/** Registers the meal handlers and the boot reconcile on the app's runner. */
 export function registerMealJobs(jobs: JobRunner, rt: MealRuntime): void {
   jobs.register(MEAL_DEADLINE_JOB, (payload) => {
     const mealId = mealIdOf(payload);
@@ -90,5 +120,9 @@ export function registerMealJobs(jobs: JobRunner, rt: MealRuntime): void {
     const mealId = mealIdOf(payload);
     if (mealId !== null) invitesExpireJob(rt, mealId);
   });
-  jobs.onBoot(() => reconcileMealJobs(rt.h, jobs));
+  jobs.register(MEAL_SOON_JOB, (payload) => {
+    const parsed = mealSoonPayloadOf(payload);
+    if (parsed !== null) mealSoonJob(rt, parsed.mealId, parsed.meetAt);
+  });
+  jobs.onBoot(() => reconcileMealJobs(rt.h, jobs, rt.clock.now()));
 }

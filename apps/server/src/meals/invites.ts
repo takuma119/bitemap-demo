@@ -1,11 +1,13 @@
 /**
  * Invites (§8.8, §8.9): the skip rules, `invitesForMe` and `respondInvite`.
  */
-import { HOUR_MS, MEAL_ERRORS, type MealInvitesForMeOutput } from '@bitemap/shared';
+import { HOUR_MS, MEAL_ERRORS, taipeiDay, type MealInvitesForMeOutput } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 
 import type { DbHandle } from '../db';
 import { createRuntimeIds } from '../ids';
+import { formatTaipeiHHMM, notify } from '../notifications/notify';
+import { dailyAlias } from '../privacy/alias';
 import { areFriends, isBlockedEitherWay } from '../social/relations';
 import type { Context } from '../trpc/context';
 import {
@@ -135,6 +137,38 @@ export function eligibilityOf(h: DbHandle, meal: MealRow): InviteEligibility {
   };
 }
 
+/** Notifies each newly invited user (`rules.md` §19 Meal invite). */
+export function notifyMealInvites(
+  ctx: Context,
+  mealId: string,
+  inviterId: string,
+  meetAt: number,
+  inviteeUserIds: readonly string[],
+): void {
+  if (inviteeUserIds.length === 0) return;
+  const rt = runtimeOf(ctx);
+  const now = Math.trunc(ctx.clock.now());
+  const day = taipeiDay(now);
+  const displayName = memberDisplayName(ctx.h, `u:${inviterId}`);
+  const alias = dailyAlias(inviterId, day, rt.keys.alias);
+  const hhmm = formatTaipeiHHMM(meetAt);
+
+  for (const inviteeId of inviteeUserIds) {
+    const name = areFriends(ctx.h, inviterId, inviteeId) ? displayName : alias;
+    void notify(
+      { h: ctx.h, hub: ctx.hub, clock: ctx.clock, push: ctx.push ?? null, mockWorld: rt.mockWorld },
+      {
+        userId: inviteeId,
+        actorId: inviterId,
+        kind: 'meal.invite',
+        refType: 'meal',
+        refId: mealId,
+        body: `${name} 邀你 ${hhmm} 吃飯`,
+      },
+    );
+  }
+}
+
 /** `meals.invite` (§8.9): a joined user member invites friends. */
 export function inviteAction(
   ctx: Context,
@@ -166,6 +200,13 @@ export function inviteAction(
     });
   }
   fanout.publish(ctx.hub, version);
+  notifyMealInvites(
+    ctx,
+    loaded.meal.id,
+    inviterId,
+    loaded.meal.meetAt,
+    created.map((c) => c.userId),
+  );
   return selection;
 }
 

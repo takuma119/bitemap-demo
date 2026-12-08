@@ -38,6 +38,7 @@ import { TRPCError } from '@trpc/server';
 import { and, count, desc, eq, gte, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { notify } from '../../notifications/notify';
 
 import type { DbHandle } from '../../db';
 import {
@@ -523,6 +524,29 @@ export const friendsRouter = router({
             .run();
         });
         ctx.hub.publishToUser(targetId, { type: 'friend', kind: 'accepted', userId });
+        const myName =
+          ctx.h.db
+            .select({ displayName: profiles.displayName })
+            .from(profiles)
+            .where(eq(profiles.userId, userId))
+            .get()?.displayName ?? '';
+        void notify(
+          {
+            h: ctx.h,
+            hub: ctx.hub,
+            clock: ctx.clock,
+            push: ctx.push ?? null,
+            mockWorld: ctx.mockWorld ?? true,
+          },
+          {
+            userId: targetId,
+            actorId: userId,
+            kind: 'friend.accepted',
+            refType: 'user',
+            refId: userId,
+            body: `${myName} 接受了`,
+          },
+        );
         return { status: 'friends' as const };
       }
 
@@ -542,6 +566,29 @@ export const friendsRouter = router({
         })
         .run();
       ctx.hub.publishToUser(targetId, { type: 'friend', kind: 'request', userId });
+      const myName =
+        ctx.h.db
+          .select({ displayName: profiles.displayName })
+          .from(profiles)
+          .where(eq(profiles.userId, userId))
+          .get()?.displayName ?? '';
+      void notify(
+        {
+          h: ctx.h,
+          hub: ctx.hub,
+          clock: ctx.clock,
+          push: ctx.push ?? null,
+          mockWorld: ctx.mockWorld ?? true,
+        },
+        {
+          userId: targetId,
+          actorId: userId,
+          kind: 'friend.request',
+          refType: 'user',
+          refId: userId,
+          body: `${myName} 想加你好友`,
+        },
+      );
       return { status: 'requested' as const };
     }),
 
@@ -590,6 +637,29 @@ export const friendsRouter = router({
         kind: 'accepted',
         userId,
       });
+      const myName =
+        ctx.h.db
+          .select({ displayName: profiles.displayName })
+          .from(profiles)
+          .where(eq(profiles.userId, userId))
+          .get()?.displayName ?? '';
+      void notify(
+        {
+          h: ctx.h,
+          hub: ctx.hub,
+          clock: ctx.clock,
+          push: ctx.push ?? null,
+          mockWorld: ctx.mockWorld ?? true,
+        },
+        {
+          userId: request.fromUserId,
+          actorId: userId,
+          kind: 'friend.accepted',
+          refType: 'user',
+          refId: userId,
+          body: `${myName} 接受了`,
+        },
+      );
       return { status: 'friends' as const };
     }),
 

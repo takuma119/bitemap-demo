@@ -48,6 +48,7 @@ import { registerLedgerAuditJob } from './rewards/audit-job';
 import { registerTitlesNightlyJob } from './rewards/titles';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { registerMockUpkeepJob } from './mock/upkeep';
+import { FakePushTransport } from './notifications/fake-push';
 import type { PushTransport } from './notifications/notify';
 import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
@@ -112,6 +113,8 @@ export interface BuildAppOptions {
   visitTicker?: 'auto' | 'manual';
   /** Web Push transport; defaults to `null`. */
   push?: PushTransport | null;
+  /** VAPID public key for `notifications.pushConfig`; defaults to `null`. */
+  vapidPublicKey?: string | null;
 }
 
 declare module 'fastify' {
@@ -175,7 +178,15 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
 
-  const visits = new VisitService({ h, hub, clock, mockWorld, keys, log: app.log });
+  const visits = new VisitService({
+    h,
+    hub,
+    clock,
+    mockWorld,
+    keys,
+    push: opts.push ?? null,
+    log: app.log,
+  });
   app.decorate('visits', visits);
   try {
     visits.recover(clock.now());
@@ -201,7 +212,15 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const routing = opts.routing ?? new FakeRoutingProvider();
   const routeCache = new RouteCache({ clock });
   const navRateLimiter = new NavRateLimiter(clock);
-  registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
+  registerMealJobs(jobs, {
+    h,
+    hub,
+    keys,
+    clock,
+    mockWorld,
+    push: opts.push ?? null,
+    jobs,
+  });
   registerLedgerAuditJob(jobs, { h, clock, log: app.log });
   registerTitlesNightlyJob(jobs, { h, clock });
   registerStatsJobs(jobs, { h, clock, mockWorld, log: app.log });
@@ -431,7 +450,16 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   if (devAuth) {
-    registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms, presence });
+    registerDevRoutes(app, {
+      hub,
+      sessionStore,
+      cookieSecure,
+      h,
+      clock,
+      sms,
+      presence,
+      push: opts.push ?? null,
+    });
   }
 
   void app.register(fastifyTRPCPlugin, {
@@ -450,6 +478,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         mockDriverMode,
         mockDriver,
         push: opts.push ?? null,
+        vapidPublicKey: opts.vapidPublicKey ?? null,
         jobs,
         visits,
         media,
@@ -499,6 +528,7 @@ interface DevRouteDeps {
   clock: OffsetClock;
   sms: SmsAdapter;
   presence: PresenceStore;
+  push: PushTransport | null;
 }
 
 function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
@@ -699,6 +729,15 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { ok: true };
   });
 
+  if (deps.push instanceof FakePushTransport) {
+    const fakePush = deps.push;
+    app.get('/api/dev/push-log', () => fakePush.sent);
+    app.delete('/api/dev/push-log', () => {
+      fakePush.sent = [];
+      return { ok: true };
+    });
+  }
+
   app.log.warn(
     'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop, /api/dev/befriend and /api/dev/grant are enabled',
   );
@@ -749,6 +788,8 @@ const PRIVATE_TRPC_PROCEDURES = [
   'people',
   'friends.search',
   'nav.route',
+  'notifications.pushSubscribe',
+  'notifications.pushUnsubscribe',
 ] as const;
 
 const TRPC_PATH_PREFIX = '/api/trpc/';

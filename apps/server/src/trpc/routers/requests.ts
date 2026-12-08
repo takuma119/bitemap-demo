@@ -34,6 +34,7 @@ import {
   profiles,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { notify } from '../../notifications/notify';
 import { hidesMock, isMockUser } from '../../mock/visibility';
 import { dailyAlias } from '../../privacy/alias';
 import { resolveGhost } from '../../privacy/resolve-ghost';
@@ -221,6 +222,23 @@ export const requestsRouter = router({
 
       ctx.hub.publishToUser(resolved.userId, { type: 'request', requestId });
       publishBadge(ctx, resolved.userId, now);
+      void notify(
+        {
+          h: ctx.h,
+          hub: ctx.hub,
+          clock: ctx.clock,
+          push: ctx.push ?? null,
+          mockWorld: ctx.mockWorld ?? true,
+        },
+        {
+          userId: resolved.userId,
+          actorId: userId,
+          kind: 'request.message',
+          refType: 'request',
+          refId: requestId,
+          body: '有人傳訊息給你',
+        },
+      );
       return { ok: true as const };
     }),
 
