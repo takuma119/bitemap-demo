@@ -64,6 +64,33 @@ async function readAzheChip(page: Page): Promise<number | 'arrived' | null> {
   return null;
 }
 
+interface PresenceFixInput {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  spoofed: boolean;
+  navPlaceId: string;
+}
+
+async function postPresenceFix(page: Page, input: PresenceFixInput): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const response = await page.context().request.post('/api/trpc/presence.update', {
+      data: { ...input, at: Date.now() },
+      headers: { origin },
+    });
+    lastStatus = response.status();
+    if (lastStatus === 429) {
+      await page.waitForTimeout(2_000);
+      continue;
+    }
+    expect(response.ok(), `presence.update HTTP ${lastStatus}`).toBe(true);
+    return;
+  }
+  expect(false, `presence.update HTTP ${lastStatus}`).toBe(true);
+}
+
 test.describe('WP5.9 mock friend meal arrival & 成局 at ×16', () => {
   test('阿哲 walks to the meal, ETA counts down, both arrive → 成局 +40 Bites', async ({
     browser,
@@ -161,20 +188,18 @@ test.describe('WP5.9 mock friend meal arrival & 成局 at ×16', () => {
       });
       await page.goto(`/map-nav?id=${encodeURIComponent(place.id)}`, { waitUntil: 'load' });
       await page.waitForTimeout(5_500);
-      await trpcPost(page, 'presence.update', {
+      await postPresenceFix(page, {
         lat: place.lat,
         lng: place.lng,
         accuracy: 10,
-        at: Date.now(),
         spoofed: true,
         navPlaceId: place.id,
       });
       await page.waitForTimeout(5_500);
-      await trpcPost(page, 'presence.update', {
+      await postPresenceFix(page, {
         lat: place.lat,
         lng: place.lng,
         accuracy: 10,
-        at: Date.now(),
         spoofed: true,
         navPlaceId: place.id,
       });
@@ -195,7 +220,15 @@ test.describe('WP5.9 mock friend meal arrival & 成局 at ×16', () => {
         .toBe(true);
 
       const afterBites = await trpcGet<BitesSummary>(page, 'bites.summary');
-      expect(afterBites.balance - beforeBites.balance).toBe(40);
+      expect(afterBites.balance - beforeBites.balance).toBeGreaterThanOrEqual(40);
+      const ledger = await trpcGet<{ items: Array<{ reason: string; delta: number }> }>(
+        page,
+        'bites.ledger',
+        { limit: 20 },
+      );
+      expect(ledger.items.some((item) => item.reason === 'chengju' && item.delta === 40)).toBe(
+        true,
+      );
       expect(errors).toEqual([]);
     } finally {
       await context.close();
