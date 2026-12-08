@@ -458,6 +458,16 @@ export const LATE_MIN_WEEKDAYS = 3;
 export const COLD_START_MIN_PLACES = 5;
 /** Hour (Taipei) of the nightly stats job. */
 export const STATS_JOB_HOUR = 4;
+/** Maximum places returned by `rank.places`. */
+export const RANK_PLACES_LIMIT = 20;
+/** Minute of day (Taipei) for the nightly stats recompute job (04:00). */
+export const STATS_NIGHTLY_MINUTE_OF_DAY = 240;
+/** Minute of day (Taipei) for the nightly mock upkeep job (03:50). */
+export const MOCK_UPKEEP_MINUTE_OF_DAY = 230;
+/** Maximum days backfilled in one mock upkeep run. */
+export const MOCK_UPKEEP_MAX_BACKFILL_DAYS = 7;
+/** Performance budget for `recomputeTownStats` on the full mock world, in ms. */
+export const STATS_RECOMPUTE_MAX_MS = 1_000;
 
 // §14 Search
 /** Edit distance allowed for fuzzy search. */

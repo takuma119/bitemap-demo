@@ -27,6 +27,7 @@ export * from './people-api';
 export * from './photos-api';
 export * from './places-api';
 export * from './precise-api';
+export * from './rank-api';
 export * from './requests-api';
 export * from './safety-api';
 export * from './schemas';

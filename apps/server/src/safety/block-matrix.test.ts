@@ -580,5 +580,22 @@ describe('§5 block matrix: features that do not exist yet', () => {
       expect(trpcError(request)).toEqual(trpcError(strangerMissing));
     });
   });
-  it.todo('excludes blocked pairs from 餐客榜 (Phase 5 rank)');
+  describe.each(DIRECTIONS)('餐客榜: $label', (direction) => {
+    it('excludes blocked pairs from rank.friends for both viewers', async () => {
+      const pair = await makePair();
+      const { rig } = pair;
+      addFriend(rig.h, pair.x, pair.y);
+      const s = await applyBlock(pair, direction);
+
+      const blockerRank = readData<{ items: Array<{ userId: string }> }>(
+        await queryRaw(rig, s.cookieBlocker, 'rank.friends'),
+      );
+      const blockedRank = readData<{ items: Array<{ userId: string }> }>(
+        await queryRaw(rig, s.cookieBlocked, 'rank.friends'),
+      );
+
+      expect(blockerRank.items.some((item) => item.userId === s.blockedId)).toBe(false);
+      expect(blockedRank.items.some((item) => item.userId === s.blockerId)).toBe(false);
+    });
+  });
 });

@@ -18,6 +18,7 @@ import { peopleRouter } from './routers/people';
 import { placesRouter } from './routers/places';
 import { preciseRouter } from './routers/precise';
 import { presenceRouter } from './routers/presence';
+import { rankRouter } from './routers/rank';
 import { requestsRouter } from './routers/requests';
 import { safetyRouter } from './routers/safety';
 import { stampsRouter } from './routers/stamps';
@@ -152,6 +153,7 @@ export const appRouter = router({
   guest: guestRouter,
   safety: safetyRouter,
   places: placesRouter,
+  rank: rankRouter,
   bites: bitesRouter,
   nav: navRouter,
   stamps: stampsRouter,
