@@ -6,14 +6,18 @@ import {
   AUTH_IP_BURST_WINDOW_MS,
   FRIEND_SEARCH_IP_MAX,
   FRIEND_SEARCH_IP_WINDOW_MS,
+  MEDIA_CACHE_MAX_AGE_S,
   normalizePhone,
   PHOTO_CONTENT_TYPES,
+  PHOTO_ERRORS,
   PHOTO_MAX_BYTES,
   TRPC_MAX_PARAM_LENGTH,
   VISIT_TICKER_MS,
   type Clock,
+  type PhotoErrorCode,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
+import { and, eq } from 'drizzle-orm';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -33,12 +37,15 @@ import {
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
+import { placePhotos } from './db/schema';
 import { DEFAULT_DATA_DIR, expandHome } from './db/paths';
 import { createJobRunner, type JobRunner } from './jobs/runner';
 import { registerMealJobs } from './meals/jobs';
 import { registerLedgerAuditJob } from './rewards/audit-job';
 import { createMockDriver, type MockDriver } from './mock/driver';
+import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
+import { uploadPhoto } from './photos/upload';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
@@ -305,7 +312,17 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       .send(JSON.stringify(payload));
   });
 
-  // §21.5 photo upload (raw image body, not multipart) — stub until WP5.8.
+  // §21.5 photo upload (raw image body, not multipart).
+  const PHOTO_ERROR_STATUS: Record<PhotoErrorCode, number> = {
+    [PHOTO_ERRORS['not-found']]: 404,
+    [PHOTO_ERRORS['not-allowed']]: 403,
+    [PHOTO_ERRORS['daily-limit']]: 429,
+    [PHOTO_ERRORS['total-limit']]: 429,
+    [PHOTO_ERRORS['storage-full']]: 507,
+    [PHOTO_ERRORS['too-large']]: 413,
+    [PHOTO_ERRORS['bad-image']]: 400,
+  };
+
   void app.register((photoScope, _opts, done) => {
     for (const mime of PHOTO_CONTENT_TYPES) {
       photoScope.addContentTypeParser(
@@ -317,22 +334,71 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       );
     }
 
-    photoScope.post('/api/places/:id/photos', { bodyLimit: PHOTO_MAX_BYTES }, (req, reply) => {
-      const token = readCookie(req.headers.cookie, SESSION_COOKIE);
-      const session = token === undefined ? null : sessionStore.lookup(token);
-      if (session === null) {
-        return reply
-          .code(401)
-          .send({ statusCode: 401, error: 'Unauthorized', message: 'Authentication required' });
-      }
-      return reply.code(501).send({ error: 'not implemented' });
-    });
+    photoScope.post<{ Params: { id: string } }>(
+      '/api/places/:id/photos',
+      { bodyLimit: PHOTO_MAX_BYTES },
+      async (req, reply) => {
+        const token = readCookie(req.headers.cookie, SESSION_COOKIE);
+        const session = token === undefined ? null : sessionStore.lookup(token);
+        if (session === null) {
+          return reply
+            .code(401)
+            .send({ statusCode: 401, error: 'Unauthorized', message: 'Authentication required' });
+        }
+
+        const contentType = req.headers['content-type'] ?? '';
+        const body = req.body;
+        if (!Buffer.isBuffer(body)) {
+          return reply.code(400).send({ error: PHOTO_ERRORS['bad-image'] });
+        }
+
+        try {
+          const photo = await uploadPhoto(
+            { h, hub, clock, media },
+            {
+              userId: session.userId,
+              placeId: req.params.id,
+              body,
+              contentType,
+              now: clock.now(),
+            },
+          );
+          return reply.code(201).send({ photo });
+        } catch (err) {
+          if (err instanceof PhotoError) {
+            return reply.code(PHOTO_ERROR_STATUS[err.code]).send({ error: err.code });
+          }
+          throw err;
+        }
+      },
+    );
     done();
   });
 
-  // §21.5 served media — stub until WP5.8.
-  app.get('/media/:file', (_req, reply) => {
-    return reply.code(501).send({ error: 'not implemented' });
+  // §21.5 served media: immutable WebP bytes for visible photos only.
+  const MEDIA_FILE_RE = /^[0-9a-f-]{36}\.webp$/;
+  app.get<{ Params: { file: string } }>('/media/:file', async (req, reply) => {
+    const file = req.params.file;
+    if (!MEDIA_FILE_RE.test(file)) {
+      return reply.code(404).send({ error: PHOTO_ERRORS['not-found'] });
+    }
+    const row = h.db
+      .select({ path: placePhotos.path })
+      .from(placePhotos)
+      .where(and(eq(placePhotos.path, file), eq(placePhotos.status, 'visible')))
+      .get();
+    if (row === undefined) {
+      return reply.code(404).send({ error: PHOTO_ERRORS['not-found'] });
+    }
+    const data = await media.read(file);
+    if (data === null) {
+      return reply.code(404).send({ error: PHOTO_ERRORS['not-found'] });
+    }
+    return reply
+      .header('Content-Type', 'image/webp')
+      .header('Cache-Control', `public, max-age=${MEDIA_CACHE_MAX_AGE_S}, immutable`)
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(data);
   });
 
   if (devAuth) {

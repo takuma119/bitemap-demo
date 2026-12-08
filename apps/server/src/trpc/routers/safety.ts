@@ -34,12 +34,14 @@ import {
   friendships,
   messageRequests,
   messages,
+  placePhotos,
   profiles,
   reports,
   safetyContacts,
   users,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { applyPhotoReport } from '../../photos/upload';
 import { goHidden } from '../../privacy/invisible';
 import { resolveGhost } from '../../privacy/resolve-ghost';
 import { computeBadge, findVisibleConversation } from '../../social/conversations';
@@ -49,6 +51,7 @@ import type { Context } from '../context';
 
 const USER_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到使用者' });
 const MESSAGE_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到訊息' });
+const PHOTO_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到照片' });
 const CONTACT_NOT_FOUND = () =>
   new TRPCError({ code: 'NOT_FOUND', message: SAFETY_ERRORS.contactNotFound });
 const PHONE_INVALID = () =>
@@ -346,6 +349,15 @@ export const safetyRouter = router({
             message.senderKey !== null && message.senderKey.startsWith('u:')
               ? message.senderKey.slice(2)
               : (input.targetUserId ?? null);
+        } else if (input.targetKind === 'photo') {
+          if (targetId === undefined) throw PHOTO_NOT_FOUND();
+          const photo = ctx.h.db
+            .select({ id: placePhotos.id, userId: placePhotos.userId })
+            .from(placePhotos)
+            .where(eq(placePhotos.id, targetId))
+            .get();
+          if (photo === undefined) throw PHOTO_NOT_FOUND();
+          targetUserId = photo.userId;
         }
         if (targetId === undefined) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: '缺少檢舉目標' });
@@ -367,6 +379,9 @@ export const safetyRouter = router({
             createdAt: now,
           })
           .run();
+        if (input.targetKind === 'photo') {
+          applyPhotoReport(ctx.h, ctx.hub, targetId, now);
+        }
         return { ok: true as const };
       }),
   }),

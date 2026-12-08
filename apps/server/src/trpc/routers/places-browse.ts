@@ -5,6 +5,7 @@
 import {
   DAY_MS,
   MINUTE_MS,
+  PHOTO_CARD_COUNT,
   PLACE_REMOVE_WINDOW_MS,
   TODAY_PICKS_RADIUS_M,
   bboxAround,
@@ -28,6 +29,7 @@ import { z } from 'zod';
 import type { DbHandle } from '../../db';
 import { favorites, placePhotos, placeReports, places, users, visits } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { canUserAddPhoto } from '../../photos/upload';
 import {
   PLACE_COLUMNS,
   loadPlaceExtras,
@@ -308,7 +310,7 @@ export const placesBrowseRouter = router({
         .from(placePhotos)
         .where(and(eq(placePhotos.placeId, row.id), eq(placePhotos.status, 'visible')))
         .orderBy(desc(placePhotos.createdAt), desc(placePhotos.id))
-        .limit(3)
+        .limit(PHOTO_CARD_COUNT)
         .all();
 
       const createdByName =
@@ -328,6 +330,7 @@ export const placesBrowseRouter = router({
           : ctx.h.db.select({ role: users.role }).from(users).where(eq(users.id, ctx.userId)).get()
               ?.role === 'admin';
       const canRemove = isAdmin || (isCreator && now - row.createdAt <= PLACE_REMOVE_WINDOW_MS);
+      const canAddPhoto = canUserAddPhoto(ctx.h, ctx.userId, row.id, row.createdBy);
 
       return {
         ...summary,
@@ -346,6 +349,7 @@ export const placesBrowseRouter = router({
         isCreator,
         canEdit: ctx.userId !== null,
         canRemove,
+        canAddPhoto,
         tags,
         comments,
         commentCount,

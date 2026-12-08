@@ -107,6 +107,8 @@ export const placeDetail = placeSummary.extend({
   canEdit: z.boolean(),
   /** Creator within `PLACE_REMOVE_WINDOW_MS`, or an admin (§21.2). */
   canRemove: z.boolean(),
+  /** Creator or a counted visit (§21.5); false for anonymous. */
+  canAddPhoto: z.boolean(),
   /** All six crowd tags in catalog order (§21.3). */
   tags: z.array(crowdTagCount).length(6),
   /** The latest comments shown on the card (§21.4). */
