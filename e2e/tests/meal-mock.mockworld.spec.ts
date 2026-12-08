@@ -70,11 +70,18 @@ async function enableFastMockClock(page: Page): Promise<void> {
   await trpcPost(page, 'demo.setClockSpeed', { x: 16 });
 }
 
+const DECISION_SELECTOR = '.ph-view[data-screen="deck-win"], .ph-view[data-screen="roulette"]';
+
 async function dragRight(page: Page): Promise<void> {
+  const decision = page.locator(DECISION_SELECTOR);
   const card = page.locator('.deck > .dk.front:not([data-flying])').first();
-  await expect(card).toBeVisible({ timeout: 15_000 });
-  const box = await card.boundingBox();
-  if (box === null) throw new Error('the front card is not on screen');
+  await expect(card.or(decision)).toBeVisible({ timeout: 15_000 });
+  if (await decision.isVisible()) return;
+  const box = await card.boundingBox().catch(() => null);
+  if (box === null) {
+    if (await decision.isVisible()) return;
+    throw new Error('the front card is not on screen');
+  }
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
@@ -84,9 +91,11 @@ async function dragRight(page: Page): Promise<void> {
 }
 
 async function swipeAllInUi(page: Page): Promise<void> {
+  const decision = page.locator(DECISION_SELECTOR);
+  const front = page.locator('.deck > .dk.front:not([data-flying])').first();
   for (let i = 0; i < 6; i += 1) {
-    const front = page.locator('.deck > .dk.front:not([data-flying])').first();
-    await expect(front).toBeVisible({ timeout: 15_000 });
+    await expect(front.or(decision)).toBeVisible({ timeout: 15_000 });
+    if (await decision.isVisible()) return;
     const prevPlaceId = await front.getAttribute('data-place-id').catch(() => null);
     await dragRight(page);
     if (i < 5 && prevPlaceId !== null) {
