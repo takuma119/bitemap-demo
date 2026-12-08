@@ -22,11 +22,11 @@ import { checkins, profiles } from '../db/schema';
 import { bitesEarnedToday, earnInTx } from './ledger';
 
 const BITES_RULES: readonly BitesRule[] = [
-  { key: 'stamp', bites: STAMP_BITES, note: `每日上限 ${BITES_STAMPS_PER_DAY} 次` },
-  { key: 'chengju', bites: CHENGJU_BITES, note: null },
+  { key: 'stamp', bites: STAMP_BITES, note: `一天最多 ${BITES_STAMPS_PER_DAY} 次` },
+  { key: 'chengju', bites: CHENGJU_BITES, note: '每位到場的人' },
   { key: 'first_visit', bites: FIRST_VISIT_BITES, note: null },
   { key: 'comment', bites: STAMP_COMMENT_BITES, note: null },
-  { key: 'levelup', bites: LEVEL_UP_BITES, note: '不計入每日上限' },
+  { key: 'levelup', bites: LEVEL_UP_BITES, note: null },
 ];
 
 export function checkIn(h: DbHandle, userId: string, now: number): BitesCheckInResult {

@@ -35,6 +35,7 @@ import {
   users,
 } from '../db/schema';
 import { seedBase } from './base';
+import { seedParityBites } from './parity-bites';
 import { seedParityBrowse } from './parity-browse';
 import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
@@ -533,6 +534,7 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
 
     // The me parity needs three 一起吃過 friends, which the v5 world lacks.
     seedParityMe(h, meId, PARITY_NOW_MS);
+    seedParityBites(h, meId, PARITY_NOW_MS);
 
     tx.insert(mockPersonas)
       .values(

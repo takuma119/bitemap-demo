@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 
+import { BitesScreen } from './BitesScreen';
 import { BlockListScreen } from './BlockListScreen';
 import { DeleteAccountScreen } from './DeleteAccountScreen';
 import { HomeZoneScreen } from './HomeZoneScreen';
@@ -19,6 +20,7 @@ export { SafetyScreen } from './SafetyScreen';
 /** The me-area screens, keyed by their v5 / registry screen id. */
 export const ME_SCREENS: Record<string, ComponentType> = {
   me: MeScreen,
+  bites: BitesScreen,
   settings: SettingsScreen,
   visibility: VisibilityScreen,
   'home-zone': HomeZoneScreen,
