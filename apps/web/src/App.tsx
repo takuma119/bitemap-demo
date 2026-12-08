@@ -8,6 +8,7 @@ import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
 import { MapHost } from './map/MapHost';
 import { PendingQrAdd } from './screens/friends';
+import { LevelUpWatcher } from './screens/me';
 import { OnboardingProvider } from './screens/onboarding';
 import { VisitWatcher } from './screens/stamps';
 
@@ -35,6 +36,7 @@ function MapLayout() {
       <Outlet />
       <PendingQrAdd />
       <VisitWatcher />
+      <LevelUpWatcher />
     </MapHost>
   );
 }

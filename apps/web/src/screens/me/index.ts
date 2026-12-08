@@ -1,12 +1,15 @@
 import type { ComponentType } from 'react';
 
+import { BiteCardScreen } from './BiteCardScreen';
 import { BitesScreen } from './BitesScreen';
 import { BlockListScreen } from './BlockListScreen';
 import { DeleteAccountScreen } from './DeleteAccountScreen';
 import { HomeZoneScreen } from './HomeZoneScreen';
 import { PrivacyPolicyScreen, TermsOfServiceScreen } from './LegalPage';
+import { LevelUpScreen } from './LevelUpScreen';
 import { MeScreen } from './MeScreen';
 import { MyReportsScreen } from './MyReportsScreen';
+import { PassportScreen } from './PassportScreen';
 import { PreciseScreen } from './PreciseScreen';
 import { ProfileEditScreen } from './ProfileEditScreen';
 import { SafetyScreen } from './SafetyScreen';
@@ -15,6 +18,7 @@ import { VisibilityScreen } from './VisibilityScreen';
 import { WardrobeScreen } from './WardrobeScreen';
 
 export { LegalPage } from './LegalPage';
+export { LevelUpWatcher } from './LevelUpWatcher';
 export { SafetyContactScreen } from './SafetyContactScreen';
 export { SafetyScreen } from './SafetyScreen';
 
@@ -22,6 +26,9 @@ export { SafetyScreen } from './SafetyScreen';
 export const ME_SCREENS: Record<string, ComponentType> = {
   me: MeScreen,
   bites: BitesScreen,
+  bitecard: BiteCardScreen,
+  passport: PassportScreen,
+  levelup: LevelUpScreen,
   wardrobe: WardrobeScreen,
   settings: SettingsScreen,
   visibility: VisibilityScreen,

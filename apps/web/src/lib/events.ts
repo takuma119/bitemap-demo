@@ -9,6 +9,7 @@ import {
   messagesKeysFor,
   withMessageInCache,
 } from './chat-cache';
+import { enqueueLevelUp } from './levelUpQueue';
 import { emitMealDecided } from './meal-events';
 import { emitVisitUpdate } from './visit-events';
 
@@ -184,11 +185,14 @@ export const eventHandlers: EventHandlers = {
       countedAt: event.countedAt ?? null,
     });
   },
-  rewards: (queryClient) => {
+  rewards: (queryClient, event) => {
     // Bites and level progress changed; a stale balance would show on every
-    // screen that reads them. WP5.4 adds the level-up celebration on top.
+    // screen that reads them. Enqueue any level-up celebration for LevelUpWatcher.
     void queryClient.invalidateQueries({ queryKey: [['bites', 'summary']] });
     void queryClient.invalidateQueries({ queryKey: [['me', 'get']] });
+    if (event.levelUp !== undefined) {
+      enqueueLevelUp({ level: event.levelUp.level, rewards: event.levelUp.rewards });
+    }
   },
   precise: (queryClient, event) => {
     if (event.type !== 'precise') return;
