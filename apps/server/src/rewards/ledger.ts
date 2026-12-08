@@ -320,7 +320,46 @@ export interface SpendInput {
 }
 
 export function spendInTx(tx: Tx, input: SpendInput): { balance: number } {
-  void tx;
-  void input;
-  throw new Error('not implemented: spendInTx');
+  const now = Math.trunc(input.now);
+  const amount = Math.trunc(input.amount);
+  if (amount <= 0) {
+    throw new InsufficientBitesError('spend amount must be positive');
+  }
+
+  const profile = tx
+    .select({ bitesBalance: profiles.bitesBalance })
+    .from(profiles)
+    .where(eq(profiles.userId, input.userId))
+    .all()[0];
+
+  if (!profile || profile.bitesBalance < amount) {
+    throw new InsufficientBitesError();
+  }
+
+  const ids = createRuntimeIds(fixedClock(now));
+  const day = taipeiDay(now);
+
+  tx.insert(ledger)
+    .values({
+      id: ids.next(),
+      userId: input.userId,
+      currency: 'bites',
+      delta: -amount,
+      reason: input.reason,
+      refType: input.refType,
+      refId: input.refId,
+      day,
+      capped: false,
+      createdAt: now,
+    })
+    .run();
+
+  tx.update(profiles)
+    .set({
+      bitesBalance: sql`${profiles.bitesBalance} - ${amount}`,
+    })
+    .where(eq(profiles.userId, input.userId))
+    .run();
+
+  return { balance: profile.bitesBalance - amount };
 }
