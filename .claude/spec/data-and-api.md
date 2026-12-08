@@ -150,7 +150,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `catalog()` U → items with owned, equipped, price, unlock progress · `buy({itemId})` U · `equip({species?, colour?, hat?|null, acc?|null})` U
 
 **rank**
-- `places({townId, filter: hot|solo|under150|late})` P/U · `friends()` U
+- `places({townId, filter: all|hot|solo|under150|late})` P/U → `{mode: revisit|cold, items[{placeId, rank, name, category, revisitRate|null, visitors, returners, stamps7d, rating|null, ratingCount|null}]}` (limit 20; `revisitRate` null below 10 visitors; 404 on unknown town) · `friends()` U → `{items[{userId, rank, isMe, displayName, species, colour, hat|null, titleKey, places, lastStampAt|null}]}` (me + accepted friends − blocks either way − mock personas when `hidesMock`, Taipei month)
 
 **precise**
 - `start({friendIds≤10, duration: 15m|1h|meal|8h, mealId?, consent: true})` U → `{shareId, endsAt}` (one active share per user; a new start replaces it) · `stop()` U · `active()` U → `{mine: {shareId, duration, startedAt, endsAt, targets[{userId, displayName}]} | null, visible: [{sharerId, displayName, creature, endsAt, position: {lat, lng, at} | null, privacyZone}]}` (position rounded to 4 decimals; null with `privacyZone` inside the sharer's home zone; night ignored, D15)

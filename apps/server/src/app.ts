@@ -47,6 +47,7 @@ import { registerMealJobs } from './meals/jobs';
 import { registerLedgerAuditJob } from './rewards/audit-job';
 import { registerTitlesNightlyJob } from './rewards/titles';
 import { createMockDriver, type MockDriver } from './mock/driver';
+import { registerMockUpkeepJob } from './mock/upkeep';
 import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
 import { uploadPhoto } from './photos/upload';
@@ -59,6 +60,7 @@ import type { RoutingProvider } from './routing/provider';
 import { DEV_APP_SECRET, deriveAppKeys } from './secrets';
 import { FriendSearchLimiter } from './social/friend-search-limiter';
 import { pairKey } from './social/relations';
+import { registerStatsJobs } from './stats/job';
 import { createContextFactory } from './trpc/context';
 import { appRouter } from './trpc/root';
 import { NavRateLimiter } from './trpc/routers/nav';
@@ -170,7 +172,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
 
-  const visits = new VisitService({ h, hub, clock });
+  const visits = new VisitService({ h, hub, clock, mockWorld, log: app.log });
   app.decorate('visits', visits);
   try {
     visits.recover(clock.now());
@@ -199,6 +201,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
   registerLedgerAuditJob(jobs, { h, clock, log: app.log });
   registerTitlesNightlyJob(jobs, { h, clock });
+  registerStatsJobs(jobs, { h, clock, mockWorld, log: app.log });
   if (jobsMode === 'auto') {
     app.addHook('onReady', () => {
       jobs.start();
@@ -209,6 +212,13 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   const mockDriverMode = opts.mockDriver ?? 'off';
+  if (mockDriverMode !== 'off' && mockWorld) {
+    registerMockUpkeepJob(jobs, {
+      h,
+      clock,
+      scheduleOnBoot: mockDriverMode === 'auto',
+    });
+  }
   const mockDriver =
     mockDriverMode === 'off'
       ? null

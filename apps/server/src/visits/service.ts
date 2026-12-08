@@ -27,6 +27,7 @@ import type { EventHub } from '../realtime/hub';
 import { earnInTx, type EarnResult } from '../rewards/ledger';
 import { settleRewardsInTx, type SettledRewards } from '../rewards/levels';
 import { refreshTitleInTx } from '../rewards/titles';
+import { recomputeTownStats } from '../stats/job';
 import {
   INITIAL_ENGINE_STATE,
   step,
@@ -46,6 +47,8 @@ export interface VisitServiceDeps {
   h: DbHandle;
   hub: EventHub;
   clock: Clock;
+  mockWorld?: boolean;
+  log?: { warn?(obj: unknown, msg?: string): void };
 }
 
 interface UserVisitEntry {
@@ -284,6 +287,7 @@ export class VisitService {
           | {
               outcome: 'counted';
               placeId: string;
+              townId: string | null;
               arrivedAt: number;
               stampReward: EarnResult;
               firstVisitReward: EarnResult | null;
@@ -375,7 +379,7 @@ export class VisitService {
             // 3. Contribution reward to place creator (another real user, first other-user stamp)
             let creatorPending: { creatorId: string; reward: EarnResult } | null = null;
             const place = tx
-              .select({ createdBy: places.createdBy })
+              .select({ createdBy: places.createdBy, townId: places.townId })
               .from(places)
               .where(eq(places.id, row.placeId))
               .get();
@@ -447,6 +451,7 @@ export class VisitService {
             return {
               outcome: 'counted',
               placeId: row.placeId,
+              townId: place?.townId ?? null,
               arrivedAt: row.arrivedAt,
               stampReward,
               firstVisitReward,
@@ -460,6 +465,18 @@ export class VisitService {
         entry.visitId = null;
 
         if (txResult.outcome === 'counted') {
+          if (txResult.townId !== null) {
+            try {
+              recomputeTownStats(this.deps.h, txResult.townId, effect.countedAt, {
+                includeMock: this.deps.mockWorld ?? true,
+              });
+            } catch (err) {
+              this.deps.log?.warn?.(
+                { err, placeId: txResult.placeId, townId: txResult.townId },
+                'recomputeTownStats failed',
+              );
+            }
+          }
           this.deps.hub.publishToUser(userId, {
             type: 'visit',
             visitId,
