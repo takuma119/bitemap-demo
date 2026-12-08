@@ -38,6 +38,7 @@ import { seedBase } from './base';
 import { seedParityBrowse } from './parity-browse';
 import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
+import { seedParityMealsDeck } from './parity-meals-deck';
 import { seedParitySafety } from './parity-safety';
 import { SCHOOL, TOWN } from '../../seed/town';
 
@@ -1158,6 +1159,8 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
       // The safety rows ride the same opt-in: the committed seed test pins the
       // seven-person v5 world, so the default seed keeps exactly that cast.
       seedParitySafety(tx, PARITY_NOW_MS);
+      // The deck parity meals (choose, deck-win, roulette) are additive too.
+      seedParityMealsDeck(tx, PARITY_NOW_MS);
     }
   });
 }

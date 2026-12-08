@@ -589,6 +589,12 @@ export const mealDeckOutputSchema = z.object({
   serverNow: z.number().int(),
   cards: z.array(mealDeckCardSchema),
   mySwipes: z.array(mealSwipeSchema),
+  /**
+   * Whether this viewer has seen the teach animation (always false for
+   * guests). Optional so the committed WP4.3 contract fixture, written before
+   * the field existed, keeps parsing; the server always sends it.
+   */
+  taught: z.boolean().optional(),
 });
 
 export type MealDeckOutput = z.infer<typeof mealDeckOutputSchema>;
@@ -608,6 +614,15 @@ export const mealSwipeOutputSchema = z.object({
 });
 
 export type MealSwipeOutput = z.infer<typeof mealSwipeOutputSchema>;
+
+/** `meals.markTaught` takes no input; `{}` and an absent body both pass. */
+export const mealMarkTaughtInputSchema = z.object({}).optional();
+
+export type MealMarkTaughtInput = z.infer<typeof mealMarkTaughtInputSchema>;
+
+export const mealMarkTaughtOutputSchema = z.object({ ok: z.literal(true) });
+
+export type MealMarkTaughtOutput = z.infer<typeof mealMarkTaughtOutputSchema>;
 
 export const mealDecideNowInputSchema = z.object({ id });
 

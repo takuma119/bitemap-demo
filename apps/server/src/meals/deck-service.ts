@@ -379,6 +379,25 @@ function placeViews(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/** Whether this viewer already saw the deck teach animation. */
+export function deckTaught(ctx: Context): boolean {
+  if (ctx.userId === null) return false;
+  const row = ctx.h.sqlite
+    .prepare('SELECT deck_taught AS taught FROM profiles WHERE user_id = ?')
+    .get(ctx.userId) as { taught: number } | undefined;
+  return row?.taught === 1;
+}
+
+/** `meals.markTaught`: users remember it on their profile; guests are a no-op. */
+export function markDeckTaught(ctx: Context): { ok: true } {
+  if (ctx.userId !== null) {
+    ctx.h.sqlite
+      .prepare('UPDATE profiles SET deck_taught = 1, updated_at = ? WHERE user_id = ?')
+      .run(Math.trunc(ctx.clock.now()), ctx.userId);
+  }
+  return { ok: true };
+}
+
 /** The `meals.deck` payload for the caller's current round. */
 export function deckView(ctx: Context, meal: MealRow): MealDeckOutput {
   const caller = mealCaller(ctx);
@@ -434,5 +453,6 @@ export function deckView(ctx: Context, meal: MealRow): MealDeckOutput {
     serverNow: now,
     cards,
     mySwipes: mySwipes.map((row) => ({ placeId: row.placeId, liked: row.liked === 1 })),
+    taught: deckTaught(ctx),
   };
 }

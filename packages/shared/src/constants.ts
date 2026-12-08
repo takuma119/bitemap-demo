@@ -240,6 +240,26 @@ export const DECK_WEIGHT_FAMILIAR = 0.15;
 export const DECK_WEIGHT_TASTE = 0.1;
 /** Deck score penalty weight for walk minutes. */
 export const DECK_WEIGHT_WALK = 0.1;
+/** Drag distance at which the swipe hint lights up, in px. */
+export const DECK_HINT_PX = 45;
+/** Drag distance that commits a swipe on release, in px. */
+export const DECK_FLY_PX = 90;
+/** Horizontal distance a swiped card flies, in px. */
+export const DECK_FLY_X_PX = 520;
+/** Rotation a swiped card takes at the end of the fly, in degrees. */
+export const DECK_FLY_DEG = 22;
+/** Duration of the fly-off transition, in ms. */
+export const DECK_FLY_MS = 320;
+/** Delay before the next card steps forward, in ms. */
+export const DECK_NEXT_MS = 280;
+/** Duration of the snap-back transition, in ms. */
+export const DECK_SNAP_MS = 320;
+/** Drag rotation is `dx / this` degrees. */
+export const DECK_ROT_DIV = 16;
+/** How long the teach animation runs before it gives up, in ms. */
+export const DECK_TEACH_MS = 6_600;
+/** Interval between retries of a queued swipe, in ms. */
+export const SWIPE_RETRY_MS = 5_000;
 /** Delay between the decision and the start of the roulette spin. */
 export const SPIN_START_DELAY_MS = 3_000;
 /** Roulette spin duration. */

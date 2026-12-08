@@ -30,6 +30,8 @@ import {
   mealLeaveOutputSchema,
   mealListMineInputSchema,
   mealListMineOutputSchema,
+  mealMarkTaughtInputSchema,
+  mealMarkTaughtOutputSchema,
   mealRedealInputSchema,
   mealRedealOutputSchema,
   mealRequestJoinInputSchema,
@@ -58,7 +60,7 @@ import {
   redealMeal,
   swipeMeal,
 } from '../../meals/decisions';
-import { deckView } from '../../meals/deck-service';
+import { deckView, markDeckTaught } from '../../meals/deck-service';
 import { createInviteLink } from '../../meals/guests';
 import { inviteAction, invitesForMe, respondInvite } from '../../meals/invites';
 import { cancelMeal, leaveMeal } from '../../meals/membership';
@@ -183,6 +185,11 @@ export const mealsRouter = router({
       const loaded = loadJoinedMeal(ctx, input.id);
       return swipeMeal(runtimeOf(ctx), mealCaller(ctx), loaded.meal, input.placeId, input.liked);
     }),
+
+  markTaught: guestOrUserProcedure
+    .input(mealMarkTaughtInputSchema)
+    .output(mealMarkTaughtOutputSchema)
+    .mutation(({ ctx }) => markDeckTaught(ctx)),
 
   decideNow: userProcedure
     .input(mealDecideNowInputSchema)

@@ -362,11 +362,15 @@ function tallyFor(
     memberKey: string;
     placeId: string;
   }>;
-  const likers = new Map<string, string[]>();
+  const memberOrder = new Map(members.map((member, index) => [member.memberKey, index]));
+  const likers = new Map<string, Array<{ ref: string; order: number }>>();
   for (const row of rows) {
     if (!joinedKeys.has(row.memberKey)) continue;
     const list = likers.get(row.placeId) ?? [];
-    list.push(refs.get(row.memberKey) ?? '');
+    list.push({
+      ref: refs.get(row.memberKey) ?? '',
+      order: memberOrder.get(row.memberKey) ?? Number.MAX_SAFE_INTEGER,
+    });
     likers.set(row.placeId, list);
   }
   return candidates
@@ -374,7 +378,9 @@ function tallyFor(
     .map((candidate) => ({
       placeId: candidate.placeId,
       likes: likers.get(candidate.placeId)?.length ?? 0,
-      likerRefs: likers.get(candidate.placeId) ?? [],
+      likerRefs: (likers.get(candidate.placeId) ?? [])
+        .sort((left, right) => left.order - right.order)
+        .map((entry) => entry.ref),
       position: candidate.position,
     }))
     .sort((left, right) => right.likes - left.likes || left.position - right.position)
