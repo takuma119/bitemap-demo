@@ -3,12 +3,15 @@ import { CROWD_TAGS, CROWD_TAG_MIN_VOTES, taipeiDay } from '@bitemap/shared';
 import type { CrowdTag, PlaceComment, PlaceDetail, ReportKind } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
 import { Chip, Creature, Icon, foodIconUrl } from '../../ui';
+import { PhotoViewerModal } from '../places/PhotoViewerModal';
+import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
 import { browseOrigin, formatRatingCount } from './browse';
 
 const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
@@ -54,20 +57,28 @@ function hoursText(place: PlaceDetail): string {
   return `營業時間 · ${place.hoursCheckedDaysAgo} 天前確認`;
 }
 
-function PlacePhotos({ place }: { place: PlaceDetail }) {
+function PlacePhotos({
+  place,
+  onOpenPhoto,
+}: {
+  place: PlaceDetail;
+  onOpenPhoto: (photoId: string) => void;
+}) {
   if (place.photos.length > 0) {
     return (
       <div className="pl-ph">
         {place.photos.map((photo) => (
-          <div
+          <button
             key={photo.id}
+            type="button"
             className="pl-photo"
-            style={{
-              backgroundImage: `url(${photo.url})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          />
+            data-testid="place-photo-tile"
+            data-photo-id={photo.id}
+            aria-label="檢視照片"
+            onClick={() => onOpenPhoto(photo.id)}
+          >
+            <img className="bm-photo-img" src={photo.url} alt="" />
+          </button>
         ))}
       </div>
     );
@@ -162,6 +173,9 @@ export function MapPlaceSheet() {
   const [reportKind, setReportKind] = useState<ReportKind | null>(null);
   const [note, setNote] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const favorite = useMutation(
     trpc.places.favorite.mutationOptions({
@@ -336,6 +350,35 @@ export function MapPlaceSheet() {
     );
   };
 
+  const openPhotoPicker = () => {
+    if (!signedIn) {
+      void navigate('/onboard-phone');
+      return;
+    }
+    photoInputRef.current?.click();
+  };
+
+  const onPhotoPicked = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    // Reset so choosing the same file again still fires `change`.
+    input.value = '';
+    if (file === undefined || id === null) return;
+    setUploadingPhoto(true);
+    try {
+      await uploadPlacePhoto(id, file);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() }),
+        queryClient.invalidateQueries({ queryKey: trpc.places.photos.queryKey() }),
+      ]);
+      setToast('已新增照片');
+    } catch (error) {
+      setToast(error instanceof PhotoUploadError ? error.message : '照片上傳失敗，請再試一次');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const submitReport = () => {
     if (id === null || reportKind === null) return;
     report.mutate(
@@ -440,12 +483,25 @@ export function MapPlaceSheet() {
             </span>
           )}
         </div>
-        <PlacePhotos place={place} />
+        <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
         <div className="bm-contrib">
           <div className="bm-contrib-links">
-            <button type="button" className="link u" onClick={openEdit}>
-              編輯資訊
-            </button>
+            <span className="bm-contrib-row">
+              <button type="button" className="link u" onClick={openEdit}>
+                編輯資訊
+              </button>
+              {place.canAddPhoto ? (
+                <button
+                  type="button"
+                  className="link u bm-parity-hide"
+                  data-testid="place-add-photo"
+                  disabled={uploadingPhoto}
+                  onClick={openPhotoPicker}
+                >
+                  新增照片
+                </button>
+              ) : null}
+            </span>
             {place.source === 'user' && place.createdByName !== null ? (
               <span className="muted">{`由${place.createdByName}新增`}</span>
             ) : null}
@@ -558,6 +614,24 @@ export function MapPlaceSheet() {
           </div>
         </>
       ) : null}
+
+      {viewerPhotoId === null ? null : (
+        <PhotoViewerModal
+          placeId={place.id}
+          initialPhotoId={viewerPhotoId}
+          onClose={() => setViewerPhotoId(null)}
+          onToast={setToast}
+        />
+      )}
+
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        data-testid="place-photo-input"
+        hidden
+        onChange={onPhotoPicked}
+      />
 
       {toast === null ? null : (
         <div className="bm-toast" role="status">

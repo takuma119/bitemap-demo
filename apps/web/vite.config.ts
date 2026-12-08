@@ -29,6 +29,12 @@ export default defineConfig({
     port: webPort,
     strictPort: true,
     proxy: {
+      // §21.5 photo bytes. Without this, `/media/<id>.webp` hits the Vite
+      // dev server and every `<img>` in the place card 404s in dev/e2e.
+      '/media': {
+        target: `http://127.0.0.1:${apiPort}`,
+        changeOrigin: false,
+      },
       // SSE (`events.stream`) must stream straight through: no buffering.
       '/api': {
         target: `http://127.0.0.1:${apiPort}`,

@@ -3,9 +3,10 @@
  * 新增照片 hook WP5.8 fills in. The drop animation is skipped under reduced
  * motion.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { StampsVisitOutput } from '@bitemap/shared';
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useSession } from '../../app/useSession';
@@ -13,6 +14,7 @@ import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPC } from '../../lib/trpc';
 import { Bang, Button, Coin, Icon, Modal, Page, Scrim, Tag } from '../../ui';
 import { foodIconUrl } from '../../ui';
+import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
 import { firstVisitRewardText, stampDryLine, stampRewardText } from './stampCopy';
 
 export interface StampDryViewProps {
@@ -21,6 +23,8 @@ export interface StampDryViewProps {
   onDone: () => void;
   /** WP5.8 wires this to the photo upload; it does nothing here on purpose. */
   onAddPhoto?: () => void;
+  /** True while the picked photo is being uploaded. */
+  uploading?: boolean;
 }
 
 export function StampDryView({
@@ -28,6 +32,7 @@ export function StampDryView({
   reducedMotion,
   onDone,
   onAddPhoto,
+  uploading = false,
 }: StampDryViewProps): ReactNode {
   const reward = stampRewardText(visit.rewards);
   const firstVisit = firstVisitRewardText(visit.rewards);
@@ -60,6 +65,7 @@ export function StampDryView({
           type="button"
           className="bm-dry-add-photo"
           data-testid="stamp-dry-add-photo"
+          disabled={uploading}
           onClick={onAddPhoto}
         >
           新增照片
@@ -77,6 +83,16 @@ export function StampDryScreen(): ReactNode {
   const signedIn = session?.onboardingDone === true;
   const reduced = useReducedMotion();
   const visitId = new URLSearchParams(location.search).get('visit');
+  const queryClient = useQueryClient();
+  const [toast, setToast] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const visitQuery = useQuery({
     ...trpc.stamps.visit.queryOptions({ visitId: visitId ?? '' }),
@@ -106,13 +122,51 @@ export function StampDryScreen(): ReactNode {
     );
   }
 
+  const openPhotoPicker = () => photoInputRef.current?.click();
+
+  const onPhotoPicked = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    // Reset so choosing the same file again still fires `change`.
+    input.value = '';
+    if (file === undefined) return;
+    setUploadingPhoto(true);
+    try {
+      await uploadPlacePhoto(visit.placeId, file);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() }),
+        queryClient.invalidateQueries({ queryKey: trpc.places.photos.queryKey() }),
+      ]);
+      setToast('已新增照片');
+    } catch (error) {
+      setToast(error instanceof PhotoUploadError ? error.message : '照片上傳失敗，請再試一次');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   return (
     <div className="bm-dry-ui" data-visit-id={visit.visitId}>
       <StampDryView
         visit={visit}
         reducedMotion={reduced}
         onDone={() => void navigate('/', { replace: true })}
+        onAddPhoto={openPhotoPicker}
+        uploading={uploadingPhoto}
       />
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        data-testid="stamp-dry-photo-input"
+        hidden
+        onChange={onPhotoPicked}
+      />
+      {toast === null ? null : (
+        <div className="bm-toast" role="status">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

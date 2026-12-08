@@ -232,6 +232,8 @@ export const eventHandlers: EventHandlers = {
   },
   'place.changed': (queryClient, event) => {
     void queryClient.invalidateQueries({ queryKey: placesKey('get') });
+    // §21.5: a photo upload, deletion or third-report hide changes the viewer.
+    void queryClient.invalidateQueries({ queryKey: placesKey('photos') });
     if (!LIST_CHANGING.has(event.what)) return;
     for (const procedure of ['nearby', 'forMap', 'picks', 'search']) {
       void queryClient.invalidateQueries({ queryKey: placesKey(procedure) });
