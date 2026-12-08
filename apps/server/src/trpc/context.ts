@@ -15,9 +15,12 @@ import type { SmsAdapter } from '../auth/sms';
 import type { DbHandle } from '../db';
 import type { JobRunner } from '../jobs/runner';
 import type { PresenceStore } from '../presence/store';
+import type { MediaStore } from '../photos/media-store';
 import type { EventHub } from '../realtime/hub';
+import type { RoutingProvider } from '../routing/provider';
 import type { AppKeys } from '../secrets';
 import type { FriendSearchLimiter } from '../social/friend-search-limiter';
+import type { VisitService } from '../visits/service';
 
 /** Per-request context shared by every procedure. */
 export interface Context {
@@ -41,6 +44,12 @@ export interface Context {
   mockWorld?: boolean;
   /** The generic job runner (meal deadlines, window close, invite expiry). */
   jobs?: JobRunner;
+  /** Visits/stamps service; absent only in hand-built test contexts. */
+  visits?: VisitService;
+  /** Photo media store; absent only in hand-built test contexts. */
+  media?: MediaStore;
+  /** Walking-route provider; absent only in hand-built test contexts. */
+  routing?: RoutingProvider;
   /** Auth wiring; absent only in hand-built test contexts. */
   sms?: SmsAdapter;
   sessions?: SessionStore;
@@ -61,6 +70,9 @@ export interface CreateContextDeps {
   /** `MOCK_WORLD`; absent means on. */
   mockWorld?: boolean;
   jobs?: JobRunner;
+  visits?: VisitService;
+  media?: MediaStore;
+  routing?: RoutingProvider;
   sms: SmsAdapter;
   otpPepper: string;
   otpFixedCode: string | null;
@@ -94,6 +106,9 @@ export function createContextFactory(deps: CreateContextDeps) {
       keys: deps.keys,
       mockWorld: deps.mockWorld,
       jobs: deps.jobs,
+      visits: deps.visits,
+      media: deps.media,
+      routing: deps.routing,
       sms: deps.sms,
       sessions: deps.sessionStore,
       otpPepper: deps.otpPepper,

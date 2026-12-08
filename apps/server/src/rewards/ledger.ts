@@ -302,3 +302,25 @@ export function auditLedgerCaches(h: DbHandle): LedgerCacheMismatch[] {
   }
   return mismatches;
 }
+
+export class InsufficientBitesError extends Error {
+  constructor(message = 'insufficient bites') {
+    super(message);
+    this.name = 'InsufficientBitesError';
+  }
+}
+
+export interface SpendInput {
+  userId: string;
+  amount: number;
+  reason: 'purchase';
+  refType: string;
+  refId: string;
+  now: number;
+}
+
+export function spendInTx(tx: Tx, input: SpendInput): { balance: number } {
+  void tx;
+  void input;
+  throw new Error('not implemented: spendInTx');
+}

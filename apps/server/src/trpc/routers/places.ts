@@ -8,6 +8,7 @@ import { mergeRouters, publicProcedure, router } from '../init';
 import { placesBrowseRouter } from './places-browse';
 import { placesContribRouter } from './places-contrib';
 import { placesDiceRouter } from './places-dice';
+import { placesPhotosRouter } from './places-photos';
 import { placesSearchRouter } from './places-search';
 
 const bboxInput = z.object({
@@ -173,4 +174,5 @@ export const placesRouter = mergeRouters(
   placesSearchRouter,
   placesDiceRouter,
   placesContribRouter,
+  placesPhotosRouter,
 );

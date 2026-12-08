@@ -310,6 +310,8 @@ export const NAV_ENTER_FIX_SPAN_MS = 5_000;
 export const DWELL_MS = 180_000;
 /** Tick interval for dwelling visits. */
 export const DWELL_TICK_MS = 5_000;
+/** Server ticker interval for dwelling visits (≤ `DWELL_TICK_MS`). */
+export const VISIT_TICKER_MS = 1_000;
 /** A fix gap this long voids the visit. */
 export const GAP_LIMIT_MS = 120_000;
 /** Continuous time outside the exit radius that voids the visit. */
@@ -332,6 +334,8 @@ export const REROUTE_MIN_INTERVAL_MS = 20_000;
 export const ROUTE_CACHE_DECIMALS = 4;
 /** Route cache lifetime. */
 export const ROUTE_CACHE_TTL_MS = 10 * 60_000;
+/** Maximum `nav.route` calls per user per minute. */
+export const NAV_ROUTE_RATE_PER_MIN = 30;
 
 // §11 ETAs, 成局, reliability
 /** 成局 window opens this long before `meet_at`. */
@@ -700,6 +704,14 @@ export const PHOTO_CLIENT_MAX_DIMENSION_PX = 1_600;
 export const PHOTO_MAX_BYTES = 2_097_152;
 /** Newest photos shown on a place card. */
 export const PHOTO_CARD_COUNT = 3;
+/** Distinct reports that hide a place photo. */
+export const PHOTO_REPORT_HIDE_COUNT = 3;
+/** WebP encoding quality for uploaded photos. */
+export const PHOTO_WEBP_QUALITY = 80;
+/** Maximum input pixel count accepted for photo uploads. */
+export const PHOTO_MAX_INPUT_PIXELS = 40_000_000;
+/** Cache-Control max-age for immutable served media, in seconds. */
+export const MEDIA_CACHE_MAX_AGE_S = 31_536_000;
 /** A place's creator may remove it this long after creating it. */
 export const PLACE_REMOVE_WINDOW_MS = DAY_MS;
 /** Comments per `places.comments` page. */

@@ -7,7 +7,10 @@ import {
   FRIEND_SEARCH_IP_MAX,
   FRIEND_SEARCH_IP_WINDOW_MS,
   normalizePhone,
+  PHOTO_CONTENT_TYPES,
+  PHOTO_MAX_BYTES,
   TRPC_MAX_PARAM_LENGTH,
+  VISIT_TICKER_MS,
   type Clock,
 } from '@bitemap/shared';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
@@ -30,18 +33,22 @@ import {
 import { DevSmsAdapter, type SmsAdapter } from './auth/sms';
 import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
+import { DEFAULT_DATA_DIR, expandHome } from './db/paths';
 import { createJobRunner, type JobRunner } from './jobs/runner';
 import { registerMealJobs } from './meals/jobs';
 import { registerLedgerAuditJob } from './rewards/audit-job';
 import { createMockDriver, type MockDriver } from './mock/driver';
+import { DiskMediaStore, type MediaStore } from './photos/media-store';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
+import type { RoutingProvider } from './routing/provider';
 import { DEV_APP_SECRET, deriveAppKeys } from './secrets';
 import { FriendSearchLimiter } from './social/friend-search-limiter';
 import { pairKey } from './social/relations';
 import { createContextFactory } from './trpc/context';
 import { appRouter } from './trpc/root';
+import { VisitService } from './visits/service';
 
 export interface BuildAppOptions {
   logger?: FastifyServerOptions['logger'];
@@ -80,6 +87,12 @@ export interface BuildAppOptions {
    * caller calls `runDue`, `auto` also boots and polls on ready.
    */
   jobs?: 'manual' | 'auto';
+  /** Walking-route provider (WP5.1); optional. */
+  routing?: RoutingProvider;
+  /** Photo media store; defaults to `DiskMediaStore` under the data dir. */
+  media?: MediaStore;
+  /** Dwelling-visit ticker mode: `manual` (default) or `auto`. */
+  visitTicker?: 'auto' | 'manual';
 }
 
 declare module 'fastify' {
@@ -88,6 +101,8 @@ declare module 'fastify' {
     mockDriver: MockDriver | null;
     /** The generic job runner (always present; polling only in `auto`). */
     jobs: JobRunner;
+    /** The visits/stamps service (always present). */
+    visits: VisitService;
   }
 }
 
@@ -140,6 +155,31 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobsMode = opts.jobs ?? 'manual';
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
+
+  const visits = new VisitService({ h, hub, clock });
+  app.decorate('visits', visits);
+  try {
+    visits.recover(clock.now());
+  } catch (err) {
+    app.log.warn({ err }, 'visits.recover failed');
+  }
+  if ((opts.visitTicker ?? 'manual') === 'auto') {
+    const visitTimer = setInterval(() => {
+      try {
+        visits.tickAll(clock.now());
+      } catch (err) {
+        app.log.error({ err }, 'visits.tickAll failed');
+      }
+    }, VISIT_TICKER_MS);
+    visitTimer.unref();
+    app.addHook('onClose', () => {
+      clearInterval(visitTimer);
+    });
+  }
+
+  const dataDir = expandHome(process.env.DATA_DIR?.trim() || DEFAULT_DATA_DIR);
+  const media = opts.media ?? new DiskMediaStore(join(dataDir, 'media'));
+  const routing = opts.routing;
   registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
   registerLedgerAuditJob(jobs, { h, clock, log: app.log });
   if (jobsMode === 'auto') {
@@ -260,6 +300,36 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       .send(JSON.stringify(payload));
   });
 
+  // §21.5 photo upload (raw image body, not multipart) — stub until WP5.8.
+  void app.register((photoScope, _opts, done) => {
+    for (const mime of PHOTO_CONTENT_TYPES) {
+      photoScope.addContentTypeParser(
+        mime,
+        { parseAs: 'buffer', bodyLimit: PHOTO_MAX_BYTES },
+        (_req, body, parseDone) => {
+          parseDone(null, body);
+        },
+      );
+    }
+
+    photoScope.post('/api/places/:id/photos', { bodyLimit: PHOTO_MAX_BYTES }, (req, reply) => {
+      const token = readCookie(req.headers.cookie, SESSION_COOKIE);
+      const session = token === undefined ? null : sessionStore.lookup(token);
+      if (session === null) {
+        return reply
+          .code(401)
+          .send({ statusCode: 401, error: 'Unauthorized', message: 'Authentication required' });
+      }
+      return reply.code(501).send({ error: 'not implemented' });
+    });
+    done();
+  });
+
+  // §21.5 served media — stub until WP5.8.
+  app.get('/media/:file', (_req, reply) => {
+    return reply.code(501).send({ error: 'not implemented' });
+  });
+
   if (devAuth) {
     registerDevRoutes(app, { hub, sessionStore, cookieSecure, h, clock, sms, presence });
   }
@@ -278,6 +348,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         keys,
         mockWorld,
         jobs,
+        visits,
+        media,
+        routing,
         sms,
         otpPepper,
         otpFixedCode,

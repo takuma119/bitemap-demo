@@ -13,13 +13,16 @@ import { guestRouter } from './routers/guest';
 import { intentsRouter } from './routers/intents';
 import { mealsRouter } from './routers/meals';
 import { meRouter } from './routers/me';
+import { navRouter } from './routers/nav';
 import { peopleRouter } from './routers/people';
 import { placesRouter } from './routers/places';
 import { preciseRouter } from './routers/precise';
 import { presenceRouter } from './routers/presence';
 import { requestsRouter } from './routers/requests';
 import { safetyRouter } from './routers/safety';
+import { stampsRouter } from './routers/stamps';
 import { townsRouter } from './routers/towns';
+import { wardrobeRouter } from './routers/wardrobe';
 
 const streamInput = z
   .object({
@@ -150,6 +153,9 @@ export const appRouter = router({
   safety: safetyRouter,
   places: placesRouter,
   bites: bitesRouter,
+  nav: navRouter,
+  stamps: stampsRouter,
+  wardrobe: wardrobeRouter,
   demo: demoRouter,
   events: router({
     stream: guestOrUserProcedure.input(streamInput).subscription(async function* ({

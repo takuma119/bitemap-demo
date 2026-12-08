@@ -104,12 +104,14 @@ describe('presence.update', () => {
 
     const near = await update(rig, cookie, GATE);
     expect(near.statusCode).toBe(200);
-    expect(near.json()).toEqual({ result: { data: { townId: townId(rig), inTown: true } } });
+    expect(near.json()).toEqual({
+      result: { data: { townId: townId(rig), inTown: true, visit: null } },
+    });
 
     rig.clock.advance(5_000);
     const far = await update(rig, cookie, TAIPEI);
     expect(far.statusCode).toBe(200);
-    expect(far.json()).toEqual({ result: { data: { townId: null, inTown: false } } });
+    expect(far.json()).toEqual({ result: { data: { townId: null, inTown: false, visit: null } } });
   });
 
   it('accepts at most one update per five seconds', async () => {

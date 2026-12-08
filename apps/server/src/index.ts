@@ -53,6 +53,7 @@ const app = buildApp({
   mockWorld: env.mockWorld,
   mockDriver: env.mockDriver ? 'auto' : 'off',
   jobs: 'auto',
+  visitTicker: 'auto',
 });
 
 let closing = false;

@@ -534,6 +534,17 @@ export const meRouter = router({
     }
 
     ctx.presence.remove(ctx.userId);
+    if (ctx.visits !== undefined) {
+      try {
+        ctx.visits.forget(ctx.userId);
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('not implemented')) {
+          ctx.req.log.debug({ err: error }, 'visits.forget stub');
+        } else {
+          throw error;
+        }
+      }
+    }
     const token = readCookie(ctx.req.headers.cookie, SESSION_COOKIE);
     if (token !== undefined) ctx.sessions?.delete(token);
     ctx.res.setCookie(SESSION_COOKIE, '', {
