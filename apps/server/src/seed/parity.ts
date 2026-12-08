@@ -42,6 +42,7 @@ import { seedParityMe } from './parity-me';
 import { seedParityMeals } from './parity-meals';
 import { seedParityMealsDeck } from './parity-meals-deck';
 import { seedParityMealsTable } from './parity-meals-table';
+import { seedParityRank } from './parity-rank';
 import { seedParitySafety } from './parity-safety';
 import { seedParityWardrobe } from './parity-wardrobe';
 import { SCHOOL, TOWN } from '../../seed/town';
@@ -1156,6 +1157,8 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
 
     // WP2.4 browse parity: friend stamps and nearby intents (add rows only).
     seedParityBrowse(tx, PARITY_NOW_MS);
+    // WP5.7 rank parity: equal stamps_7d >= 3 and revisit-ordered scores.
+    seedParityRank(tx);
 
     // WP3.5 friends parity: 一起吃過 counts and the co-arrival suggestion.
     // Off by default: the committed seed test reproduces exactly kit.js's

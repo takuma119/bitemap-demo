@@ -13,6 +13,7 @@ import { ONBOARDING_SCREENS } from '../screens/onboarding';
 import { isParity } from '../screens/onboarding/parity';
 import { PEOPLE_SCREENS } from '../screens/people';
 import { PlaceEditScreen } from '../screens/places/PlaceEditScreen';
+import { RankScreen } from '../screens/rank/RankScreen';
 import { STAMP_SCREENS } from '../screens/stamps';
 import { PlaceNewScreen } from '../screens/places/PlaceNewScreen';
 import { PlacePinScreen } from '../screens/places/PlacePinScreen';
@@ -103,6 +104,13 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
     return (
       <ScreenBoundary>
         <StampBody />
+      </ScreenBoundary>
+    );
+  }
+  if (screen.id === 'rank') {
+    return (
+      <ScreenBoundary>
+        <RankScreen />
       </ScreenBoundary>
     );
   }
