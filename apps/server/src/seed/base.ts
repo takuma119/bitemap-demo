@@ -76,6 +76,14 @@ export function seedBase(h: DbHandle): void {
     })
     .run();
 
+  seedItemCatalog(h);
+}
+
+/**
+ * The wardrobe catalog is static reference data (no generated ids): any DB that
+ * can grant or read owned items needs it before `user_items` rows can exist.
+ */
+export function seedItemCatalog(h: DbHandle): void {
   h.db
     .insert(items)
     .values(

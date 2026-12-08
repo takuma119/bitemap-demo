@@ -68,9 +68,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
  * Downscales to `PHOTO_CLIENT_MAX_DIMENSION_PX` and re-encodes to WebP. Any
  * decode/encode failure returns `null`, and the caller uses the original file.
  */
-async function resize(
-  file: File,
-): Promise<{ blob: Blob; contentType: PhotoContentType } | null> {
+async function resize(file: File): Promise<{ blob: Blob; contentType: PhotoContentType } | null> {
   try {
     if (typeof createImageBitmap !== 'function') return null;
     const bitmap = await createImageBitmap(file);

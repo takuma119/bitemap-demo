@@ -160,7 +160,9 @@ export function StampDryScreen(): ReactNode {
         accept="image/jpeg,image/png,image/webp"
         data-testid="stamp-dry-photo-input"
         hidden
-        onChange={onPhotoPicked}
+        onChange={(event) => {
+          void onPhotoPicked(event);
+        }}
       />
       {toast === null ? null : (
         <div className="bm-toast" role="status">

@@ -630,7 +630,9 @@ export function MapPlaceSheet() {
         accept="image/jpeg,image/png,image/webp"
         data-testid="place-photo-input"
         hidden
-        onChange={onPhotoPicked}
+        onChange={(event) => {
+          void onPhotoPicked(event);
+        }}
       />
 
       {toast === null ? null : (

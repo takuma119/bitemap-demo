@@ -92,12 +92,15 @@ beforeEach(() => {
   // `useSession` reads the plain auth endpoint; keep the viewer signed in.
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        result: { data: { userId: 'u1', role: 'user', onboardingDone: true } },
+    vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            result: { data: { userId: 'u1', role: 'user', onboardingDone: true } },
+          }),
       }),
-    })),
+    ),
   );
 });
 

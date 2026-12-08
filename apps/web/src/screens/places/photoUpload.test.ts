@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PlacePhoto } from '@bitemap/shared';
 
-import { PhotoUploadError, photoErrorZh, preparePhotoUpload, uploadPlacePhoto } from './photoUpload';
+import {
+  PhotoUploadError,
+  photoErrorZh,
+  preparePhotoUpload,
+  uploadPlacePhoto,
+} from './photoUpload';
 
 const PHOTO: PlacePhoto = {
   id: '01900000-0000-7000-8000-000000000001',
@@ -22,7 +27,7 @@ function jsonResponse(status: number, body: unknown): Response {
   return {
     ok: status >= 200 && status < 300,
     status,
-    json: async () => body,
+    json: () => Promise.resolve(body),
   } as unknown as Response;
 }
 
@@ -80,7 +85,7 @@ describe('preparePhotoUpload', () => {
 
 describe('uploadPlacePhoto', () => {
   it('posts the raw body with its content type and returns the parsed photo', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(201, { photo: PHOTO }));
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(201, { photo: PHOTO })));
     vi.stubGlobal('fetch', fetchMock);
     const file = jpegFile();
 
@@ -103,7 +108,7 @@ describe('uploadPlacePhoto', () => {
   ])('maps HTTP %i to the %s code and its Chinese copy', async (status, code) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse(status, { error: code })),
+      vi.fn(() => Promise.resolve(jsonResponse(status, { error: code }))),
     );
     await expect(uploadPlacePhoto(PHOTO.placeId, jpegFile())).rejects.toMatchObject({
       name: 'PhotoUploadError',
@@ -115,13 +120,13 @@ describe('uploadPlacePhoto', () => {
   it('uses the generic copy when the error body is not JSON', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({
-        ok: false,
-        status: 502,
-        json: async () => {
-          throw new Error('not json');
-        },
-      })),
+      vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 502,
+          json: () => Promise.reject(new Error('not json')),
+        }),
+      ),
     );
     await expect(uploadPlacePhoto(PHOTO.placeId, jpegFile())).rejects.toMatchObject({
       code: undefined,

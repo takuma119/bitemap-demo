@@ -5,6 +5,7 @@ import type { PlaceStatus } from '../db/enums';
 import { createUserWithProfile } from '../db/test-fixtures';
 import { createRuntimeIds } from '../ids';
 import { PresenceStore } from '../presence/store';
+import { seedItemCatalog } from '../seed/base';
 import type { ServerEvent } from '../realtime/events';
 import { EventHub } from '../realtime/hub';
 import type { Context } from '../trpc/context';
@@ -156,6 +157,8 @@ let placeSeq = 0;
 
 export function createVisitsRig(initialNow = BASE_NOW): VisitsRig {
   const h = createTestDb();
+  // Stamp effects grant wardrobe unlocks; user_items FKs need the catalog.
+  seedItemCatalog(h);
   const clock = createMutableClock(initialNow);
   const hub = new CapturingEventHub({ clock });
   const ids = createRuntimeIds(clock);
