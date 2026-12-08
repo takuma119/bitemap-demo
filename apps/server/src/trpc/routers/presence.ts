@@ -125,11 +125,10 @@ export const presenceRouter = router({
             now,
           );
         } catch (error) {
-          if (error instanceof Error && error.message.startsWith('not implemented')) {
-            ctx.req.log.debug({ err: error }, 'visits.onFix stub');
-          } else {
-            throw error;
+          if (typeof ctx.req.log.error === 'function') {
+            ctx.req.log.error({ err: error }, 'visits.onFix failed');
           }
+          visit = null;
         }
       }
 

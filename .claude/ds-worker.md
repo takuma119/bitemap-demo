@@ -159,3 +159,10 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Never start a second Playwright run in the same checkout while one is running, even on other ports: every run wipes that checkout's `e2e/test-results/` at start, and the first run then dies on a missing trace file (ENOENT under `.playwright-artifacts-*`). Parallel e2e needs separate worktrees.
 - At `--workers=3` the load-sensitive timing checks in `meal-deck.spec.ts` (next card ≤ 420 ms, roulette skew ≤ 500 ms) and the map-dice parity screenshots (30 s) can fail under CPU contention and pass alone at `--workers=1`. Re-run a failure alone before treating it as a regression.
 - The parity world is shared by every parity seed: data seeded for one screen (e.g. WP4.4's decided meals at 巷口咖哩 12:10) shows up on others (the map-half row's 「4 人想約飯 12:10」). Before adding parity rows, check which other parity screens read the same tables (places, meals, intents, ledger).
+
+## Known pitfalls (Phase 5 batch A)
+
+- Test writers: smoke-run every fixture helper once on a fresh `createTestDb()` before handing over (a test that calls each insert helper with its defaults). Three frozen WP5 fixtures violated CHECKs the stubs never reached: `places.source 'seed'` (allowed: mock|user|admin), `visits.method 'button'` (auto|manual), `meals.mode 'decide'` (swipe|fixed). Read the enum in `apps/server/src/db/enums.ts` for every literal you write.
+- Test writers: verify a generated test input actually carries the property under test. sharp's `withExif({IFD0:{Orientation:'6'}})` produced orientation 1; use `.withMetadata({ orientation: 6 })` for an oriented fixture, and assert the fixture's own metadata first.
+- Strangers see a fix only ≥ 10 min old (`rules.md` §3.2): tests that expect ghosts must record fixes at `now − 11 min` with a mutable clock, then snapshot at `now`.
+- `nav.route` coordinates stay out of logs via `PRIVATE_TRPC_PROCEDURES` in `apps/server/src/app.ts`; add any new query that takes coordinates there.
