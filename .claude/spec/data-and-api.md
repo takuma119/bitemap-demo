@@ -143,7 +143,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `passport({townId})` U → `{stamped, total, recent[], gear[{cuisine, count, need:3, hat, unlocked}]}` · `history({cursor})` U
 
 **bites**
-- `summary()` U → `{balance, today, cap:100, streak, checkedInToday, rules[]}` · `checkIn()` U → `{credited, streakIndex}` · `ledger({cursor})` U
+- `summary()` U → `{balance, today, cap:100, streak, checkedInToday, nextCheckinBites, rules[{key, bites, note}]}` · `checkIn()` U → `{credited, streakIndex, already}` · `ledger({cursor, limit≤50})` U → own `bites` rows, newest first (keyset on created_at, id). Shapes: `packages/shared/src/bites-api.ts` (WP5.4).
 
 **wardrobe**
 - `catalog()` U → items with owned, equipped, price, unlock progress · `buy({itemId})` U · `equip({species?, colour?, hat?|null, acc?|null})` U

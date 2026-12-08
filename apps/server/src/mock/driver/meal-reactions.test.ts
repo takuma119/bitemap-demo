@@ -343,7 +343,10 @@ describe('B. Open-table approval (§20.3)', () => {
     const leaveReqAt = rig.clock.now();
     await mutate(rig, cookie, 'meals.requestJoin', { id: leaveTable.id });
     await rig.app.mockDriver!.tick();
-    await mutate(rig, cookie, 'meals.leave', { id: leaveTable.id });
+    // No withdraw procedure exists (§8.9: a requester gets 404 from meals.leave), so end the request directly.
+    h.sqlite
+      .prepare(`UPDATE meal_members SET status = 'left' WHERE meal_id = ? AND member_key = ?`)
+      .run(leaveTable.id, `u:${userId}`);
 
     await tickAt(rig, leaveReqAt + max + 1_000);
     expect(mealMemberStatus(h, leaveTable.id, userId)).toBe('left');

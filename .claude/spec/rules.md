@@ -343,6 +343,13 @@ Append-only, idempotent (unique user, currency, reason, ref). `bites_balance` an
 
 Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in, else 1; after 7 it cycles to 1.
 
+**As built (WP5.4, lead 2026-12-08).** `apps/server/src/rewards/`. Every Bites/XP credit goes through `earn(h, input)` (its own IMMEDIATE transaction) or `earnInTx(tx, input)` (inside the caller's); callers pass `reason`, `refType`, `refId`, `now` (and `streakIndex` for check-in) and the §12.2 amounts come from the shared constants.
+- Each Bites-earning event writes one `bites` row, even when the credit is 0; `capped = credited < amount`. The 5th and later stamp of a Taipei day credits 0 Bites (capped) and still 30 XP. XP rows are never capped. A currency whose amount is 0 writes no row (levelup and welcome have no XP row).
+- A repeat of (user, currency, reason, refType, refId) writes nothing and returns the stored amounts with `duplicate: true`. `profiles.bites_balance` and `total_xp` are incremented in the same transaction, never set.
+- 「今天已賺」 = `bitesEarnedToday` (positive Bites today from the capped reasons only). 我的's card 「今天 +{n}」 (`me.get`) still counts every positive Bites credit today, including the welcome gift.
+- `checkIn` → `{credited, streakIndex, already}`; a repeat the same day returns `already: true`, credited 0. `summary.streak` = today's index if checked in today, else yesterday's index if yesterday has a row, else 0. The screen shows 「連續第 n 天」 with n = `checkedInToday ? streak : streak % 7 + 1` (v5: 4 done + today = 第 5 天).
+- Nightly job `ledger.audit` at 04:00 Taipei (dedupe `ledger.audit:<day>`) logs every cache ≠ sum mismatch and never edits balances. The starter pack's welcome gift goes through `earnInTx`.
+
 ### 12.5 XP, levels, titles
 
 - `xpToNext(L) = 50·L + 450` (Lv.12 → 1,050, matching v5's 820/1,050). Level up → +100 Bites, level items (§12.6), `rewards.levelUp` event.
