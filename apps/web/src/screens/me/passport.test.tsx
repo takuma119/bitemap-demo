@@ -1,5 +1,5 @@
 import type { AppRouter } from '@bitemap/server';
-import type { StampsPassportOutput } from '@bitemap/shared';
+import { PASSPORT_PAGE_SIZE, type StampsPassportOutput } from '@bitemap/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, type TRPCLink } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
@@ -96,9 +96,10 @@ describe('PassportScreen', () => {
     const emptyCells = container.querySelectorAll('.bm-passport-empty');
     expect(filledCells).toHaveLength(recent.length);
     const expectedEmpties =
-      recent.length % PASSPORT_GRID_COLS === 0
-        ? 0
-        : PASSPORT_GRID_COLS - (recent.length % PASSPORT_GRID_COLS);
+      Math.max(
+        PASSPORT_PAGE_SIZE,
+        Math.ceil(recent.length / PASSPORT_GRID_COLS) * PASSPORT_GRID_COLS,
+      ) - recent.length;
     expect(emptyCells).toHaveLength(expectedEmpties);
     expect((filledCells.length + emptyCells.length) % PASSPORT_GRID_COLS).toBe(0);
 

@@ -1,5 +1,6 @@
 import {
   ITEM_CATALOG,
+  PASSPORT_PAGE_SIZE,
   okOutput,
   stampsCommentInput,
   stampsCommentOutput,
@@ -28,8 +29,6 @@ import type { VisitService } from '../../visits/service';
 import { readUnlockProgress } from '../../wardrobe/unlocks';
 import type { Context } from '../context';
 import { router, userProcedure } from '../init';
-
-const PASSPORT_RECENT_LIMIT = 24;
 
 interface PassportCursor {
   countedAt: number;
@@ -213,7 +212,7 @@ export const stampsRouter = router({
         ctx.h,
         ctx.userId,
         input.townId,
-        PASSPORT_RECENT_LIMIT,
+        PASSPORT_PAGE_SIZE,
         null,
       );
 
@@ -237,14 +236,16 @@ export const stampsRouter = router({
             readonly cuisine: CuisineKey;
           };
         } => item.kind === 'hat' && item.unlock?.kind === 'cuisine_stamps',
-      ).map((item) => ({
-        cuisine: item.unlock.cuisine,
-        count: progress.cuisineStamps.get(item.unlock.cuisine) ?? 0,
-        need: item.unlock.count,
-        hatItemId: item.id,
-        hatName: item.zh,
-        unlocked: owned.has(item.id),
-      }));
+      )
+        .map((item) => ({
+          cuisine: item.unlock.cuisine,
+          count: progress.cuisineStamps.get(item.unlock.cuisine) ?? 0,
+          need: item.unlock.count,
+          hatItemId: item.id,
+          hatName: item.zh,
+          unlocked: owned.has(item.id),
+        }))
+        .sort((a, b) => b.count - a.count);
 
       return {
         areaName: town.districtLabel,
@@ -260,7 +261,7 @@ export const stampsRouter = router({
     .input(stampsHistoryInput)
     .output(stampsHistoryOutput)
     .query(({ ctx, input }) => {
-      const limit = input.limit ?? PASSPORT_RECENT_LIMIT;
+      const limit = input.limit ?? PASSPORT_PAGE_SIZE;
       const cursor = input.cursor !== undefined ? decodePassportCursor(input.cursor) : null;
       return queryPassportHistory(ctx.h, ctx.userId, input.townId, limit, cursor);
     }),

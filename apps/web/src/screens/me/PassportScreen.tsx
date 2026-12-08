@@ -1,5 +1,5 @@
 /** 美食護照 (WP5.5): town progress, paginated stamp grid and cuisine gear. */
-import { CUISINES, type CuisineKey, type PassportStamp } from '@bitemap/shared';
+import { CUISINES, PASSPORT_PAGE_SIZE, type CuisineKey, type PassportStamp } from '@bitemap/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -9,11 +9,10 @@ import { Page, foodIconUrl } from '../../ui';
 
 export const PASSPORT_GRID_COLS = 6;
 
-/** Number of dashed empty cells needed to fill the last row (one full row when empty). */
+/** Number of dashed empty cells needed to fill at least PASSPORT_PAGE_SIZE and complete the last row. */
 export function passportEmptySlots(count: number, cols = PASSPORT_GRID_COLS): number {
-  if (count === 0) return cols;
-  const rem = count % cols;
-  return rem === 0 ? 0 : cols - rem;
+  const totalCells = Math.max(PASSPORT_PAGE_SIZE, Math.ceil(count / cols) * cols);
+  return totalCells - count;
 }
 
 function cuisineLabel(key: CuisineKey): string {

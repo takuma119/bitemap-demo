@@ -308,6 +308,8 @@ export const ENTER_FIX_CLUSTER_M = 25;
 export const NAV_ENTER_FIX_SPAN_MS = 5_000;
 /** Time in the place before a visit is counted. */
 export const DWELL_MS = 180_000;
+/** Stamps per page on 美食護照 (5 rows of 6 cells, matching v5). */
+export const PASSPORT_PAGE_SIZE = 30;
 /** Tick interval for dwelling visits. */
 export const DWELL_TICK_MS = 5_000;
 /** Server ticker interval for dwelling visits (≤ `DWELL_TICK_MS`). */
