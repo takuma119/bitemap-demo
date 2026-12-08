@@ -8,6 +8,7 @@
  */
 import {
   HOUR_MS,
+  MEAL_MEET_STEP_MS,
   MINUTE_MS,
   MOCK_APPROVAL_MAX_MS,
   MOCK_APPROVAL_MIN_MS,
@@ -95,7 +96,7 @@ async function createSwipeMeal(
   } = {},
 ): Promise<MealCreateOutput> {
   return mutate<MealCreateOutput>(rig, cookie, 'meals.create', {
-    meetAt: rig.clock.now() + 2 * HOUR_MS,
+    meetAt: Math.ceil((rig.clock.now() + 2 * HOUR_MS) / MEAL_MEET_STEP_MS) * MEAL_MEET_STEP_MS,
     meet: { spotId: firstSpotId(h) },
     mode: opts.mode ?? 'swipe',
     placeId: opts.placeId,
@@ -241,9 +242,7 @@ describe('A. Invite → join (§20.3)', () => {
     const expiredMeal = await createSwipeMeal(rig, cookie, [azhe.userId]);
     const expireInv = inviteRowFor(expiredMeal.id, azhe.userId);
     await rig.app.mockDriver!.tick();
-    h.sqlite
-      .prepare(`UPDATE meal_invites SET expires_at = ? WHERE id = ?`)
-      .run(rig.clock.now() - 1, expireInv.id);
+    h.sqlite.prepare(`UPDATE meal_invites SET status = 'expired' WHERE id = ?`).run(expireInv.id);
     await tickAt(rig, expireInv.createdAt + max + 1_000);
     expect(mealMemberStatus(h, expiredMeal.id, azhe.userId)).toBeNull();
     expect(reactJobsByKey(h, `mealJoin:${expireInv.id}`)[0]?.status).toBe('done');
@@ -324,10 +323,10 @@ describe('B. Open-table approval (§20.3)', () => {
     const mei = personaByHandle(h, 'xiaomei');
     h.sqlite
       .prepare(
-        `INSERT INTO meal_members (meal_id, member_key, role, status, joined_at, created_at)
-         VALUES (?, ?, 'member', 'joined', ?, ?)`,
+        `INSERT INTO meal_members (meal_id, member_key, user_id, role, status, joined_at, created_at)
+         VALUES (?, ?, ?, 'member', 'joined', ?, ?)`,
       )
-      .run(fullTable.id, `u:${mei.userId}`, rig.clock.now(), rig.clock.now());
+      .run(fullTable.id, `u:${mei.userId}`, mei.userId, rig.clock.now(), rig.clock.now());
 
     await tickAt(rig, reqAt + max + 1_000);
     expect(mealMemberStatus(h, fullTable.id, userId)).toBe('requested');
