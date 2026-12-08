@@ -50,16 +50,19 @@ import type { JobRunner } from '../../jobs/runner';
 import { slotForMinute } from '../../places/browse';
 import type { PresenceStore } from '../../presence/store';
 import type { EventHub } from '../../realtime/hub';
+import type { RoutingProvider } from '../../routing/provider';
 import type { deriveAppKeys } from '../../secrets';
 import { dmKey } from '../../social/relations';
 import type { Context } from '../../trpc/context';
 import { appRouter } from '../../trpc/root';
+import type { VisitService } from '../../visits/service';
 import {
   MEAL_DELAY_RANGES,
   executeMealJob,
   scanMealTriggers,
   type MealReactPayload,
 } from './meal-reactions';
+import { MealWalkRunner } from './meal-walks';
 import {
   buildItinerary,
   hashString,
@@ -79,6 +82,8 @@ export interface MockDriverOptions {
   presence: PresenceStore;
   keys: ReturnType<typeof deriveAppKeys>;
   jobs?: JobRunner;
+  visits?: VisitService;
+  routing?: RoutingProvider;
   mockWorld: boolean;
   /** Defaults to `MOCK_DRIVER_SEED`. */
   seed?: number;
@@ -227,7 +232,18 @@ function pickLine(pool: readonly string[], key: string): string {
 
 /** Creates the in-process mock-world driver. */
 export function createMockDriver(options: MockDriverOptions): MockDriver {
-  const { h, clock, hub, presence, keys, jobs: jobRunner, mockWorld, log } = options;
+  const {
+    h,
+    clock,
+    hub,
+    presence,
+    keys,
+    jobs: jobRunner,
+    visits,
+    routing,
+    mockWorld,
+    log,
+  } = options;
   const seed = options.seed ?? MOCK_DRIVER_SEED;
 
   let running = false;
@@ -236,6 +252,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
   let staticWorld: StaticWorld | null = null;
   const lastFixAt = new Map<string, number>();
   const itineraries = new Map<string, Itinerary>();
+  const mealWalks = new MealWalkRunner();
 
   function loadWorld(): StaticWorld {
     if (staticWorld !== null) return staticWorld;
@@ -338,6 +355,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     if (!isDaytime(now)) return;
     const world = loadWorld();
     for (const persona of world.strangers) {
+      if (mealWalks.isWalking(persona.userId)) continue;
       const previous = lastFixAt.get(persona.userId);
       if (previous !== undefined && now - previous < MOCK_FIX_INTERVAL_MS) continue;
       recordFix(persona, now);
@@ -475,6 +493,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       clock,
       keys,
       jobs: jobRunner,
+      visits,
       mockWorld,
     };
     return appRouter.createCaller(ctx);
@@ -751,7 +770,10 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     const due = h.sqlite
       .prepare(
         `SELECT id, payload FROM jobs
-          WHERE kind = 'mock.react' AND status = 'pending' AND run_at <= ?
+          WHERE kind = 'mock.react'
+            AND status = 'pending'
+            AND run_at <= ?
+            AND COALESCE(json_extract(payload, '$.kind'), '') != 'mealWalk'
           ORDER BY run_at, id`,
       )
       .all(now) as DbRow[];
@@ -776,6 +798,18 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
   async function tick(): Promise<void> {
     if (!mockWorld) return;
     const now = clock.now();
+    const world = loadWorld();
+    const walkDeps = {
+      h,
+      clock,
+      seed,
+      routing,
+      vertices: world.vertices,
+      callerFor,
+      hasKey,
+    };
+    await mealWalks.scan(walkDeps);
+    await mealWalks.tick(walkDeps);
     advanceMovement(now);
     await topUpIntents(now);
     await topUpOpenTables({
@@ -783,7 +817,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       clock,
       keys,
       seed,
-      strangerIds: loadWorld().strangers.map((s) => s.userId),
+      strangerIds: world.strangers.map((s) => s.userId),
       callerFor,
     });
     scanTriggers();
