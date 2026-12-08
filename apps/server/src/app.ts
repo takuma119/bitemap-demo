@@ -32,6 +32,7 @@ import { offsetClock, realClock, type OffsetClock } from './clock';
 import { createTestDb, type DbHandle } from './db';
 import { createJobRunner, type JobRunner } from './jobs/runner';
 import { registerMealJobs } from './meals/jobs';
+import { registerLedgerAuditJob } from './rewards/audit-job';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { PresenceStore } from './presence/store';
 import { serverEventSchema } from './realtime/events';
@@ -140,6 +141,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
   registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
+  registerLedgerAuditJob(jobs, { h, clock, log: app.log });
   if (jobsMode === 'auto') {
     app.addHook('onReady', () => {
       jobs.start();

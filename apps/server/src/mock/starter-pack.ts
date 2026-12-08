@@ -28,6 +28,7 @@ import { createRuntimeIds } from '../ids';
 import type { MealRow } from '../meals/access';
 import { deckPlacesFor } from '../meals/deck-service';
 import { insertMealJobs } from '../meals/jobs';
+import { earnInTx } from '../rewards/ledger';
 import {
   conversationMembers,
   conversations,
@@ -546,7 +547,13 @@ export function createStarterPack(h: DbHandle, userId: string, clock: Clock): { 
     tx.insert(conversations).values(plan.conversationRows).run();
     tx.insert(conversationMembers).values(plan.conversationMemberRows).run();
     tx.insert(messages).values(plan.messageRows).run();
-    tx.insert(ledger).values(plan.ledgerRows).run();
+    earnInTx(tx, {
+      userId,
+      reason: 'welcome',
+      refType: 'starter_pack',
+      refId: userId,
+      now,
+    });
 
     // Freeze the deck score with the same scorer the deck service uses, and
     // schedule the meal jobs the created meals need (§8.9).
@@ -577,10 +584,7 @@ export function createStarterPack(h: DbHandle, userId: string, clock: Clock): { 
         now,
       );
     }
-    tx.update(profiles)
-      .set({ bitesBalance: 500, totalXp: 0, updatedAt: now })
-      .where(eq(profiles.userId, userId))
-      .run();
+    tx.update(profiles).set({ updatedAt: now }).where(eq(profiles.userId, userId)).run();
 
     return { created: true };
   });
