@@ -172,6 +172,8 @@ export const eventHandlers: EventHandlers = {
     }
   },
   visit: (_queryClient, event) => {
+    // The visit store subscribes to this registry; the router unit test also
+    // dispatches a bare `{ type: 'visit' }` event, which carries no payload.
     if (event.visitId == null || event.placeId == null) return;
     emitVisitUpdate({
       visitId: event.visitId,
@@ -179,10 +181,14 @@ export const eventHandlers: EventHandlers = {
       status: event.status,
       arrivedAt: event.arrivedAt,
       dwellMs: event.dwellMs,
+      countedAt: event.countedAt ?? null,
     });
   },
-  rewards: () => {
-    /* WP5.4: queue reward toasts */
+  rewards: (queryClient) => {
+    // Bites and level progress changed; a stale balance would show on every
+    // screen that reads them. WP5.4 adds the level-up celebration on top.
+    void queryClient.invalidateQueries({ queryKey: [['bites', 'summary']] });
+    void queryClient.invalidateQueries({ queryKey: [['me', 'get']] });
   },
   precise: (queryClient, event) => {
     if (event.type !== 'precise') return;

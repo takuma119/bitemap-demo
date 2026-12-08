@@ -152,8 +152,15 @@ export function tabOf(id: string): TabKey | null {
   return SCREEN_BY_ID.get(id)?.tab ?? null;
 }
 
+/**
+ * The stamp flow's two non-`map-` routes: both are cards over the dimmed map
+ * (`screens.md` stamp / stamp-dry), so the shared map has to stay mounted.
+ */
+const DIM_MAP_SCREENS: ReadonlySet<string> = new Set(['stamp', 'stamp-dry']);
+
 /** True when the screen (or its overlay base) draws the shared map. */
 export function isMapScreen(id: string): boolean {
+  if (DIM_MAP_SCREENS.has(id)) return true;
   let current: ScreenMeta | undefined = SCREEN_BY_ID.get(id);
   const seen = new Set<string>();
   while (current !== undefined && !seen.has(current.id)) {

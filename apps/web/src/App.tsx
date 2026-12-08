@@ -9,6 +9,7 @@ import { ThemeProvider } from './app/theme';
 import { MapHost } from './map/MapHost';
 import { PendingQrAdd } from './screens/friends';
 import { OnboardingProvider } from './screens/onboarding';
+import { VisitWatcher } from './screens/stamps';
 
 // The theme module sets `data-parity` from `?parity=1` before this module runs.
 const PARITY_MODE =
@@ -33,6 +34,7 @@ function MapLayout() {
     <MapHost visible={screenId !== undefined && isMapScreen(screenId)} screenId={screenId}>
       <Outlet />
       <PendingQrAdd />
+      <VisitWatcher />
     </MapHost>
   );
 }

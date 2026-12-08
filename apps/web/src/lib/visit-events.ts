@@ -9,6 +9,10 @@ export interface VisitUpdate {
   status: 'dwelling' | 'counted' | 'voided' | 'skipped';
   arrivedAt: number;
   dwellMs: number;
+  /** `presence.update` knows these; the SSE event does not (WP5.2). */
+  placeName?: string;
+  nav?: boolean;
+  countedAt?: number | null;
 }
 
 type Listener = (visit: VisitUpdate) => void;

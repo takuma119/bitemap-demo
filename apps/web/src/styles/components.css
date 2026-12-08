@@ -3560,6 +3560,149 @@
 .arr-act .b {
   flex: 1 1 0;
 }
+/* WP5.2 arrival/stamp/stamp-dry */
+.bm-arrive-ui,
+.bm-stamp-ui,
+.bm-dry-ui {
+  position: absolute;
+  inset: 0;
+}
+.bm-arrival-switch {
+  align-self: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--c-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.bm-stamp-card,
+.bm-dry-card {
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.bm-stamp-art {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  display: grid;
+  place-items: center;
+}
+.bm-stamp-art svg {
+  position: absolute;
+  inset: 0;
+}
+.bm-stamp-puck {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: var(--c-coral-soft);
+  display: grid;
+  place-items: center;
+}
+.bm-stamp-title,
+.bm-dry-title {
+  font-size: 32px;
+}
+.bm-stamp-meta {
+  margin: -10px 0 0;
+  font-size: 14.5px;
+}
+.bm-stamp-drying {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--c-ink-2);
+}
+.bm-stamp-gear {
+  width: 100%;
+  border: 1.5px dashed var(--c-butter-line);
+  background: var(--c-butter-soft);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-butter-text);
+}
+.bm-stamp-actions {
+  width: 100%;
+}
+.bm-dry-art {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: var(--c-coral-soft);
+  border: 7px solid var(--c-coral-hi);
+  display: grid;
+  place-items: center;
+}
+.bm-dry-check {
+  position: absolute;
+  right: -2px;
+  bottom: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--c-leaf);
+  color: var(--c-on-leaf);
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--c-card);
+}
+.bm-dry-line {
+  margin: -10px 0 0;
+  font-size: 14.5px;
+}
+.bm-dry-tag {
+  height: 30px;
+  font-size: 14px;
+  padding: 0 12px;
+}
+.bm-dry-add-photo {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--c-coral-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+.bm-comment-count {
+  align-self: flex-end;
+  margin-top: -6px;
+  font-size: 12.5px;
+  color: var(--c-ink-2);
+}
+.bm-visit-prompt {
+  position: absolute;
+  top: 212px;
+  left: 0;
+  right: 0;
+  z-index: 26;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.bm-visit-prompt .pill {
+  pointer-events: auto;
+}
+.bm-stamp-toast {
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.bm-voided-sheet .hd-t {
+  white-space: normal;
+}
 
 /* night (v3 town.css .mh-nighthead / .mh-nightnote) */
 .ng-head {

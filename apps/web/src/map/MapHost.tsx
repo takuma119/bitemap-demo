@@ -9,6 +9,7 @@ import { useLocation } from 'react-router';
 import { useForceDark, useTheme } from '../app/theme';
 import { emitVisitUpdate } from '../lib/visit-events';
 import { useTRPC } from '../lib/trpc';
+import { activeVisit, useVisitStore } from '../screens/stamps/visitStore';
 import {
   CAMERA_PRESETS,
   DEFAULT_MAP_CENTER,
@@ -316,6 +317,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   }, [demoState]);
 
   const navState = useNavState();
+  // A visit's dwell is as timely as navigation: both tighten the cadence.
+  const visits = useVisitStore();
+  const currentVisit = activeVisit(visits);
+  const dwellingOrNav = navState !== null || currentVisit?.status === 'dwelling';
 
   // presence.update is throttled client-side (server also rate-limits).
   const mutation = useMutation({
@@ -328,6 +333,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
           status: data.visit.status,
           arrivedAt: data.visit.arrivedAt,
           dwellMs: data.visit.dwellMs,
+          placeName: data.visit.placeName,
+          nav: data.visit.nav,
+          countedAt: data.visit.countedAt,
         });
       }
     },
@@ -352,7 +360,6 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   useEffect(() => {
     if (fix === null || userId === null) return;
     const at = Date.now();
-    const dwellingOrNav = navState !== null;
     if (!shouldSendPresence(lastSent.current, lastFix.current, fix, at, { dwellingOrNav })) return;
     lastSent.current = at;
     lastFix.current = fix;
@@ -366,7 +373,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       spoofed: fix.spoofed === true,
       ...(navState !== null ? { navPlaceId: navState.placeId } : {}),
     });
-  }, [fix, userId, mutate, navState]);
+  }, [fix, userId, mutate, navState, dwellingOrNav]);
 
   const locate = useCallback(() => {
     const current = mapRef.current;
