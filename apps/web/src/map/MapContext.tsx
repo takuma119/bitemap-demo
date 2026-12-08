@@ -47,6 +47,8 @@ export interface MapEngine {
   /** null until a fix or the places query resolves. */
   inTown: boolean | null;
   fix: GeoFix | null;
+  /** Debounced fix (`MAP_PLACES_FIX_DEBOUNCE_MS`); use for route & progress queries. */
+  settledFix?: GeoFix | null;
   permission: GeoPermission;
   /** Dev-only `?allPlaces=1`: render a pin for every place, no 40-label cap. */
   allPlaces: boolean;

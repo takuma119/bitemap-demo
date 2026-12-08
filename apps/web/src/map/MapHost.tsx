@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation } from 'react-router';
 
 import { useForceDark, useTheme } from '../app/theme';
+import { emitVisitUpdate } from '../lib/visit-events';
 import { useTRPC } from '../lib/trpc';
 import {
   CAMERA_PRESETS,
@@ -25,6 +26,7 @@ import {
 import { toPlaceFilters, useMapFilters } from './filters';
 import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
+import { useNavState } from './navState';
 import { Joystick } from './Joystick';
 import { MapOverlays } from './overlays';
 import { usePresenceSnapshot } from './usePresenceSnapshot';
@@ -246,10 +248,14 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     map.setStyle(buildMapStyle(styleMode));
   }, [map, styleMode]);
 
-  // place-new, place-pin and home-zone own the camera (they fly to their own
-  // point and pad the map), so the browse-preset ease must not fight them.
+  // place-new, place-pin, home-zone and map-nav own the camera (they fly to
+  // their own point and pad the map), so the browse-preset ease must not fight
+  // them.
   const screenOwnsCamera =
-    screenId === 'place-new' || screenId === 'place-pin' || screenId === 'home-zone';
+    screenId === 'place-new' ||
+    screenId === 'place-pin' ||
+    screenId === 'home-zone' ||
+    screenId === 'map-nav';
 
   // Ease to the camera preset for the current presentation.
   useEffect(() => {
@@ -309,8 +315,23 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     demoSourceRef.current?.setDemo(demoState);
   }, [demoState]);
 
+  const navState = useNavState();
+
   // presence.update is throttled client-side (server also rate-limits).
-  const mutation = useMutation(trpc.presence.update.mutationOptions());
+  const mutation = useMutation({
+    ...trpc.presence.update.mutationOptions(),
+    onSuccess: (data) => {
+      if (data.visit !== null && data.visit !== undefined) {
+        emitVisitUpdate({
+          visitId: data.visit.visitId,
+          placeId: data.visit.placeId,
+          status: data.visit.status,
+          arrivedAt: data.visit.arrivedAt,
+          dwellMs: data.visit.dwellMs,
+        });
+      }
+    },
+  });
   const mutate = mutation.mutate;
   const presenceError = mutation.error;
   useEffect(() => {
@@ -331,7 +352,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   useEffect(() => {
     if (fix === null || userId === null) return;
     const at = Date.now();
-    if (!shouldSendPresence(lastSent.current, lastFix.current, fix, at)) return;
+    const dwellingOrNav = navState !== null;
+    if (!shouldSendPresence(lastSent.current, lastFix.current, fix, at, { dwellingOrNav })) return;
     lastSent.current = at;
     lastFix.current = fix;
     mutate({
@@ -342,8 +364,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       speed: fix.speed,
       at: Math.round(fix.at),
       spoofed: fix.spoofed === true,
+      ...(navState !== null ? { navPlaceId: navState.placeId } : {}),
     });
-  }, [fix, userId, mutate]);
+  }, [fix, userId, mutate, navState]);
 
   const locate = useCallback(() => {
     const current = mapRef.current;
@@ -419,6 +442,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       town,
       inTown,
       fix,
+      settledFix: placesFix,
       permission,
       allPlaces,
       openCount,
@@ -439,6 +463,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       town,
       inTown,
       fix,
+      placesFix,
       permission,
       allPlaces,
       openCount,

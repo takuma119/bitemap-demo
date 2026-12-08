@@ -10,6 +10,7 @@ import {
   withMessageInCache,
 } from './chat-cache';
 import { emitMealDecided } from './meal-events';
+import { emitVisitUpdate } from './visit-events';
 
 declare global {
   interface Window {
@@ -170,8 +171,15 @@ export const eventHandlers: EventHandlers = {
       void queryClient.invalidateQueries({ queryKey: mealsKey(procedure) });
     }
   },
-  visit: () => {
-    /* WP5.2: drive the arrival and stamp screens */
+  visit: (_queryClient, event) => {
+    if (event.visitId == null || event.placeId == null) return;
+    emitVisitUpdate({
+      visitId: event.visitId,
+      placeId: event.placeId,
+      status: event.status,
+      arrivedAt: event.arrivedAt,
+      dwellMs: event.dwellMs,
+    });
   },
   rewards: () => {
     /* WP5.4: queue reward toasts */

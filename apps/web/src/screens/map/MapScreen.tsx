@@ -26,6 +26,7 @@ import { browseOrigin } from './browse';
 import { MapDiceSheet } from './MapDiceSheet';
 import { MapHalfSheet } from './MapHalfSheet';
 import { MapLongPress } from './MapLongPress';
+import { MapNavScreen } from './MapNavScreen';
 import { MapPlaceSheet } from './MapPlaceSheet';
 import { MapSearchSheet } from '../search/MapSearchSheet';
 import { PreciseChrome } from './PreciseChrome';
@@ -460,6 +461,8 @@ function MapSheet({
       return <MapSearchSheet />;
     case 'map-dice':
       return <MapDiceSheet />;
+    case 'map-nav':
+      return <MapNavScreen />;
     default:
       return <GenericMapSheet screen={screen} />;
   }
