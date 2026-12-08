@@ -255,7 +255,7 @@ export function createDoneMeal(
          id, host_user_id, title, meet_at, meet_lat, meet_lng, meet_label,
          mode, state, open_to_nearby, approval_required, women_only, same_school_only,
          capacity, deck_round, done_at, is_mock, updated_at, version, created_at
-       ) VALUES (?, ?, '測試約飯', ?, 24.957, 121.24, '校門口', 'decide', ?, 0, 0, 0, 0, 5, 1, ?, 0, ?, 1, ?)`,
+       ) VALUES (?, ?, '測試約飯', ?, 24.957, 121.24, '校門口', 'swipe', ?, 0, 0, 0, 0, 5, 1, ?, 0, ?, 1, ?)`,
     )
     .run(mealId, opts.hostUserId, now, state, state === 'done' ? now : null, now, now);
 
