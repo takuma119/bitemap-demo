@@ -79,18 +79,15 @@ describe('resolveGuest', () => {
     expect(resolveGuest(rig.h, rig.token, deadline)).toBeNull();
   });
 
-  it.each(['choosing', 'decided'] as const)('works while the meal is %s', (state) => {
+  it.each(['choosing', 'decided', 'done'] as const)('works while the meal is %s', (state) => {
     const rig = makeGuest({ state });
     expect(resolveGuest(rig.h, rig.token, NOW)).not.toBeNull();
   });
 
-  it.each(['done', 'expired', 'cancelled'] as const)(
-    'returns null while the meal is %s',
-    (state) => {
-      const rig = makeGuest({ state });
-      expect(resolveGuest(rig.h, rig.token, NOW)).toBeNull();
-    },
-  );
+  it.each(['expired', 'cancelled'] as const)('returns null while the meal is %s', (state) => {
+    const rig = makeGuest({ state });
+    expect(resolveGuest(rig.h, rig.token, NOW)).toBeNull();
+  });
 
   it('returns null for an unknown token', () => {
     const rig = makeGuest();

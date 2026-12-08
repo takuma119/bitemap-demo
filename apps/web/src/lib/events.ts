@@ -9,6 +9,7 @@ import {
   messagesKeysFor,
   withMessageInCache,
 } from './chat-cache';
+import { enqueueChengju, isChengjuSeen } from './chengjuQueue';
 import { enqueueLevelUp } from './levelUpQueue';
 import { emitMealDecided } from './meal-events';
 import { emitVisitUpdate } from './visit-events';
@@ -131,8 +132,21 @@ export const eventHandlers: EventHandlers = {
     }
     emitMealDecided(event);
   },
-  'meal.chengju': () => {
-    /* WP5.3: show the chengju sheet */
+  'meal.chengju': (queryClient, event) => {
+    if (event.mealId == null) return;
+    for (const queryKey of mealQueryKeysFor(queryClient, 'get', event.mealId)) {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    }
+    void queryClient.invalidateQueries({ queryKey: mealsKey('listMine') });
+    const viewerId = viewerIdOf(queryClient);
+    if (
+      viewerId !== null &&
+      Array.isArray(event.arrivedMemberKeys) &&
+      event.arrivedMemberKeys.includes(`u:${viewerId}`) &&
+      !isChengjuSeen(event.mealId)
+    ) {
+      enqueueChengju(event.mealId);
+    }
   },
   message: (queryClient, event) => {
     // The router's unit test dispatches bare `{ type }` events; a real message

@@ -266,6 +266,7 @@ export const mealListItemSchema = z.object({
   joinedCount: z.number().int().min(0),
   capacity: z.number().int(),
   myRole: mealMemberRole,
+  myArrivedAt: z.number().int().nullable(),
   conversationId: id,
   unread: z.number().int().min(0),
   lastMessage: z

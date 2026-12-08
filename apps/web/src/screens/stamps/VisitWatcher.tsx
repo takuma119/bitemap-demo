@@ -18,6 +18,28 @@ import { Button, Icon, Modal, Scrim } from '../../ui';
 import { nextVisitRoute, type VisitRoute } from './visitRoute';
 import { activeVisit, consumeNotify, recordVisit, useVisitStore } from './visitStore';
 
+function arriveShownKey(visitId: string): string {
+  return `bm:visit-arrive-shown:${visitId}`;
+}
+
+function isArriveShown(visitId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(arriveShownKey(visitId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function markArriveShown(visitId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(arriveShownKey(visitId), '1');
+  } catch {
+    // Private mode / quota: continue without throwing.
+  }
+}
+
 function screenOf(pathname: string): string | null {
   return ALL_SCREENS.find((screen) => screen.path === pathname)?.id ?? null;
 }
@@ -27,6 +49,7 @@ function routeFor(
   screen: string | null,
   visitParam: string | null,
 ): VisitRoute {
+  if (screen === 'chengju') return { kind: 'none' };
   const visit = activeVisit(state);
   if (visit === null) return { kind: 'none' };
   return nextVisitRoute(
@@ -64,7 +87,15 @@ export function VisitWatcher(): ReactNode {
   const route = routeFor(state, screen, visitParam);
 
   useEffect(() => {
+    if (screen === 'map-arrive' && visitParam !== null) {
+      markArriveShown(visitParam);
+    }
+  }, [screen, visitParam]);
+
+  useEffect(() => {
     if (route.kind === 'arrive') {
+      if (isArriveShown(route.visitId)) return;
+      markArriveShown(route.visitId);
       clearNavState();
       void navigate(`/map-arrive?visit=${encodeURIComponent(route.visitId)}`, { replace: true });
     } else if (route.kind === 'stamp-dry') {

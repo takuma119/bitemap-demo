@@ -357,4 +357,22 @@ describe('meals.create', () => {
     const shown = await listMine(rig, cookie);
     expect(shown.items.map((item) => item.id)).toContain(created.id);
   });
+
+  it('reports myArrivedAt for the caller', async () => {
+    const rig = makeMealRig();
+    const host = addUser(rig.h);
+    const cookie = await signIn(rig, host);
+    const created = await createMeal(rig, cookie);
+
+    const before = await listMine(rig, cookie);
+    expect(before.items.find((item) => item.id === created.id)?.myArrivedAt).toBeNull();
+
+    const arrivedAt = NOW + 1_000;
+    rig.h.sqlite
+      .prepare('UPDATE meal_members SET arrived_at = ? WHERE meal_id = ? AND user_id = ?')
+      .run(arrivedAt, created.id, host);
+
+    const after = await listMine(rig, cookie);
+    expect(after.items.find((item) => item.id === created.id)?.myArrivedAt).toBe(arrivedAt);
+  });
 });

@@ -233,9 +233,13 @@ test('我到了 claims arrival within 150 m and falls back to a message when too
     await sheet.getByRole('button', { name: '好' }).click();
     await expect(sheet).toBeHidden();
 
-    // The guest needs no fix: the claim is accepted directly.
+    // The guest needs no fix: the claim is accepted directly (and triggers 成局).
     await trio.c.page.locator('.sugg .chip').filter({ hasText: '我到了' }).click();
     for (const page of pages) {
+      const cjClose = page.locator('.modal.cj .cj-x');
+      if (await cjClose.isVisible().catch(() => false)) {
+        await cjClose.click();
+      }
       await expect(page.locator('.chat .sys.leaf').filter({ hasText: '阿客 到了' })).toBeVisible({
         timeout: 5_000,
       });

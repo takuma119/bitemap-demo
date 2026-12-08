@@ -18,7 +18,7 @@ export function newGuestToken(): { token: string; tokenHash: string } {
 
 /**
  * Resolves a guest cookie to its meal while the link is still live: the meal
- * is `choosing`/`decided` and `now < meet_at + GUEST_LINK_TTL_AFTER_MEET_MS`.
+ * is `choosing`/`decided`/`done` and `now < meet_at + GUEST_LINK_TTL_AFTER_MEET_MS`.
  */
 export function resolveGuest(
   h: DbHandle,
@@ -37,7 +37,7 @@ export function resolveGuest(
     { guest_id: string; meal_id: string; state: string; meet_at: number } | undefined;
 
   if (row === undefined) return null;
-  if (row.state !== 'choosing' && row.state !== 'decided') return null;
+  if (row.state !== 'choosing' && row.state !== 'decided' && row.state !== 'done') return null;
   if (now >= row.meet_at + GUEST_LINK_TTL_AFTER_MEET_MS) return null;
   return { guestId: row.guest_id, mealId: row.meal_id };
 }
