@@ -63,7 +63,7 @@ export function insertVisit(
     pressed_at: opts.status === 'counted' ? now : null,
     counted_at: opts.status === 'counted' ? now : null,
     status: opts.status,
-    method: opts.status === 'counted' ? 'button' : null,
+    method: opts.status === 'counted' ? 'manual' : null,
     meal_id: null,
     comment: null,
     comment_at: null,
@@ -179,11 +179,7 @@ export function orientedJpeg(): Promise<Buffer> {
     create: { width: 300, height: 200, channels: 3, background: { r: 90, g: 160, b: 80 } },
   })
     .jpeg({ quality: 80 })
-    .withExif({
-      IFD0: {
-        Orientation: '6',
-      },
-    })
+    .withMetadata({ orientation: 6 })
     .toBuffer();
   return cachedOrientedJpeg;
 }
