@@ -38,6 +38,7 @@ import { seedBase } from './base';
 import { seedParityBrowse } from './parity-browse';
 import { seedParityFriends } from './parity-friends';
 import { seedParityMe } from './parity-me';
+import { seedParityMeals } from './parity-meals';
 import { seedParityMealsDeck } from './parity-meals-deck';
 import { seedParityMealsTable } from './parity-meals-table';
 import { seedParitySafety } from './parity-safety';
@@ -1157,6 +1158,7 @@ export function seedParity(h: DbHandle, opts: { friends?: boolean } = {}): void 
     // seven people, so the parity e2e instance opts in with `parity-friends`.
     if (opts.friends === true) {
       seedParityFriends(tx, PARITY_NOW_MS);
+      seedParityMeals(tx, PARITY_NOW_MS);
       // The safety rows ride the same opt-in: the committed seed test pins the
       // seven-person v5 world, so the default seed keeps exactly that cast.
       seedParitySafety(tx, PARITY_NOW_MS);

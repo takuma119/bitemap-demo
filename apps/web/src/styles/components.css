@@ -4334,3 +4334,48 @@
   gap: 6px;
   flex: none;
 }
+
+/* WP4.3 發起約飯 / 飯局 / LINE 訪客 */
+.bm-meal-search {
+  font-family: inherit;
+  font-weight: 400;
+}
+.bm-meal-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+.bm-meal-rules {
+  margin-top: 6px;
+  border-radius: 14px;
+}
+.bm-meal-member-actions {
+  justify-content: center;
+}
+.bm-meal-title {
+  cursor: pointer;
+}
+.bm-meal-share .field input {
+  font-size: 13px;
+}
+.bm-guest-top {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+  flex: none;
+}
+.bm-guest-body {
+  justify-content: center;
+  gap: 16px;
+  padding-bottom: 40px;
+}
+.bm-guest-dead .pg-sc {
+  justify-content: center;
+}
+.bm-guest-dead-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}

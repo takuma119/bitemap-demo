@@ -53,6 +53,36 @@ export function withMessage(data: MessagesPages, message: ChatMessage): Messages
   return { ...data, pages };
 }
 
+/** Append one message to a single-page cache (the meal card's recent chat). */
+export function withPageMessage(data: MessagesPage, message: ChatMessage): MessagesPage {
+  if (data.items.some((item) => item.id === message.id)) return data;
+  return { ...data, items: [...data.items, message] };
+}
+
+function isMessagesPages(data: unknown): data is MessagesPages {
+  return (
+    typeof data === 'object' && data !== null && Array.isArray((data as { pages?: unknown }).pages)
+  );
+}
+
+function isMessagesPage(data: unknown): data is MessagesPage {
+  return (
+    typeof data === 'object' && data !== null && Array.isArray((data as { items?: unknown }).items)
+  );
+}
+
+/**
+ * Append a live message to whichever `conversations.messages` cache shape the
+ * query holds: the DM's infinite pages or the meal screen's single page.
+ * Anything else is left untouched — a handler must never throw, because a
+ * throwing `onData` closes the whole event stream.
+ */
+export function withMessageInCache(data: unknown, message: ChatMessage): unknown {
+  if (isMessagesPages(data)) return withMessage(data, message);
+  if (isMessagesPage(data)) return withPageMessage(data, message);
+  return data;
+}
+
 /** Replace a message (matched by clientId) with its stored row, deduping by id. */
 export function withStoredMessage(
   data: MessagesPages,

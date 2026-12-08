@@ -7,8 +7,7 @@ import {
   conversationGetKeysFor,
   conversationsKey,
   messagesKeysFor,
-  withMessage,
-  type MessagesPages,
+  withMessageInCache,
 } from './chat-cache';
 import { emitMealDecided } from './meal-events';
 
@@ -139,8 +138,11 @@ export const eventHandlers: EventHandlers = {
     if (event.message == null) return;
     const message = messageFromEvent(queryClient, event);
     for (const queryKey of messagesKeysFor(queryClient, event.conversationId)) {
-      queryClient.setQueryData<MessagesPages>(queryKey, (current) =>
-        current === undefined ? current : withMessage(current, message),
+      // A cached messages query can be the DM's infinite pages or the meal
+      // screen's single page; a shape this handler cannot patch must not throw
+      // (a throw in `onData` closes the whole event stream).
+      queryClient.setQueryData(queryKey, (current: unknown) =>
+        withMessageInCache(current, message),
       );
     }
     void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
@@ -236,4 +238,18 @@ export function createEventRouter(queryClient: QueryClient): EventRouter {
       (handler as (client: QueryClient, received: ServerEvent) => void)(queryClient, event);
     },
   };
+}
+
+/**
+ * Dispatches one stream event with its handler guarded. The SSE consumer closes
+ * the subscription when `onData` throws, so one bad handler must not silence
+ * every later event: the failure is logged (loudly, so e2e console checks and
+ * the unit tests catch it) and the stream carries on.
+ */
+export function dispatchStreamEvent(router: EventRouter, event: ServerEvent): void {
+  try {
+    router.dispatch(event);
+  } catch (error) {
+    console.error('[events] handler failed', event.type, error);
+  }
 }

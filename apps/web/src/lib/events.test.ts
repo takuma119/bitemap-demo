@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ServerEvent } from '@bitemap/server';
 
-import { createEventRouter, eventHandlers } from './events';
+import { createEventRouter, dispatchStreamEvent, eventHandlers } from './events';
 import { onMealDecided } from './meal-events';
 
 /** The tRPC query key for one `meals.get` input. */
@@ -88,6 +88,92 @@ describe('createEventRouter', () => {
     for (const procedure of ['invitesForMe', 'listMine', 'joinable']) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: [['meals', procedure]] });
     }
+  });
+
+  it('appends a live message to both messages cache shapes without throwing', () => {
+    const queryClient = new QueryClient();
+    // The DM keeps infinite pages; the meal card keeps one recent page.
+    const dmKey = [['conversations', 'messages'], { input: { conversationId: 'conv-1' } }];
+    const previewKey = [
+      ['conversations', 'messages'],
+      { input: { conversationId: 'conv-1', limit: 2 } },
+    ];
+    queryClient.setQueryData(dmKey, {
+      pages: [{ items: [], nextCursor: null }],
+      pageParams: [null],
+    });
+    queryClient.setQueryData(previewKey, { items: [], nextCursor: null });
+    const event: ServerEvent = {
+      type: 'message',
+      conversationId: 'conv-1',
+      message: {
+        id: 'row-1',
+        conversationId: 'conv-1',
+        senderKey: null,
+        kind: 'system',
+        body: 'B小華 加入了',
+        createdAt: 1,
+      },
+    };
+
+    // A throw here closes the SSE stream, so this must never throw.
+    expect(() => {
+      createEventRouter(queryClient).dispatch(event);
+    }).not.toThrow();
+
+    const dm = queryClient.getQueryData<{ pages: { items: { id: string }[] }[] }>(dmKey);
+    expect(dm?.pages[0]?.items.map((item) => item.id)).toEqual(['row-1']);
+    const preview = queryClient.getQueryData<{ items: { id: string }[] }>(previewKey);
+    expect(preview?.items.map((item) => item.id)).toEqual(['row-1']);
+  });
+
+  it('leaves a messages query of an unknown shape untouched', () => {
+    const queryClient = new QueryClient();
+    const key = [
+      ['conversations', 'messages'],
+      { input: { conversationId: 'conv-1' }, type: 'query' },
+    ];
+    const unknown = { rows: ['x'] };
+    queryClient.setQueryData(key, unknown);
+    const event: ServerEvent = {
+      type: 'message',
+      conversationId: 'conv-1',
+      message: {
+        id: 'row-1',
+        conversationId: 'conv-1',
+        senderKey: null,
+        kind: 'system',
+        body: 'B小華 加入了',
+        createdAt: 1,
+      },
+    };
+
+    expect(() => {
+      createEventRouter(queryClient).dispatch(event);
+    }).not.toThrow();
+    expect(queryClient.getQueryData(key)).toBe(unknown);
+  });
+
+  it('keeps dispatching after a handler throws', () => {
+    const queryClient = new QueryClient();
+    const router = createEventRouter(queryClient);
+    const later = vi.fn();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const throwing = vi.spyOn(eventHandlers, 'badge').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const next = vi.spyOn(eventHandlers, 'request').mockImplementation(later);
+
+    expect(() => {
+      dispatchStreamEvent(router, { type: 'badge', meals: 0, requests: 0, bell: 0 });
+      dispatchStreamEvent(router, { type: 'request', requestId: 'request-one' });
+    }).not.toThrow();
+
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith('[events] handler failed', 'badge', expect.any(Error));
+    logged.mockRestore();
+    throwing.mockRestore();
+    next.mockRestore();
   });
 
   it('reaches the handler for every known type', () => {

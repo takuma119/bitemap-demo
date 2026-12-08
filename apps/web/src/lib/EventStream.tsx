@@ -3,7 +3,7 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 
-import { createEventRouter } from './events';
+import { createEventRouter, dispatchStreamEvent } from './events';
 import { useTRPC } from './trpc';
 import { useViewer } from './useViewer';
 
@@ -44,7 +44,8 @@ function StreamForViewer(): null {
             if (event.data.type === 'debug') entry.n = event.data.n;
             (window.__bmEvents ??= []).push(entry);
           }
-          router.dispatch(event.data);
+          // Guarded: a throwing handler would close the whole SSE stream.
+          dispatchStreamEvent(router, event.data);
         },
       },
     ),

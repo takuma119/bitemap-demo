@@ -1,12 +1,613 @@
-/** 飯局 (`screens.md` §3): scaffold for WP4.3. */
+/**
+ * 飯局 (`screens.md` §2): the live state card, host-editable filters, members,
+ * the chat preview and the share/invite sheets. `meal.changed` invalidates
+ * `meals.get`, so joins show up without a reload.
+ */
+import { DECK_SIZE, type MealMemberView, type MealView } from '@bitemap/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 
-import { Page } from '../../ui';
+import { useTRPC } from '../../lib/trpc';
+import {
+  Badge,
+  Button,
+  Chip,
+  Creature,
+  Field,
+  Icon,
+  Modal,
+  Page,
+  RoundButton,
+  Tag,
+  type TagVariant,
+} from '../../ui';
+import { MealRequests } from './MealRequests';
+import { useMeal, useMealIdParam } from './useMeal';
+import { chatClock } from '../chat/time';
+
+/** The five cuisine chips the meal page shows (v5's labels). */
+const MEAL_FOOD_CHOICES: ReadonlyArray<{ key: string; zh: string }> = [
+  { key: 'ramen', zh: '拉麵' },
+  { key: 'bento', zh: '便當' },
+  { key: 'curry', zh: '咖哩' },
+  { key: 'snack', zh: '小吃' },
+  { key: 'dessert', zh: '甜的' },
+];
+
+const BUDGET_CHOICES: ReadonlyArray<{ value: number | null; label: string }> = [
+  { value: 100, label: '$100 內' },
+  { value: 200, label: '$200 內' },
+  { value: null, label: '都可以' },
+];
+
+interface StateTag {
+  zh: string;
+  variant: TagVariant;
+  card: string;
+}
+
+const STATE_TAGS: Record<MealView['state'], StateTag> = {
+  choosing: { zh: '滑選中', variant: 'coral', card: 'st-choose' },
+  decided: { zh: '已決定', variant: 'leaf', card: 'st-decided' },
+  done: { zh: '成局', variant: 'butter', card: 'st-done' },
+  expired: { zh: '已過期', variant: 'line', card: '' },
+  cancelled: { zh: '已取消', variant: 'line', card: '' },
+};
+
+function memberCreature(member: MealMemberView | undefined) {
+  if (member === undefined) return null;
+  return (
+    <Creature species={member.species} colour={member.colour} hat={member.hat} acc={member.acc} />
+  );
+}
 
 export function MealScreen(): ReactNode {
+  const trpc = useTRPC();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const id = useMealIdParam();
+  const mealQuery = useMeal(id);
+  const meal = mealQuery.data;
+
+  const shareParam = new URLSearchParams(location.search).get('share') === '1';
+  const [shareOpen, setShareOpen] = useState(shareParam);
+  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [pickedFriends, setPickedFriends] = useState<string[]>([]);
+  const [redealOpen, setRedealOpen] = useState(false);
+  const [foodOverride, setFoodOverride] = useState<string[] | null>(null);
+  const [budgetOverride, setBudgetOverride] = useState<number | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (toast === null) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 2_600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const isHost = meal?.me.role === 'host';
+  const fixedPlace = meal?.mode === 'fixed';
+  const shouldLeavePage =
+    meal !== undefined &&
+    !shareOpen &&
+    (meal.state === 'decided' || (fixedPlace && meal.state === 'choosing'));
+
+  useEffect(() => {
+    if (meal === undefined || !shouldLeavePage) return;
+    void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`, { replace: true });
+  }, [meal, shouldLeavePage, navigate]);
+
+  const conversationId = meal?.conversationId ?? '';
+  const messages = useQuery({
+    ...trpc.conversations.messages.queryOptions({ conversationId, limit: 2 }),
+    enabled: meal !== undefined,
+    retry: false,
+  });
+  const conversations = useQuery({
+    ...trpc.conversations.list.queryOptions({}),
+    enabled: meal !== undefined,
+    retry: false,
+  });
+
+  const friends = useQuery({
+    ...trpc.friends.list.queryOptions(),
+    enabled: picking,
+    retry: false,
+  });
+
+  const invalidateMeal = () => {
+    if (id === null) return;
+    void queryClient.invalidateQueries({ queryKey: trpc.meals.get.queryKey({ id }) });
+    void queryClient.invalidateQueries({ queryKey: trpc.meals.listMine.queryKey() });
+  };
+
+  const update = useMutation(
+    trpc.meals.update.mutationOptions({
+      onSuccess: invalidateMeal,
+      onError: (error) => setToast(error.message || '更新失敗，請再試一次'),
+    }),
+  );
+  const redeal = useMutation(
+    trpc.meals.redeal.mutationOptions({
+      onSuccess: () => {
+        setRedealOpen(false);
+        invalidateMeal();
+      },
+      onError: (error) => setToast(error.message || '重新發牌失敗'),
+    }),
+  );
+  const decide = useMutation(
+    trpc.meals.decideNow.mutationOptions({
+      onSuccess: invalidateMeal,
+      onError: (error) => setToast(error.message || '現在不能決定'),
+    }),
+  );
+  const invite = useMutation(
+    trpc.meals.invite.mutationOptions({
+      onSuccess: () => {
+        setPicking(false);
+        setPickedFriends([]);
+        invalidateMeal();
+      },
+      onError: (error) => setToast(error.message || '邀請失敗'),
+    }),
+  );
+  const createLink = useMutation(
+    trpc.meals.createInviteLink.mutationOptions({
+      onSuccess: (data) => setShareLink(new URL(data.path, window.location.origin).toString()),
+      onError: (error) => setToast(error.message || '無法建立連結'),
+    }),
+  );
+
+  // `?share=1` (and the first LINE 連結 tap) mints one link; the mutation's
+  // own status keeps this from repeating.
+  useEffect(() => {
+    if (!shareOpen || meal === undefined || createLink.status !== 'idle') return;
+    createLink.mutate({ id: meal.id });
+  }, [shareOpen, meal, createLink]);
+
+  const copyLink = async () => {
+    if (shareLink === null) return;
+    try {
+      await navigator.clipboard.writeText(shareLink);
+      setToast('已複製');
+    } catch {
+      setToast('無法複製連結');
+    }
+  };
+
+  const nativeShare = async () => {
+    if (shareLink === null || typeof navigator.share !== 'function') return;
+    try {
+      await navigator.share({ title: meal?.title ?? 'BiteMap 約飯', url: shareLink });
+    } catch {
+      /* the user cancelled the share sheet */
+    }
+  };
+
+  if (id === null) {
+    return (
+      <Page title="飯局">
+        <span className="muted">找不到這個飯局</span>
+      </Page>
+    );
+  }
+
+  if (mealQuery.isError && meal === undefined) {
+    return (
+      <Page title="飯局">
+        <span className="muted">載入失敗，請再試一次</span>
+      </Page>
+    );
+  }
+
+  if (meal === undefined) {
+    return (
+      <Page title="飯局">
+        <span className="muted">載入中…</span>
+      </Page>
+    );
+  }
+
+  const stateTag = STATE_TAGS[meal.state];
+  const foodKeys = foodOverride ?? meal.foodKeys;
+  const budget = budgetOverride === undefined ? meal.budgetMax : budgetOverride;
+  const filtersEditable = isHost && !meal.deck.filtersLocked;
+  const unread =
+    conversations.data?.items.find((row) => row.kind === 'meal' && row.mealId === meal.id)
+      ?.unread ?? 0;
+  const preview = messages.data?.items ?? [];
+  const lastPreview = preview[preview.length - 1];
+  const memberByName = new Map(meal.members.map((member) => [member.name, member]));
+  const candidates = (friends.data?.items ?? []).filter(
+    (friend) => !meal.members.some((member) => member.userId === friend.userId),
+  );
+
+  const saveRename = () => {
+    const title = renameValue.trim();
+    if (title.length === 0) return;
+    update.mutate({ id: meal.id, title });
+    setRenaming(false);
+  };
+
+  const toggleFood = (key: string) => {
+    if (!filtersEditable) return;
+    const next =
+      key === ''
+        ? []
+        : foodKeys.includes(key)
+          ? foodKeys.filter((entry) => entry !== key)
+          : [...foodKeys, key];
+    setFoodOverride(next);
+    update.mutate({ id: meal.id, foodKeys: next as MealView['foodKeys'] });
+  };
+
+  const chooseBudget = (value: number | null) => {
+    if (!filtersEditable) return;
+    setBudgetOverride(value);
+    update.mutate({ id: meal.id, budgetMax: value });
+  };
+
+  const title = isHost ? (
+    <span
+      className="bm-meal-title"
+      role="button"
+      tabIndex={0}
+      aria-label="重新命名"
+      onClick={() => {
+        setRenameValue(meal.title);
+        setRenaming(true);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        setRenameValue(meal.title);
+        setRenaming(true);
+      }}
+    >
+      {meal.title}
+    </span>
+  ) : (
+    meal.title
+  );
+
   return (
-    <Page title="飯局" back={false}>
-      <p className="muted bm-placeholder">WP 待做</p>
+    <Page
+      title={title}
+      right={
+        <RoundButton
+          label="更多"
+          onClick={() => void navigate(`/meal-menu?id=${encodeURIComponent(meal.id)}`)}
+        >
+          <Icon name="dots" />
+        </RoundButton>
+      }
+    >
+      {meal.state === 'cancelled' || meal.state === 'expired' ? (
+        <div className="card st">
+          <Tag variant={stateTag.variant}>{stateTag.zh}</Tag>
+          <p className="muted">這個飯局已經結束了。</p>
+        </div>
+      ) : (
+        <>
+          <div className={`card st ${stateTag.card}`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Tag variant={stateTag.variant}>{stateTag.zh}</Tag>
+              <b style={{ fontSize: 16 }}>
+                {chatClock(meal.meetAt)} · {meal.meet.label}
+              </b>
+              <span className="muted" style={{ marginLeft: 'auto', fontSize: 13 }}>
+                {meal.deck.doneCount}/{meal.deck.joinedCount} 人滑完
+              </span>
+            </div>
+            <span className="lab">想吃什麼？</span>
+            <div className="chips">
+              {MEAL_FOOD_CHOICES.map((choice) => (
+                <Chip
+                  key={choice.key}
+                  sm
+                  selected={foodKeys.includes(choice.key)}
+                  onClick={() => toggleFood(choice.key)}
+                >
+                  {choice.zh}
+                </Chip>
+              ))}
+              <Chip sm selected={foodKeys.length === 0} onClick={() => toggleFood('')}>
+                都可以
+              </Chip>
+            </div>
+            <span className="lab">預算</span>
+            <div className="chips" data-one>
+              {BUDGET_CHOICES.map((choice) => (
+                <Chip
+                  key={choice.label}
+                  sm
+                  selected={budget === choice.value}
+                  onClick={() => chooseBudget(choice.value)}
+                >
+                  {choice.label}
+                </Chip>
+              ))}
+            </div>
+            {isHost && meal.deck.filtersLocked ? (
+              <button type="button" className="link" onClick={() => setRedealOpen(true)}>
+                重新發牌
+              </button>
+            ) : null}
+            <div
+              className="bm-meal-members"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: 4,
+                textAlign: 'center',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              {meal.members.map((member) => (
+                <span
+                  key={member.ref}
+                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}
+                >
+                  <Creature
+                    species={member.species}
+                    colour={member.colour}
+                    hat={member.hat}
+                    acc={member.acc}
+                    size={50}
+                  />
+                  {member.name}
+                  <small
+                    style={{
+                      color: member.done ? 'var(--c-leaf-text)' : 'var(--c-ink-3)',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {member.done ? '✓' : `${member.swiped}/${DECK_SIZE}`}
+                  </small>
+                </span>
+              ))}
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr auto',
+                gap: 12,
+                alignItems: 'center',
+              }}
+            >
+              <Button
+                variant="coral"
+                onClick={() => void navigate(`/choose?id=${encodeURIComponent(meal.id)}`)}
+              >
+                開始滑
+              </Button>
+              {isHost ? (
+                meal.canDecideNow ? (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={decide.isPending}
+                    onClick={() => decide.mutate({ id: meal.id })}
+                  >
+                    現在決定
+                  </button>
+                ) : null
+              ) : (
+                <span className="muted" style={{ fontSize: 13 }}>
+                  等主揪決定
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="chips bm-meal-member-actions">
+            <Chip sm onClick={() => setPicking(true)}>
+              <Icon name="plus" className="ic-s" />
+              加朋友
+            </Chip>
+            <Chip sm onClick={() => setShareOpen(true)}>
+              <Icon name="link" className="ic-s" />
+              LINE 連結
+            </Chip>
+          </div>
+
+          {isHost ? <MealRequests meal={meal} /> : null}
+
+          <div className="card">
+            <div
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}
+            >
+              <b>飯局聊天</b>
+              <span className="muted bm-chat-time" style={{ fontSize: 13 }}>
+                {lastPreview === undefined ? '' : chatClock(lastPreview.createdAt)}
+              </span>
+            </div>
+            <div className="chat">
+              {preview.map((message) => {
+                const member = message.mine
+                  ? meal.members.find((entry) => entry.me)
+                  : memberByName.get(message.senderName ?? '');
+                return (
+                  <div key={message.id} className={`msg${message.mine ? ' me' : ''}`}>
+                    <span className="n">
+                      {memberCreature(member)}
+                      {message.mine ? '你' : (message.senderName ?? '')}
+                    </span>
+                    <span className="bb">{message.body}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <Button
+              variant="line"
+              full
+              sm
+              onClick={() =>
+                void navigate(`/meal-chat?id=${encodeURIComponent(meal.conversationId)}`)
+              }
+            >
+              <Icon name="msg" className="ic-s" />
+              打開聊天
+              {unread > 0 ? <Badge flat>{unread}</Badge> : null}
+            </Button>
+          </div>
+        </>
+      )}
+
+      {shareOpen ? (
+        <Modal bot animUp className="bm-meal-share">
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setShareOpen(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">邀請連結</div>
+            <span />
+          </div>
+          <p className="muted">把連結傳給朋友，他們不用註冊也能一起滑。</p>
+          <Field
+            readOnly
+            id="bm-share-link"
+            value={shareLink ?? '正在建立連結…'}
+            aria-label="邀請連結"
+          />
+          <div className="b2">
+            <Button variant="coral" disabled={shareLink === null} onClick={() => void copyLink()}>
+              複製連結
+            </Button>
+            <Button
+              variant="line"
+              disabled={shareLink === null || typeof navigator.share !== 'function'}
+              onClick={() => void nativeShare()}
+            >
+              分享
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {renaming ? (
+        <Modal bot animUp>
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setRenaming(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">幫飯局改名</div>
+            <span />
+          </div>
+          <Field
+            value={renameValue}
+            maxLength={20}
+            aria-label="飯局名稱"
+            onChange={(event) => setRenameValue(event.target.value)}
+          />
+          <div className="b2">
+            <Button variant="coral" onClick={saveRename}>
+              儲存
+            </Button>
+            <Button variant="line" onClick={() => setRenaming(false)}>
+              取消
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {redealOpen ? (
+        <Modal bot animUp>
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setRedealOpen(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">重新發牌？</div>
+            <span />
+          </div>
+          <p>大家的滑選會重來，這輪的結果不會保留。</p>
+          <div className="b2">
+            <Button
+              variant="coral"
+              disabled={redeal.isPending}
+              onClick={() => redeal.mutate({ id: meal.id })}
+            >
+              重新發牌
+            </Button>
+            <Button variant="line" onClick={() => setRedealOpen(false)}>
+              取消
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {picking ? (
+        <Modal bot animUp>
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setPicking(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">邀請朋友</div>
+            <span />
+          </div>
+          <div className="rows">
+            {candidates.length === 0 ? (
+              <span className="muted">沒有可以邀請的朋友</span>
+            ) : (
+              candidates.map((friend) => {
+                const selected = pickedFriends.includes(friend.userId);
+                return (
+                  <button
+                    key={friend.userId}
+                    type="button"
+                    className="row"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setPickedFriends((current) =>
+                        current.includes(friend.userId)
+                          ? current.filter((entry) => entry !== friend.userId)
+                          : [...current, friend.userId],
+                      )
+                    }
+                  >
+                    <Creature
+                      species={friend.species}
+                      colour={friend.colour}
+                      hat={friend.hat}
+                      acc={friend.acc}
+                      size={44}
+                    />
+                    <span className="tx">
+                      <b>{friend.displayName}</b>
+                    </span>
+                    {selected ? <Icon name="check" /> : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <div className="b2">
+            <Button
+              variant="coral"
+              disabled={pickedFriends.length === 0 || invite.isPending}
+              onClick={() => invite.mutate({ id: meal.id, userIds: pickedFriends })}
+            >
+              邀請
+            </Button>
+            <Button variant="line" onClick={() => setPicking(false)}>
+              取消
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {toast === null ? null : (
+        <div className="bm-toast" role="status">
+          {toast}
+        </div>
+      )}
     </Page>
   );
 }

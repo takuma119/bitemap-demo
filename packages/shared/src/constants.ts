@@ -212,6 +212,10 @@ export const MEAL_ETA_MAX_MIN = 180;
 export const MEAL_LIST_AFTER_MEET_MS = 12 * 60 * 60_000;
 /** Characters in the opaque per-meal member handle (`ref`), base64url. */
 export const MEAL_REF_CHARS = 16;
+/** A meeting-point tap within this distance of a town spot snaps to the spot. */
+export const MEAL_SPOT_SNAP_M = 80;
+/** Zoom of the small meeting-point map on 發起約飯. */
+export const MEAL_MINI_MAP_ZOOM = 15.2;
 /** Cards in a deck round. */
 export const DECK_SIZE = 6;
 /** Walking-estimate radius of the deck pool, in metres. */

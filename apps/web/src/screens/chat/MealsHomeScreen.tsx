@@ -1,13 +1,19 @@
-/** 約飯 (`screens.md` §3): the header and the 飯局與私訊 list (WP3.6). */
-import type { ConversationSummary } from '@bitemap/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+/** 約飯 (`screens.md` §3): invites, 可加入 and the 飯局與私訊 list. */
+import { CUISINES, type ConversationSummary, type MealInviteItem } from '@bitemap/shared';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
+import { useMapEngine } from '../../map/MapContext';
 import { Badge, Button, Creature, Icon, Page, Row, Tag, Tip, foodIconUrl } from '../../ui';
 import type { TagVariant } from '../../ui';
-import { listTime } from './time';
+import { chatClock, listTime } from './time';
+
+function foodZh(key: string): string {
+  if (key === 'any') return '都可以';
+  return CUISINES.find((cuisine) => cuisine.key === key)?.zh ?? key;
+}
 
 interface MealsHomeState {
   toast?: string;
@@ -114,12 +120,136 @@ function ConversationRow({ row, now }: { row: ConversationSummary; now: number }
   );
 }
 
+function InviteCard({
+  invite,
+  pending,
+  onRespond,
+}: {
+  invite: MealInviteItem;
+  pending: boolean;
+  onRespond: (action: 'accept' | 'decline') => void;
+}) {
+  const where = invite.placeName ?? invite.meetLabel;
+  const note = invite.note === null ? null : `「${invite.note}」`;
+  return (
+    <div className="card st st-invite bm-meal-invite">
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <Creature
+          species={invite.from.species}
+          colour={invite.from.colour}
+          hat={invite.from.hat}
+          acc={invite.from.acc}
+          size={40}
+        />
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <b style={{ fontSize: 16 }}>{invite.from.name} 邀你</b>
+          <small className="muted">
+            {chatClock(invite.meetAt)} {where}
+            {note === null ? '' : ` · ${note}`}
+          </small>
+        </span>
+      </div>
+      <div className="b2">
+        <Button variant="ink" sm disabled={pending} onClick={() => onRespond('accept')}>
+          好啊
+        </Button>
+        <Button variant="line" sm disabled={pending} onClick={() => onRespond('decline')}>
+          這次不了
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function JoinableRows({ lat, lng }: { lat: number | null; lng: number | null }) {
+  const trpc = useTRPC();
+  const navigate = useNavigate();
+  const joinable = useQuery({
+    ...trpc.meals.joinable.queryOptions({ lat: lat ?? 0, lng: lng ?? 0 }),
+    enabled: lat !== null && lng !== null,
+    retry: false,
+  });
+  const openDm = useMutation(
+    trpc.conversations.openDm.mutationOptions({
+      onSuccess: (data) => void navigate(`/dm?id=${encodeURIComponent(data.conversationId)}`),
+    }),
+  );
+
+  const tables = joinable.data?.tables ?? [];
+  const intents = joinable.data?.friendIntents ?? [];
+  if (lat === null || lng === null || tables.length + intents.length === 0) return null;
+
+  return (
+    <>
+      <div className="sec-t">可加入</div>
+      <div className="rows bm-meal-joinable">
+        {tables.map((table) => (
+          <Row
+            key={table.id}
+            onClick={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
+            tile={
+              <span className="tile">
+                <Icon name="flag" />
+              </span>
+            }
+            title={`${chatClock(table.meetAt)} ${table.meetLabel} · ${table.placeName ?? '見面再決定'}`}
+            subtitle={`${table.joinedCount}/${table.capacity} 人${
+              table.approvalRequired ? ' · 需要我同意' : ''
+            }`}
+            end={
+              <span className="tag line" style={{ marginLeft: -4 }}>
+                開放飯局
+              </span>
+            }
+          />
+        ))}
+        {intents.map((intent) => (
+          <Row
+            key={intent.userId}
+            onClick={() => openDm.mutate({ userId: intent.userId })}
+            tile={
+              <Creature
+                species={intent.species}
+                colour={intent.colour}
+                hat={intent.hat}
+                acc={intent.acc}
+                size={44}
+              />
+            }
+            title={`${intent.name} 想吃${foodZh(intent.foodKey)} · 到 ${chatClock(intent.untilAt)}`}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function MealsHomeScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
+  const engine = useMapEngine();
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const enabled = session.data != null && session.data.onboardingDone;
+
+  const invites = useQuery({
+    ...trpc.meals.invitesForMe.queryOptions({}),
+    enabled,
+    retry: false,
+  });
+  const respond = useMutation(
+    trpc.meals.respondInvite.mutationOptions({
+      onSuccess: (data, variables) => {
+        void queryClient.invalidateQueries({ queryKey: trpc.meals.invitesForMe.queryKey() });
+        void queryClient.invalidateQueries({ queryKey: trpc.meals.listMine.queryKey() });
+        if (variables.action === 'accept') {
+          void navigate(`/meal?id=${encodeURIComponent(data.mealId)}`);
+        }
+      },
+      onError: (error) => setToast(error.message || '邀請回覆失敗，請再試一次'),
+    }),
+  );
 
   const initialToast = (location.state as MealsHomeState | null)?.toast ?? null;
   const [toast, setToast] = useState<string | null>(initialToast);
@@ -186,6 +316,17 @@ export function MealsHomeScreen() {
           </Button>
         </div>
       </div>
+      {(invites.data?.items ?? []).length === 0
+        ? null
+        : (invites.data?.items ?? []).map((invite) => (
+            <InviteCard
+              key={invite.inviteId}
+              invite={invite}
+              pending={respond.isPending && respond.variables?.inviteId === invite.inviteId}
+              onRespond={(action) => respond.mutate({ inviteId: invite.inviteId, action })}
+            />
+          ))}
+      <JoinableRows lat={engine?.fix?.lat ?? null} lng={engine?.fix?.lng ?? null} />
       <div className="sec-t">飯局與私訊</div>
       {!enabled || list.isPending ? (
         <div className="rows bm-chat-skeleton" aria-hidden="true">

@@ -81,7 +81,8 @@ test('a meal invite and two guest links through one contract', async ({ browser 
     const pageC = await open();
     await pageC.goto(path);
     await expect(pageC.locator('.ph-view[data-screen="guest"]')).toBeVisible();
-    await expect(pageC.getByText('WP 待做')).toBeVisible();
+    // The real guest screen renders the link preview with a nickname field.
+    await expect(pageC.locator('#g-nick')).toBeVisible();
     await trpcPost(pageC, 'guest.join', { token, nickname: 'Kiki' });
     expect(await trpcGet<GuestSession | null>(pageC, 'guest.session')).toEqual({
       mealId,
