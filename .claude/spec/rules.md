@@ -367,6 +367,10 @@ Once per Taipei day. Streak index = yesterday's + 1 if yesterday was checked in,
   4. A cuisine title (拉麵派 / 麵食派 / 甜點胃 / 咖啡因 / 便當派 / 小吃控 / 手搖控 / 咖哩派): ≥ 5 in that cuisine.
   5. 巷口常客: ≥ 20 counted stamps total.
   6. 覓食新手 (default).
+- **As built (WP5.5).**
+  - `settleRewardsInTx(tx, userId, xpGained, now)` (`apps/server/src/rewards/levels.ts`) runs inside the same IMMEDIATE transaction after `earnInTx`, crediting `levelup` (`refType: 'level'`, `refId: 'level:<L>'`, outside the daily cap) for each crossed level `levelForXp(totalXp − xpGained).level + 1 … levelForXp(totalXp).level`, then running `grantUnlocksInTx`. In the visit count transaction the order is: `stamp` → `first_visit` → `contribution` (creator) → `settleRewardsInTx(user)` → `settleRewardsInTx(creator)` → `refreshTitleInTx(user)`, with `rewards` events published after commit.
+  - Pure `computeTitle(stamps, now)` (`packages/shared/src/titles.ts`) evaluates counted stamps with `visitDay ∈ [today − 59, today]` in Taipei time; `inNightMarket` is true when the place is within the radius of the town's `夜市一帶` zone (`town_zones`).
+  - Nightly job `titles.nightly` (`apps/server/src/rewards/titles.ts`, 04:05 Taipei, dedupe `titles.nightly:<day>`) refreshes every non-mock user with a counted visit in the last 61 days; mock personas keep their seeded titles.
 
 ### 12.6 Wardrobe catalog (our design; the user delegated Bites rules)
 

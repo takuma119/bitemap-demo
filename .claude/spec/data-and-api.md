@@ -84,6 +84,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `get()` U → profile, level, xp, xpToNext, title, Bites (balance, today), counts (friends, passport), unread counts, visibility, town, active intent, active share
 - `update({displayName?, handle?, gender?, lineId?, phoneSearchable?})` · `setCreature({species, colour})` (onboarding: grants both items) · `setTaste({tags≤3, budgetBand})` · `setVisibility({mode})` (hidden = 立刻隱身's side effects: ends the intent, stops shares) · `setHomeZone({zone: {lat,lng} | null})` → `{homeZone}` · `privacy()` → `{mode, alias (my daily alias), homeZone}` (WP3.2) · `joinTown({townId})` · `completeOnboarding()` (creates the starter pack, `rules.md` §20.2) · `setMockVisible({on})` · `deleteAccount({confirm:'刪除'})` U
 - `unlinkProvider({provider})` U · REST `GET /api/me/export` U (JSON download)
+- `card({userId?})` U → `{userId, isMe, displayName, handle, school (verified only) | null, species, colour, hat, acc, level, titleKey, tasteTags (≤ 3), stats: {stamps, cuisines, meals}}` (friends-only, non-blocked, respects `mockVisible`; else `NOT_FOUND`) · `monthRecap({month?})` U → `{month, stamps, places, newPlaces, topCuisine: {category, count} | null, meals}` (`packages/shared/src/me-api.ts`, WP5.5)
 
 **towns**
 - `nearest({lat,lng})` P → town + distance · `get({id})` P → zones, spots
@@ -140,7 +141,7 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 
 **stamps**
 - `current()` U → my active visit (place, arrivedAt, dwellMs, pressed) · `press({visitId})` U · `skip({visitId})` U · `switchPlace({visitId, placeId})` U (≤ 60 m, `rules.md` §9) · `comment({visitId, text})` U · `notifyWhenCounted({visitId})` U
-- `passport({townId})` U → `{stamped, total, recent[], gear[{cuisine, count, need:3, hat, unlocked}]}` · `history({cursor})` U
+- `passport({townId})` U → `{areaName, stamped, total, recent[], nextCursor, gear[{cuisine, count, need, hatItemId, hatName, unlocked}]}` · `history({townId, cursor?, limit≤50})` U → `{items[], nextCursor}` (keyset on `countedAt desc, placeId desc`; `packages/shared/src/stamps-api.ts`, WP5.5)
 
 **bites**
 - `summary()` U → `{balance, today, cap:100, streak, checkedInToday, nextCheckinBites, rules[{key, bites, note}]}` · `checkIn()` U → `{credited, streakIndex, already}` · `ledger({cursor, limit≤50})` U → own `bites` rows, newest first (keyset on created_at, id). Shapes: `packages/shared/src/bites-api.ts` (WP5.4).
@@ -185,7 +186,7 @@ Ids are `<bootId>.<seq>` (per-process boot id, per-user sequence). A stream open
 | `friend` | `{kind: request|accepted, userId}` | refetch friends |
 | `invite` | `{inviteId, mealId}` | invites list |
 | `visit` | `{visitId, placeId, status, arrivedAt, dwellMs, countedAt?}` | arrival / stamp screens |
-| `rewards` | `{bites, xp, items[], levelUp?: {level, rewards}}` | toasts; queue levelup |
+| `rewards` | `{bites, xp, items[], levelUp?: {level, rewards}}` (`levelUp.rewards` = newly granted level-unlock item ids) | toasts; queue levelup |
 | `precise` | `{sharerId, lat, lng, at} | {sharerId, privacyZone:true, at} | {sharerId, ended:true}` | move the friend's live pin |
 | `ready` | `{}` | stream marker: its id is the client's resume cursor |
 | `resync` | `{}` | stream marker: invalidate every query, then apply the events that follow |

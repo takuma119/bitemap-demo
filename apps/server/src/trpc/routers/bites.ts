@@ -38,7 +38,7 @@ export const bitesRouter = router({
     return bitesSummary(ctx.h, ctx.userId, ctx.clock.now());
   }),
   checkIn: userProcedure.output(bitesCheckInResultSchema).mutation(({ ctx }) => {
-    return checkIn(ctx.h, ctx.userId, ctx.clock.now());
+    return checkIn(ctx.h, ctx.userId, ctx.clock.now(), ctx.hub);
   }),
   ledger: userProcedure
     .input(bitesLedgerInputSchema.optional())

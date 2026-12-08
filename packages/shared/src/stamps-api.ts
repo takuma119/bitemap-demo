@@ -111,3 +111,49 @@ export const STAMP_ERRORS = {
   alreadyCommented: 'already-commented',
 } as const;
 export type StampError = (typeof STAMP_ERRORS)[keyof typeof STAMP_ERRORS];
+
+export const passportStampSchema = z.object({
+  placeId: id,
+  name: z.string(),
+  category: cuisineKey,
+  countedAt: z.number().int(),
+});
+export type PassportStamp = z.infer<typeof passportStampSchema>;
+
+export const passportGearSchema = z.object({
+  cuisine: cuisineKey,
+  count: z.number().int().min(0),
+  need: z.number().int().min(1),
+  hatItemId: z.string(),
+  hatName: z.string(),
+  unlocked: z.boolean(),
+});
+export type PassportGear = z.infer<typeof passportGearSchema>;
+
+export const stampsPassportInput = z.object({
+  townId: id,
+});
+export type StampsPassportInput = z.infer<typeof stampsPassportInput>;
+
+export const stampsPassportOutput = z.object({
+  areaName: z.string(),
+  stamped: z.number().int().min(0),
+  total: z.number().int().min(0),
+  recent: z.array(passportStampSchema),
+  nextCursor: z.string().nullable(),
+  gear: z.array(passportGearSchema),
+});
+export type StampsPassportOutput = z.infer<typeof stampsPassportOutput>;
+
+export const stampsHistoryInput = z.object({
+  townId: id,
+  cursor: z.string().optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
+export type StampsHistoryInput = z.infer<typeof stampsHistoryInput>;
+
+export const stampsHistoryOutput = z.object({
+  items: z.array(passportStampSchema),
+  nextCursor: z.string().nullable(),
+});
+export type StampsHistoryOutput = z.infer<typeof stampsHistoryOutput>;

@@ -19,7 +19,9 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import type { DbHandle } from '../db';
 import { checkins, profiles } from '../db/schema';
+import type { EventHub } from '../realtime/hub';
 import { bitesEarnedToday, earnInTx } from './ledger';
+import { settleRewardsInTx } from './levels';
 
 const BITES_RULES: readonly BitesRule[] = [
   { key: 'stamp', bites: STAMP_BITES, note: `一天最多 ${BITES_STAMPS_PER_DAY} 次` },
@@ -29,12 +31,17 @@ const BITES_RULES: readonly BitesRule[] = [
   { key: 'levelup', bites: LEVEL_UP_BITES, note: null },
 ];
 
-export function checkIn(h: DbHandle, userId: string, now: number): BitesCheckInResult {
+export function checkIn(
+  h: DbHandle,
+  userId: string,
+  now: number,
+  hub?: EventHub,
+): BitesCheckInResult {
   const ts = Math.trunc(now);
   const today = taipeiDay(ts);
   const yesterday = addDays(today, -1);
 
-  return h.db.transaction(
+  const txResult = h.db.transaction(
     (tx) => {
       const existing = tx
         .select({ streakIndex: checkins.streakIndex })
@@ -44,9 +51,12 @@ export function checkIn(h: DbHandle, userId: string, now: number): BitesCheckInR
 
       if (existing !== undefined) {
         return {
-          credited: 0,
-          streakIndex: existing.streakIndex,
-          already: true,
+          result: {
+            credited: 0,
+            streakIndex: existing.streakIndex,
+            already: true,
+          },
+          event: null,
         };
       }
 
@@ -77,14 +87,31 @@ export function checkIn(h: DbHandle, userId: string, now: number): BitesCheckInR
         streakIndex,
       });
 
+      const settled = settleRewardsInTx(tx, userId, res.duplicate ? 0 : res.xp, ts);
+
       return {
-        credited: res.bites,
-        streakIndex,
-        already: false,
+        result: {
+          credited: res.bites,
+          streakIndex,
+          already: false,
+        },
+        event: {
+          type: 'rewards' as const,
+          bites: res.bites + settled.levelUpBites,
+          xp: res.xp,
+          items: settled.items,
+          ...(settled.levelUp !== null ? { levelUp: settled.levelUp } : {}),
+        },
       };
     },
     { behavior: 'immediate' },
   );
+
+  if (txResult.event !== null && hub !== undefined) {
+    hub.publishToUser(userId, txResult.event);
+  }
+
+  return txResult.result;
 }
 
 export function bitesSummary(h: DbHandle, userId: string, now: number): BitesSummary {

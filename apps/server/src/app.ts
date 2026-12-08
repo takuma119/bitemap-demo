@@ -45,6 +45,7 @@ import { createRuntimeIds } from './ids';
 import { createJobRunner, type JobRunner } from './jobs/runner';
 import { registerMealJobs } from './meals/jobs';
 import { registerLedgerAuditJob } from './rewards/audit-job';
+import { registerTitlesNightlyJob } from './rewards/titles';
 import { createMockDriver, type MockDriver } from './mock/driver';
 import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
@@ -197,6 +198,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const navRateLimiter = new NavRateLimiter(clock);
   registerMealJobs(jobs, { h, hub, keys, clock, mockWorld });
   registerLedgerAuditJob(jobs, { h, clock, log: app.log });
+  registerTitlesNightlyJob(jobs, { h, clock });
   if (jobsMode === 'auto') {
     app.addHook('onReady', () => {
       jobs.start();

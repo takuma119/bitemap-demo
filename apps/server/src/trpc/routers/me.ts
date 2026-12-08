@@ -1,28 +1,49 @@
 import {
+  CUISINE_KEYS,
+  TASTE_TAG_KEYS,
   TITLES,
   budgetBand as budgetBandSchema,
   colour as colourSchema,
   deleteAccountInput,
   levelForXp,
+  meCardInput,
+  meCardOutput,
+  meMonthRecapInput,
+  meMonthRecapOutput,
   mePrivacyOutput,
   profileUpdateInput,
   setHomeZoneInput,
   setHomeZoneOutput,
   species as speciesSchema,
   taipeiDay,
+  taipeiTimeAt,
   tasteTag as tasteTagSchema,
   visibility as visibilitySchema,
 } from '@bitemap/shared';
-import type { AccKey, ColourKey, HatKey, SpeciesKey } from '@bitemap/shared';
+import type { AccKey, ColourKey, CuisineKey, HatKey, SpeciesKey, TasteTag } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { AccountMissingError, deleteAccountData } from '../../account/delete';
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../../auth/session';
 import { nearestSpotName } from '../../demo/demo';
 import { createStarterPack } from '../../mock/starter-pack';
-import { items, profileTasteTags, profiles, towns, userItems } from '../../db/schema';
+import {
+  blocks,
+  friendships,
+  items,
+  mealMembers,
+  meals,
+  places,
+  profileTasteTags,
+  profiles,
+  schools,
+  towns,
+  userItems,
+  users,
+  visits,
+} from '../../db/schema';
 import { dailyAlias } from '../../privacy/alias';
 import { goHidden } from '../../privacy/invisible';
 import { publicProcedure, router, userProcedure } from '../init';
@@ -553,4 +574,230 @@ export const meRouter = router({
     });
     return { ok: true as const };
   }),
+
+  card: userProcedure
+    .input(meCardInput)
+    .output(meCardOutput)
+    .query(({ ctx, input }) => {
+      const targetUserId = input?.userId ?? ctx.userId;
+      const isMe = targetUserId === ctx.userId;
+
+      if (!isMe) {
+        const targetUser = ctx.h.db
+          .select({ id: users.id, isMock: users.isMock })
+          .from(users)
+          .where(eq(users.id, targetUserId))
+          .get();
+        if (targetUser === undefined) return profileMissing();
+
+        if (targetUser.isMock) {
+          const viewer = ctx.h.db
+            .select({ mockVisible: profiles.mockVisible })
+            .from(profiles)
+            .where(eq(profiles.userId, ctx.userId))
+            .get();
+          if (viewer === undefined || !viewer.mockVisible || ctx.mockWorld === false) {
+            return profileMissing();
+          }
+        }
+
+        const [userLow, userHigh] =
+          ctx.userId < targetUserId ? [ctx.userId, targetUserId] : [targetUserId, ctx.userId];
+        const friendship = ctx.h.db
+          .select({ userLow: friendships.userLow })
+          .from(friendships)
+          .where(and(eq(friendships.userLow, userLow), eq(friendships.userHigh, userHigh)))
+          .get();
+        if (friendship === undefined) return profileMissing();
+
+        const block = ctx.h.db
+          .select({ blockerId: blocks.blockerId })
+          .from(blocks)
+          .where(
+            or(
+              and(eq(blocks.blockerId, ctx.userId), eq(blocks.blockedId, targetUserId)),
+              and(eq(blocks.blockerId, targetUserId), eq(blocks.blockedId, ctx.userId)),
+            ),
+          )
+          .get();
+        if (block !== undefined) return profileMissing();
+      }
+
+      const profile = ctx.h.db
+        .select()
+        .from(profiles)
+        .where(eq(profiles.userId, targetUserId))
+        .get();
+      if (profile === undefined) return profileMissing();
+
+      let school: string | null = null;
+      if (profile.schoolId !== null && profile.schoolVerifiedAt !== null) {
+        const schoolRow = ctx.h.db
+          .select({ name: schools.name })
+          .from(schools)
+          .where(eq(schools.id, profile.schoolId))
+          .get();
+        school = schoolRow?.name ?? null;
+      }
+
+      const validTags = new Set<string>(TASTE_TAG_KEYS);
+      const tasteTags = ctx.h.db
+        .select({ tagKey: profileTasteTags.tagKey })
+        .from(profileTasteTags)
+        .where(eq(profileTasteTags.userId, targetUserId))
+        .orderBy(asc(profileTasteTags.position))
+        .all()
+        .map((r) => r.tagKey)
+        .filter((k): k is TasteTag => validTags.has(k))
+        .slice(0, 3);
+
+      const stampStats = ctx.h.db
+        .select({
+          stamps: sql<number>`COUNT(*)`,
+          cuisines: sql<number>`COUNT(DISTINCT ${places.category})`,
+        })
+        .from(visits)
+        .innerJoin(places, eq(places.id, visits.placeId))
+        .where(and(eq(visits.userId, targetUserId), eq(visits.status, 'counted')))
+        .get();
+
+      const mealStats = ctx.h.db
+        .select({
+          meals: sql<number>`COUNT(DISTINCT ${meals.id})`,
+        })
+        .from(mealMembers)
+        .innerJoin(meals, eq(meals.id, mealMembers.mealId))
+        .where(
+          and(
+            eq(mealMembers.userId, targetUserId),
+            eq(meals.state, 'done'),
+            isNotNull(mealMembers.arrivedAt),
+          ),
+        )
+        .get();
+
+      return {
+        userId: profile.userId,
+        isMe,
+        displayName: profile.displayName,
+        handle: profile.handle,
+        school,
+        species: profile.species,
+        colour: profile.colour,
+        hat: profile.hat,
+        acc: profile.acc,
+        level: levelForXp(profile.totalXp).level,
+        titleKey: profile.titleKey,
+        tasteTags,
+        stats: {
+          stamps: stampStats?.stamps ?? 0,
+          cuisines: stampStats?.cuisines ?? 0,
+          meals: mealStats?.meals ?? 0,
+        },
+      };
+    }),
+
+  monthRecap: userProcedure
+    .input(meMonthRecapInput)
+    .output(meMonthRecapOutput)
+    .query(({ ctx, input }) => {
+      const month = input?.month ?? taipeiDay(nowMs(ctx.clock)).slice(0, 7);
+      const [yStr, mStr] = month.split('-');
+      const year = Number(yStr);
+      const mon = Number(mStr);
+      const firstDay = `${month}-01`;
+      const nextMonthFirstDay =
+        mon === 12
+          ? `${(year + 1).toString().padStart(4, '0')}-01-01`
+          : `${year.toString().padStart(4, '0')}-${(mon + 1).toString().padStart(2, '0')}-01`;
+
+      const startMs = taipeiTimeAt(firstDay, 0);
+      const endMs = taipeiTimeAt(nextMonthFirstDay, 0);
+
+      const visitTotals = ctx.h.db
+        .select({
+          stamps: sql<number>`COUNT(*)`,
+          places: sql<number>`COUNT(DISTINCT ${visits.placeId})`,
+        })
+        .from(visits)
+        .where(
+          and(
+            eq(visits.userId, ctx.userId),
+            eq(visits.status, 'counted'),
+            gte(visits.visitDay, firstDay),
+            lt(visits.visitDay, nextMonthFirstDay),
+          ),
+        )
+        .get();
+
+      const newPlacesRow = ctx.h.sqlite
+        .prepare(
+          `SELECT COUNT(*) AS c
+             FROM (
+               SELECT place_id, MIN(visit_day) AS first_day
+                 FROM visits
+                WHERE user_id = ?
+                  AND status = 'counted'
+                GROUP BY place_id
+               HAVING first_day >= ? AND first_day < ?
+             )`,
+        )
+        .get(ctx.userId, firstDay, nextMonthFirstDay) as { c: number } | undefined;
+
+      const cuisineRows = ctx.h.db
+        .select({
+          category: places.category,
+          count: sql<number>`COUNT(*)`,
+        })
+        .from(visits)
+        .innerJoin(places, eq(places.id, visits.placeId))
+        .where(
+          and(
+            eq(visits.userId, ctx.userId),
+            eq(visits.status, 'counted'),
+            gte(visits.visitDay, firstDay),
+            lt(visits.visitDay, nextMonthFirstDay),
+          ),
+        )
+        .groupBy(places.category)
+        .all();
+
+      let topCuisine: { category: CuisineKey; count: number } | null = null;
+      for (const row of cuisineRows) {
+        if (
+          topCuisine === null ||
+          row.count > topCuisine.count ||
+          (row.count === topCuisine.count &&
+            CUISINE_KEYS.indexOf(row.category) < CUISINE_KEYS.indexOf(topCuisine.category))
+        ) {
+          topCuisine = { category: row.category, count: row.count };
+        }
+      }
+
+      const mealRow = ctx.h.db
+        .select({
+          meals: sql<number>`COUNT(DISTINCT ${meals.id})`,
+        })
+        .from(mealMembers)
+        .innerJoin(meals, eq(meals.id, mealMembers.mealId))
+        .where(
+          and(
+            eq(mealMembers.userId, ctx.userId),
+            eq(meals.state, 'done'),
+            isNotNull(mealMembers.arrivedAt),
+            gte(meals.meetAt, startMs),
+            lt(meals.meetAt, endMs),
+          ),
+        )
+        .get();
+
+      return {
+        month,
+        stamps: visitTotals?.stamps ?? 0,
+        places: visitTotals?.places ?? 0,
+        newPlaces: newPlacesRow?.c ?? 0,
+        topCuisine,
+        meals: mealRow?.meals ?? 0,
+      };
+    }),
 });

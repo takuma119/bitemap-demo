@@ -25,7 +25,8 @@ import { dwellMsForUser } from '../demo/dwell';
 import { createRuntimeIds } from '../ids';
 import type { EventHub } from '../realtime/hub';
 import { earnInTx, type EarnResult } from '../rewards/ledger';
-import { grantUnlocksInTx } from '../wardrobe/unlocks';
+import { settleRewardsInTx, type SettledRewards } from '../rewards/levels';
+import { refreshTitleInTx } from '../rewards/titles';
 import {
   INITIAL_ENGINE_STATE,
   step,
@@ -77,10 +78,6 @@ function isSqliteUniqueError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const code = (err as { code?: unknown }).code;
   return code === 'SQLITE_CONSTRAINT_UNIQUE';
-}
-
-function isNotImplementedError(err: unknown): boolean {
-  return err instanceof Error && err.message.startsWith('not implemented');
 }
 
 export class VisitService {
@@ -290,7 +287,12 @@ export class VisitService {
               arrivedAt: number;
               stampReward: EarnResult;
               firstVisitReward: EarnResult | null;
-              unlockedItems: string[];
+              userSettled: SettledRewards;
+              creatorCredit: {
+                creatorId: string;
+                reward: EarnResult;
+                settled: SettledRewards;
+              } | null;
             };
 
         const txResult = this.deps.h.db.transaction(
@@ -371,6 +373,7 @@ export class VisitService {
             }
 
             // 3. Contribution reward to place creator (another real user, first other-user stamp)
+            let creatorPending: { creatorId: string; reward: EarnResult } | null = null;
             const place = tx
               .select({ createdBy: places.createdBy })
               .from(places)
@@ -398,26 +401,48 @@ export class VisitService {
                   .limit(1)
                   .get();
                 if (priorOther === undefined) {
-                  earnInTx(tx, {
+                  const reward = earnInTx(tx, {
                     userId: creatorId,
                     reason: 'contribution',
                     refType: 'place',
                     refId: row.placeId,
                     now: effect.countedAt,
                   });
+                  creatorPending = { creatorId, reward };
                 }
               }
             }
 
-            // 4. Wardrobe unlocks
-            let unlockedItems: string[] = [];
-            try {
-              unlockedItems = grantUnlocksInTx(tx, userId, effect.countedAt);
-            } catch (err) {
-              if (!isNotImplementedError(err)) {
-                throw err;
-              }
+            // 4. Settle level-ups and unlocks for the stamping user, then creator
+            const userXpGained =
+              (stampReward.duplicate ? 0 : stampReward.xp) +
+              (firstVisitReward !== null && !firstVisitReward.duplicate ? firstVisitReward.xp : 0);
+            const userSettled = settleRewardsInTx(tx, userId, userXpGained, effect.countedAt);
+
+            let creatorCredit: {
+              creatorId: string;
+              reward: EarnResult;
+              settled: SettledRewards;
+            } | null = null;
+            if (creatorPending !== null) {
+              const creatorXpGained = creatorPending.reward.duplicate
+                ? 0
+                : creatorPending.reward.xp;
+              const settled = settleRewardsInTx(
+                tx,
+                creatorPending.creatorId,
+                creatorXpGained,
+                effect.countedAt,
+              );
+              creatorCredit = {
+                creatorId: creatorPending.creatorId,
+                reward: creatorPending.reward,
+                settled,
+              };
             }
+
+            // 5. Refresh title for the stamping user
+            refreshTitleInTx(tx, userId, effect.countedAt);
 
             return {
               outcome: 'counted',
@@ -425,7 +450,8 @@ export class VisitService {
               arrivedAt: row.arrivedAt,
               stampReward,
               firstVisitReward,
-              unlockedItems,
+              userSettled,
+              creatorCredit,
             };
           },
           { behavior: 'immediate' },
@@ -445,10 +471,28 @@ export class VisitService {
           });
           this.deps.hub.publishToUser(userId, {
             type: 'rewards',
-            bites: txResult.stampReward.bites + (txResult.firstVisitReward?.bites ?? 0),
+            bites:
+              txResult.stampReward.bites +
+              (txResult.firstVisitReward?.bites ?? 0) +
+              txResult.userSettled.levelUpBites,
             xp: txResult.stampReward.xp + (txResult.firstVisitReward?.xp ?? 0),
-            items: txResult.unlockedItems,
+            items: txResult.userSettled.items,
+            ...(txResult.userSettled.levelUp !== null
+              ? { levelUp: txResult.userSettled.levelUp }
+              : {}),
           });
+          if (txResult.creatorCredit !== null && !txResult.creatorCredit.reward.duplicate) {
+            this.deps.hub.publishToUser(txResult.creatorCredit.creatorId, {
+              type: 'rewards',
+              bites:
+                txResult.creatorCredit.reward.bites + txResult.creatorCredit.settled.levelUpBites,
+              xp: txResult.creatorCredit.reward.xp,
+              items: txResult.creatorCredit.settled.items,
+              ...(txResult.creatorCredit.settled.levelUp !== null
+                ? { levelUp: txResult.creatorCredit.settled.levelUp }
+                : {}),
+            });
+          }
         } else if (txResult.outcome === 'voided_conflict') {
           this.deps.hub.publishToUser(userId, {
             type: 'visit',
@@ -924,7 +968,7 @@ export class VisitService {
       throw new TRPCError({ code: 'CONFLICT', message: STAMP_ERRORS.alreadyCommented });
     }
 
-    return this.deps.h.db.transaction(
+    const { reward, settled } = this.deps.h.db.transaction(
       (tx) => {
         const res = tx
           .update(visits)
@@ -941,17 +985,30 @@ export class VisitService {
         if (res.changes === 0) {
           throw new TRPCError({ code: 'CONFLICT', message: STAMP_ERRORS.alreadyCommented });
         }
-        const reward = earnInTx(tx, {
+        const earned = earnInTx(tx, {
           userId,
           reason: 'comment',
           refType: 'visit',
           refId: visitId,
           now,
         });
-        return { bites: reward.bites, xp: reward.xp };
+        const settledRewards = settleRewardsInTx(tx, userId, earned.duplicate ? 0 : earned.xp, now);
+        return { reward: earned, settled: settledRewards };
       },
       { behavior: 'immediate' },
     );
+
+    if (!reward.duplicate) {
+      this.deps.hub.publishToUser(userId, {
+        type: 'rewards',
+        bites: reward.bites + settled.levelUpBites,
+        xp: reward.xp,
+        items: settled.items,
+        ...(settled.levelUp !== null ? { levelUp: settled.levelUp } : {}),
+      });
+    }
+
+    return { bites: reward.bites, xp: reward.xp };
   }
 
   notifyWhenCounted(userId: string, visitId: string): void {
