@@ -269,23 +269,37 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     easeToPreset(map, preset, center, { durationMs });
   }, [map, mapReady, mode, fix, town, screenOwnsCamera]);
 
-  // Browse maps tilt into the street camera past zoom 19.
+  // Browse maps tilt into the street camera past zoom 19. Screens that own the
+  // camera (map-nav) must not get this: MapLibre fires `zoomend` synchronously
+  // from `_finishEase()`, so easing here re-enters and crashes the map.
+  const tiltFrameRef = useRef<number | null>(null);
   useEffect(() => {
-    if (map === null) return;
+    if (map === null || screenOwnsCamera) return;
+    const cancelTilt = (): void => {
+      if (tiltFrameRef.current !== null) {
+        window.cancelAnimationFrame(tiltFrameRef.current);
+        tiltFrameRef.current = null;
+      }
+    };
     const onZoomEnd = (): void => {
       const nextPitch = pitchForBrowseZoom(map.getZoom(), map.getPitch());
-      if (nextPitch !== null) {
+      if (nextPitch === null) return;
+      // Defer so we never ease from inside MapLibre's own ease bookkeeping.
+      cancelTilt();
+      tiltFrameRef.current = window.requestAnimationFrame(() => {
+        tiltFrameRef.current = null;
         map.easeTo({
           pitch: nextPitch,
           duration: prefersReducedMotion() ? 0 : 320,
         });
-      }
+      });
     };
     map.on('zoomend', onZoomEnd);
     return () => {
       map.off('zoomend', onZoomEnd);
+      cancelTilt();
     };
-  }, [map]);
+  }, [map, screenOwnsCamera]);
 
   // One source decides GPS vs 示範位置; it watches only while a map screen is
   // visible (onboarding runs its own explicit locate flow).
