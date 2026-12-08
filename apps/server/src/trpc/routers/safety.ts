@@ -4,6 +4,7 @@
  * open row per reporter within the rolling cap (WP3.6).
  */
 import {
+  COMMENT_REPORT_HIDE_COUNT,
   REPORTS_DAILY_LIMIT,
   REPORTS_RATE_WINDOW_MS,
   SAFETY_CONTACTS_MAX,
@@ -28,6 +29,7 @@ import {
 import { TRPCError } from '@trpc/server';
 import { and, asc, count, desc, eq, gt, or } from 'drizzle-orm';
 
+import { writeAuditLog } from '../../admin/audit';
 import {
   blocks,
   friendRequests,
@@ -39,11 +41,14 @@ import {
   reports,
   safetyContacts,
   users,
+  visits,
 } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { notifyContentHidden } from '../../notifications/notify';
 import { applyPhotoReport } from '../../photos/upload';
 import { goHidden } from '../../privacy/invisible';
 import { resolveGhost } from '../../privacy/resolve-ghost';
+import { notifyPlaceChanged } from '../../realtime/place-changes';
 import { computeBadge, findVisibleConversation } from '../../social/conversations';
 import { pairKey } from '../../social/relations';
 import { router, userProcedure } from '../init';
@@ -52,6 +57,7 @@ import type { Context } from '../context';
 const USER_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到使用者' });
 const MESSAGE_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到訊息' });
 const PHOTO_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到照片' });
+const COMMENT_NOT_FOUND = () => new TRPCError({ code: 'NOT_FOUND', message: '找不到評論' });
 const CONTACT_NOT_FOUND = () =>
   new TRPCError({ code: 'NOT_FOUND', message: SAFETY_ERRORS.contactNotFound });
 const PHONE_INVALID = () =>
@@ -358,6 +364,19 @@ export const safetyRouter = router({
             .get();
           if (photo === undefined) throw PHOTO_NOT_FOUND();
           targetUserId = photo.userId;
+        } else if (input.targetKind === 'comment') {
+          if (targetId === undefined) throw COMMENT_NOT_FOUND();
+          const visit = ctx.h.db
+            .select({
+              id: visits.id,
+              userId: visits.userId,
+              comment: visits.comment,
+            })
+            .from(visits)
+            .where(eq(visits.id, targetId))
+            .get();
+          if (visit === undefined || visit.comment === null) throw COMMENT_NOT_FOUND();
+          targetUserId = visit.userId;
         }
         if (targetId === undefined) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: '缺少檢舉目標' });
@@ -385,6 +404,46 @@ export const safetyRouter = router({
             push: ctx.push ?? null,
             mockWorld: ctx.mockWorld ?? true,
           });
+        } else if (input.targetKind === 'comment') {
+          const visitRow = ctx.h.sqlite
+            .prepare('SELECT place_id, user_id, comment_hidden FROM visits WHERE id = ?')
+            .get(targetId) as
+            { place_id: string; user_id: string; comment_hidden: number } | undefined;
+          if (visitRow !== undefined && visitRow.comment_hidden === 0) {
+            const distinctReporters = (
+              ctx.h.sqlite
+                .prepare(
+                  `SELECT COUNT(DISTINCT reporter_id) AS n
+                     FROM reports
+                    WHERE target_kind = 'comment'
+                      AND target_id = ?
+                      AND status = 'open'`,
+                )
+                .get(targetId) as { n: number }
+            ).n;
+            if (distinctReporters >= COMMENT_REPORT_HIDE_COUNT) {
+              ctx.h.sqlite
+                .prepare('UPDATE visits SET comment_hidden = 1 WHERE id = ?')
+                .run(targetId);
+              writeAuditLog(ctx.h, ctx.clock, {
+                actorId: null,
+                action: 'auto.comments.hide',
+                target: targetId,
+                detail: { placeId: visitRow.place_id },
+              });
+              notifyPlaceChanged(ctx.hub, visitRow.place_id, 'comments');
+              void notifyContentHidden(
+                {
+                  h: ctx.h,
+                  hub: ctx.hub,
+                  clock: ctx.clock,
+                  push: ctx.push ?? null,
+                  mockWorld: ctx.mockWorld ?? true,
+                },
+                { userId: visitRow.user_id, what: 'comment', placeId: visitRow.place_id },
+              );
+            }
+          }
         }
         return { ok: true as const };
       }),

@@ -718,6 +718,10 @@ export const PHOTO_MAX_BYTES = 2_097_152;
 export const PHOTO_CARD_COUNT = 3;
 /** Distinct reports that hide a place photo. */
 export const PHOTO_REPORT_HIDE_COUNT = 3;
+/** Distinct not_exist/inappropriate reports that auto-hide a place. */
+export const PLACE_REPORT_HIDE_COUNT = 3;
+/** Distinct reports that auto-hide a visit comment. */
+export const COMMENT_REPORT_HIDE_COUNT = 3;
 /** WebP encoding quality for uploaded photos. */
 export const PHOTO_WEBP_QUALITY = 80;
 /** Maximum input pixel count accepted for photo uploads. */

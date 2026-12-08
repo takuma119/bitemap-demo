@@ -340,7 +340,13 @@ export function applyPhotoReport(
     h.db
       .select({ n: sql<number>`count(distinct ${reports.reporterId})` })
       .from(reports)
-      .where(and(eq(reports.targetKind, 'photo'), eq(reports.targetId, photoId)))
+      .where(
+        and(
+          eq(reports.targetKind, 'photo'),
+          eq(reports.targetId, photoId),
+          eq(reports.status, 'open'),
+        ),
+      )
       .get()?.n ?? 0;
 
   if (distinctReporters >= PHOTO_REPORT_HIDE_COUNT) {

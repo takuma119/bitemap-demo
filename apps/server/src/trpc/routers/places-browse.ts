@@ -7,6 +7,7 @@ import {
   MINUTE_MS,
   PHOTO_CARD_COUNT,
   PLACE_REMOVE_WINDOW_MS,
+  PLACE_REPORT_HIDE_COUNT,
   TODAY_PICKS_RADIUS_M,
   bboxAround,
   favoriteInput,
@@ -26,10 +27,13 @@ import { TRPCError } from '@trpc/server';
 import { and, desc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { writeAuditLog } from '../../admin/audit';
 import type { DbHandle } from '../../db';
 import { favorites, placePhotos, placeReports, places, users, visits } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
+import { notifyContentHidden } from '../../notifications/notify';
 import { canUserAddPhoto } from '../../photos/upload';
+import { notifyPlaceChanged } from '../../realtime/place-changes';
 import {
   PLACE_COLUMNS,
   loadPlaceExtras,
@@ -457,12 +461,13 @@ export const placesBrowseRouter = router({
     .input(placeReportInput)
     .output(okOutput)
     .mutation(({ ctx, input }) => {
-      const exists = ctx.h.db
-        .select({ id: places.id })
+      const place = ctx.h.db
+        .select({ id: places.id, status: places.status, createdBy: places.createdBy })
         .from(places)
         .where(eq(places.id, input.id))
         .get();
-      if (exists === undefined) throw new TRPCError({ code: 'NOT_FOUND' });
+      if (place === undefined) throw new TRPCError({ code: 'NOT_FOUND' });
+      const now = Math.trunc(ctx.clock.now());
       const existing = ctx.h.db
         .select({ id: placeReports.id })
         .from(placeReports)
@@ -492,10 +497,59 @@ export const placesBrowseRouter = router({
             kind: input.kind,
             note: input.note ?? null,
             status: 'open',
-            createdAt: ctx.clock.now(),
+            createdAt: now,
           })
           .run();
       }
+
+      if (
+        (input.kind === 'not_exist' || input.kind === 'inappropriate') &&
+        place.status !== 'hidden' &&
+        place.status !== 'deleted'
+      ) {
+        const distinctReporters = (
+          ctx.h.sqlite
+            .prepare(
+              `SELECT COUNT(DISTINCT user_id) AS n
+                 FROM place_reports
+                WHERE place_id = ?
+                  AND status = 'open'
+                  AND kind IN ('not_exist', 'inappropriate')`,
+            )
+            .get(input.id) as { n: number }
+        ).n;
+
+        if (distinctReporters >= PLACE_REPORT_HIDE_COUNT) {
+          ctx.h.sqlite
+            .prepare("UPDATE places SET status = 'hidden', updated_at = ? WHERE id = ?")
+            .run(now, input.id);
+          writeAuditLog(ctx.h, ctx.clock, {
+            actorId: null,
+            action: 'auto.places.hide',
+            target: input.id,
+            detail: { previousStatus: place.status },
+          });
+          notifyPlaceChanged(ctx.hub, input.id, 'status');
+          if (place.createdBy !== null) {
+            const creator = ctx.h.sqlite
+              .prepare('SELECT is_mock FROM users WHERE id = ?')
+              .get(place.createdBy) as { is_mock: number } | undefined;
+            if (creator !== undefined && creator.is_mock === 0) {
+              void notifyContentHidden(
+                {
+                  h: ctx.h,
+                  hub: ctx.hub,
+                  clock: ctx.clock,
+                  push: ctx.push ?? null,
+                  mockWorld: ctx.mockWorld ?? true,
+                },
+                { userId: place.createdBy, what: 'place', placeId: input.id },
+              );
+            }
+          }
+        }
+      }
+
       return { ok: true };
     }),
 });
