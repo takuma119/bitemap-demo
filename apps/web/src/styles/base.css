@@ -1,11 +1,22 @@
 /* The app is a full-bleed phone surface. The UA default body margin would
-   offset every screen by 8 px and shrink it below the 394 px phone width. */
-html,
-body {
-  position: fixed;
-  inset: 0;
+   offset every screen by 8 px and shrink it below the 394 px phone width.
+   Do not use position: fixed on html/body: under viewport-fit=cover with a
+   translucent status bar it shrinks the root by the top safe-area inset on
+   iOS standalone PWAs, leaving a large empty margin below the tab bar. */
+html {
   width: 100%;
   height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--c-bg);
+}
+
+body {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -80,6 +91,9 @@ body {
 .bm-app .pg-sc {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+}
+.bm-app .ph-tabs {
+  touch-action: none;
 }
 /* Parity captures reproduce the prototype's phone frame. The home indicator is
    part of every reference shot but belongs to the OS on a real device, so the
