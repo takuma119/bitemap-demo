@@ -30,6 +30,12 @@ export const FIREBASE_ID_TOKEN_MAX_CHARS = 4_096;
 export const FIREBASE_MAX_AUTH_AGE_MS = 5 * 60_000;
 /** Clock skew tolerated when checking Firebase token `iat`/`exp`. */
 export const FIREBASE_CLOCK_TOLERANCE_S = 10;
+/** OAuth identity providers supported for sign-in and account linking. */
+export const OAUTH_PROVIDERS = ['line', 'google'] as const;
+/** How long the signed OAuth state stays valid (also the cookie's Max-Age). */
+export const OAUTH_STATE_TTL_MS = 10 * 60_000;
+/** The signed OAuth state cookie's name. */
+export const OAUTH_STATE_COOKIE = 'bm_oauth';
 /** Coarse per-IP backstop for the auth endpoints: requests per window. */
 export const AUTH_IP_BURST_MAX = 30;
 /** The auth backstop window. */

@@ -94,9 +94,16 @@ export const appRouter = router({
   auth: router({
     config: publicProcedure.output(phoneAuthConfigSchema).query(({ ctx }) => {
       const firebase = ctx.firebase ?? null;
-      if (firebase === null) return { phoneAuthProvider: 'otp' as const };
+      const oauth = ctx.oauth ?? null;
+      const lineEnabled = oauth?.line != null;
+      const googleEnabled = oauth?.google != null;
+      if (firebase === null) {
+        return { phoneAuthProvider: 'otp' as const, lineEnabled, googleEnabled };
+      }
       return {
         phoneAuthProvider: 'firebase' as const,
+        lineEnabled,
+        googleEnabled,
         firebase: {
           apiKey: firebase.apiKey,
           authDomain: firebase.authDomain,

@@ -31,6 +31,7 @@ export const EXPECTED_AUTH: Record<string, AuthLevel> = {
   'me.deleteAccount': 'user',
   'me.card': 'user',
   'me.monthRecap': 'user',
+  'me.unlinkProvider': 'user',
   'me.whoami': 'public', // not in spec: signed-in identity check
 
   // towns

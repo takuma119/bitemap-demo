@@ -67,6 +67,8 @@ vi.mock('../../lib/trpc', () => ({
 
 const FIREBASE_CONFIG: PhoneAuthConfig = {
   phoneAuthProvider: 'firebase',
+  lineEnabled: false,
+  googleEnabled: false,
   firebase: { apiKey: 'test-key', authDomain: 'test.firebaseapp.com', projectId: 'test-proj' },
 };
 

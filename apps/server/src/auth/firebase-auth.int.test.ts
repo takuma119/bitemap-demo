@@ -182,7 +182,11 @@ describe('auth.config', () => {
     const response = await trpcQuery(rig.app, 'auth.config');
 
     expect(response.statusCode).toBe(200);
-    expect(resultData(response)).toEqual({ phoneAuthProvider: 'otp' });
+    expect(resultData(response)).toEqual({
+      phoneAuthProvider: 'otp',
+      lineEnabled: false,
+      googleEnabled: false,
+    });
   });
 
   it('reports exactly the public Firebase config when Firebase is configured', async () => {
@@ -193,6 +197,8 @@ describe('auth.config', () => {
     expect(response.statusCode).toBe(200);
     expect(resultData(response)).toEqual({
       phoneAuthProvider: 'firebase',
+      lineEnabled: false,
+      googleEnabled: false,
       firebase: {
         apiKey: 'test-api-key',
         authDomain: 'bitemap-test.firebaseapp.com',

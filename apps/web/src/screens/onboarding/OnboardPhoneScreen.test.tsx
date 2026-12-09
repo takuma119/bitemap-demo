@@ -15,7 +15,11 @@ import { OnboardPhoneScreen } from './OnboardPhoneScreen';
 
 const mockNavigate = vi.fn();
 const mockRequestOtp = vi.fn();
-let mockConfig: PhoneAuthConfig = { phoneAuthProvider: 'otp' };
+let mockConfig: PhoneAuthConfig = {
+  phoneAuthProvider: 'otp',
+  lineEnabled: false,
+  googleEnabled: false,
+};
 
 vi.mock('react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router')>();
@@ -49,6 +53,8 @@ vi.mock('../../lib/trpc', () => ({
 
 const FIREBASE_CONFIG: PhoneAuthConfig = {
   phoneAuthProvider: 'firebase',
+  lineEnabled: false,
+  googleEnabled: false,
   firebase: { apiKey: 'test-key', authDomain: 'test.firebaseapp.com', projectId: 'test-proj' },
 };
 
@@ -84,7 +90,7 @@ describe('OnboardPhoneScreen', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockRequestOtp.mockReset();
-    mockConfig = { phoneAuthProvider: 'otp' };
+    mockConfig = { phoneAuthProvider: 'otp', lineEnabled: false, googleEnabled: false };
   });
 
   it('signs in through Firebase with the E.164 number and never calls requestOtp', async () => {
@@ -134,7 +140,7 @@ describe('OnboardPhoneScreen', () => {
   });
 
   it('keeps the OTP flow untouched and never loads the Firebase client', async () => {
-    mockConfig = { phoneAuthProvider: 'otp' };
+    mockConfig = { phoneAuthProvider: 'otp', lineEnabled: false, googleEnabled: false };
     const loader = vi.fn(() => Promise.resolve(fakeClient(() => Promise.resolve(pendingSignIn()))));
     setup(loader);
 

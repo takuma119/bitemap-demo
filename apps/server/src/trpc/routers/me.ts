@@ -18,6 +18,8 @@ import {
   taipeiDay,
   taipeiTimeAt,
   tasteTag as tasteTagSchema,
+  unlinkProviderInputSchema,
+  unlinkProviderOutputSchema,
   visibility as visibilitySchema,
 } from '@bitemap/shared';
 import type { AccKey, ColourKey, CuisineKey, HatKey, SpeciesKey, TasteTag } from '@bitemap/shared';
@@ -533,6 +535,13 @@ export const meRouter = router({
 
     return { ok: true as const };
   }),
+
+  unlinkProvider: userProcedure
+    .input(unlinkProviderInputSchema)
+    .output(unlinkProviderOutputSchema)
+    .mutation((): never => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+    }),
 
   setMockVisible: userProcedure.input(z.object({ on: z.boolean() })).mutation(({ ctx, input }) => {
     const changed = ctx.h.db

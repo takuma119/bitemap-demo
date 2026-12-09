@@ -6,6 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { GUEST_COOKIE, resolveGuest } from '../auth/guest';
 import type { FirebaseAuthConfig } from '../auth/firebase';
+import type { OAuthConfig } from '../auth/oauth';
 import {
   readCookie,
   SESSION_COOKIE,
@@ -76,6 +77,8 @@ export interface Context {
   otpFixedCode?: string | null;
   /** Firebase Phone Auth wiring, or `null` when only the OTP provider is on. */
   firebase?: FirebaseAuthConfig | null;
+  /** OAuth login/linking wiring, or `null` when neither provider is configured. */
+  oauth?: OAuthConfig | null;
   cookieSecure?: boolean;
   nodeEnv?: 'development' | 'test' | 'production';
 }
@@ -105,6 +108,7 @@ export interface CreateContextDeps {
   otpPepper: string;
   otpFixedCode: string | null;
   firebase?: FirebaseAuthConfig | null;
+  oauth?: OAuthConfig | null;
   cookieSecure: boolean;
   nodeEnv?: 'development' | 'test' | 'production';
 }
@@ -151,6 +155,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       otpPepper: deps.otpPepper,
       otpFixedCode: deps.otpFixedCode,
       firebase: deps.firebase ?? null,
+      oauth: deps.oauth ?? null,
       cookieSecure: deps.cookieSecure,
       nodeEnv: deps.nodeEnv,
     };

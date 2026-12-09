@@ -29,6 +29,7 @@ import { z } from 'zod';
 import { buildAccountExport, exportFilename } from './account/export';
 import { FIREBASE_CSP_SOURCES, type FirebaseAuthConfig } from './auth/firebase';
 import { GUEST_COOKIE, resolveGuest } from './auth/guest';
+import type { OAuthConfig } from './auth/oauth';
 import { DEV_OTP_PEPPER } from './auth/otp';
 import {
   DbSessionStore,
@@ -93,6 +94,8 @@ export interface BuildAppOptions {
   otpFixedCode?: string | null;
   /** Firebase Phone Auth config; `null` (default) keeps the OTP provider only. */
   firebase?: FirebaseAuthConfig | null;
+  /** LINE/Google OAuth wiring; `null` (default) disables both providers. */
+  oauth?: OAuthConfig | null;
   /** Coarse per-IP backstop on the auth endpoints. */
   authRateLimit?: { max: number; timeWindowMs: number };
   /** Trust `X-Forwarded-For`; off by default (TRUST_PROXY). */
@@ -549,6 +552,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         otpPepper,
         otpFixedCode,
         firebase: opts.firebase ?? null,
+        oauth: opts.oauth ?? null,
         cookieSecure,
         nodeEnv,
       }),
