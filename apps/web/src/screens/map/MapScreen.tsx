@@ -11,7 +11,7 @@ import {
 } from '@bitemap/shared';
 import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
 import { QueryClientContext, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
@@ -28,12 +28,14 @@ import { MapHalfSheet } from './MapHalfSheet';
 import { MapLongPress } from './MapLongPress';
 import { MapNavScreen } from './MapNavScreen';
 import { MapPlaceSheet } from './MapPlaceSheet';
+import { isParity } from '../onboarding/parity';
 import { MapSearchSheet } from '../search/MapSearchSheet';
 import { PreciseChrome } from './PreciseChrome';
 import type { MapMe } from './useMapMe';
 import { useMapMe } from './useMapMe';
 import { takeIntentToast, useMyIntent } from './useMyIntent';
 import { useNearbyPeopleCount } from './useNearbyPeopleCount';
+import { useSheetDrag } from './useSheetDrag';
 
 function visibilityText(me: MapMe | null): string {
   switch (me?.visibility) {
@@ -112,13 +114,14 @@ function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
   );
 }
 
-function LocateButton() {
+function LocateButton({ collapsed = false }: { collapsed?: boolean }) {
   const engine = useMapEngine();
   return (
     <button
       type="button"
       className="rb bm-locate"
       aria-label="回到我的位置"
+      style={collapsed ? { bottom: 124 } : undefined}
       onClick={() => engine?.locate()}
     >
       <Icon name="locate" />
@@ -153,6 +156,21 @@ function HomeSheet({
   const myIntent = useMyIntent(signedIn);
   const [showGhosts, setShowGhosts] = useState(readShowGhosts);
   const [toast, setToast] = useState<string | null>(takeIntentToast);
+  const [collapsed, setCollapsed] = useState(false);
+  const sheetElementRef = useRef<HTMLDivElement | null>(null);
+  const sheetDrag = useSheetDrag({
+    mode: collapsed ? 'collapsed' : 'normal',
+    sheetRef: sheetElementRef,
+    enabled: !isParity(),
+    onPullUp: () => {
+      if (collapsed) {
+        setCollapsed(false);
+      } else {
+        void navigate('/map-half');
+      }
+    },
+    onPullDown: () => setCollapsed(true),
+  });
 
   useEffect(() => {
     if (toast === null) return undefined;
@@ -204,7 +222,7 @@ function HomeSheet({
           </button>
         </div>
       ) : null}
-      <div className="fl" style={{ bottom: 235, left: 16 }}>
+      <div className="fl bm-map-fl-sheet" style={{ bottom: collapsed ? 124 : 235, left: 16 }}>
         <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
           <Icon name="msg" className="ic-s" />
           {myIntent === null
@@ -212,17 +230,28 @@ function HomeSheet({
             : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
         </button>
       </div>
-      <LocateButton />
-      <div className="sheet">
+      <LocateButton collapsed={collapsed} />
+      <div
+        className={`sheet${sheetDrag.className}`}
+        style={sheetDrag.style}
+        ref={sheetElementRef}
+        onClickCapture={sheetDrag.onClickCapture}
+      >
         <button
           type="button"
           className="handle"
           aria-label="附近店家"
+          aria-expanded={!collapsed}
+          {...sheetDrag.dragProps}
           onClick={() => {
-            void navigate('/map-half');
+            if (collapsed) {
+              setCollapsed(false);
+            } else {
+              void navigate('/map-half');
+            }
           }}
         />
-        <div className="srow">
+        <div className="srow" {...sheetDrag.dragProps}>
           <button
             type="button"
             className="search"

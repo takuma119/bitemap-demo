@@ -931,6 +931,29 @@
 .sheet > * {
   flex-shrink: 0;
 }
+/* Draggable sheet (useSheetDrag): the sheet follows the finger live while
+   dragging, then springs to its state; collapsed leaves only the lip. */
+.sheet.bm-sheet-drag {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.sheet.bm-sheet-dragging {
+  transition: none;
+}
+.sheet.bm-sheet-collapsed {
+  transform: translateY(calc(100% - 32px));
+}
+.sheet.bm-sheet-drag .handle,
+.sheet.bm-sheet-drag .srow {
+  touch-action: pan-x;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet.bm-sheet-drag,
+  .bm-map-fl-sheet,
+  .bm-locate {
+    transition: none;
+  }
+}
 .handle {
   width: 40px;
   height: 5px;
@@ -938,6 +961,18 @@
   background: var(--c-line-2);
   margin: 0 auto 2px;
   flex: none;
+  position: relative;
+}
+/* Invisible grab area around the visible pill: 16 px above and below it,
+   wide enough to catch a thumb, without changing how the pill looks. */
+.handle::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  width: 120px;
+  height: 37px;
+  transform: translateX(-50%);
 }
 .search {
   display: flex;
@@ -3910,6 +3945,11 @@ button.pl-photo {
   bottom: calc(var(--tab-h) + 153px);
   z-index: 20;
   color: var(--c-leaf);
+  transition: bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* The 想約飯？ pill glides with the locate button when the sheet collapses. */
+.bm-map-fl-sheet {
+  transition: bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 /* 示範位置 joystick (WP2.8): a 96 px rb-style base with a 40 px knob. */
 .bm-joystick {

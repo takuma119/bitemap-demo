@@ -9,7 +9,9 @@ import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
 import { toPlaceFilters, useMapFilters } from '../../map/filters';
 import { Icon, Tile, catVar, foodIconUrl } from '../../ui';
+import { isParity } from '../onboarding/parity';
 import { browseOrigin, placeMeta } from './browse';
+import { useSheetDrag } from './useSheetDrag';
 
 function statusLine(place: PlaceSummary) {
   if (place.open === null) {
@@ -63,6 +65,19 @@ export function MapHalfSheet() {
   const engine = useMapEngine();
   const filters = useMapFilters();
   const origin = browseOrigin(engine);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sheetElementRef = useRef<HTMLDivElement | null>(null);
+  const sheetDrag = useSheetDrag({
+    mode: 'expanded',
+    sheetRef: sheetElementRef,
+    enabled: !isParity(),
+    downwardOnly: true,
+    canStartDrag: (event) =>
+      event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
+    onPullDown: () => {
+      void navigate('/');
+    },
+  });
 
   const picks = useQuery(trpc.places.picks.queryOptions(origin));
 
@@ -100,16 +115,23 @@ export function MapHalfSheet() {
   };
 
   return (
-    <div className="sheet half">
+    <div
+      className={`sheet half${sheetDrag.className}`}
+      style={sheetDrag.style}
+      ref={sheetElementRef}
+      onClickCapture={sheetDrag.onClickCapture}
+    >
       <button
         type="button"
         className="handle"
         aria-label="收合"
+        aria-expanded
+        {...sheetDrag.dragProps}
         onClick={() => {
           void navigate('/');
         }}
       />
-      <div className="half-sc">
+      <div className="half-sc" ref={scrollRef} {...sheetDrag.dragProps}>
         <div className="sec-t" style={{ marginTop: 0 }}>
           今日精選
           <span>

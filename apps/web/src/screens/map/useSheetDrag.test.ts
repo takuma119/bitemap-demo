@@ -1,0 +1,408 @@
+import { act, renderHook } from '@testing-library/react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  dragOffset,
+  isVerticalDragLock,
+  sheetDragBounds,
+  sheetReleaseDecision,
+  useSheetDrag,
+  velocityFromSamples,
+} from './useSheetDrag';
+import type { SheetDragMode } from './useSheetDrag';
+
+describe('isVerticalDragLock', () => {
+  it('locks past 8 px only when the vertical axis dominates', () => {
+    expect(isVerticalDragLock(0, 8)).toBe(false);
+    expect(isVerticalDragLock(0, 9)).toBe(true);
+    expect(isVerticalDragLock(0, -9)).toBe(true);
+    expect(isVerticalDragLock(10, 20)).toBe(true);
+    expect(isVerticalDragLock(20, 20)).toBe(false);
+    expect(isVerticalDragLock(100, 20)).toBe(false);
+    expect(isVerticalDragLock(5, -20)).toBe(true);
+  });
+});
+
+describe('sheetReleaseDecision: normal (map-home)', () => {
+  const decide = (dy: number, dx = 0, velocityY = 0) =>
+    sheetReleaseDecision({ mode: 'normal', dy, dx, velocityY });
+
+  it('pulls up past 48 px and snaps back at exactly 48 px', () => {
+    expect(decide(-49)).toBe('pull-up');
+    expect(decide(-48)).toBe('snap-back');
+    expect(decide(-200)).toBe('pull-up');
+  });
+
+  it('pulls down past 40 px and snaps back at exactly 40 px', () => {
+    expect(decide(41)).toBe('pull-down');
+    expect(decide(40)).toBe('snap-back');
+    expect(decide(9)).toBe('snap-back');
+  });
+
+  it('flicks on velocity past 0.35 px/ms even at short distance', () => {
+    expect(decide(-20, 0, -0.8)).toBe('pull-up');
+    expect(decide(15, 0, 0.9)).toBe('pull-down');
+    expect(decide(-20, 0, -0.35)).toBe('snap-back');
+    expect(decide(-20, 0, -0.36)).toBe('pull-up');
+    expect(decide(15, 0, -0.9)).toBe('snap-back');
+  });
+
+  it('ignores horizontally dominant releases', () => {
+    expect(decide(-60, 100)).toBe('snap-back');
+    expect(decide(80, -100, 0.9)).toBe('snap-back');
+    expect(decide(-60, 60)).toBe('pull-up');
+  });
+});
+
+describe('sheetReleaseDecision: collapsed', () => {
+  const decide = (dy: number, dx = 0, velocityY = 0) =>
+    sheetReleaseDecision({ mode: 'collapsed', dy, dx, velocityY });
+
+  it('restores past 32 px up', () => {
+    expect(decide(-33)).toBe('pull-up');
+    expect(decide(-32)).toBe('snap-back');
+  });
+
+  it('stays collapsed on a downward pull', () => {
+    expect(decide(80)).toBe('snap-back');
+    expect(decide(80, 0, 0.9)).toBe('snap-back');
+  });
+
+  it('restores on an upward flick', () => {
+    expect(decide(-10, 0, -1)).toBe('pull-up');
+    expect(decide(-10, 0, -0.3)).toBe('snap-back');
+  });
+});
+
+describe('sheetReleaseDecision: expanded (map-half)', () => {
+  const decide = (dy: number, dx = 0, velocityY = 0) =>
+    sheetReleaseDecision({ mode: 'expanded', dy, dx, velocityY });
+
+  it('pulls down past 56 px', () => {
+    expect(decide(57)).toBe('pull-down');
+    expect(decide(56)).toBe('snap-back');
+  });
+
+  it('never pulls up from expanded', () => {
+    expect(decide(-80)).toBe('snap-back');
+    expect(decide(-10, 0, -1)).toBe('snap-back');
+  });
+
+  it('pulls down on a downward flick', () => {
+    expect(decide(10, 0, 0.8)).toBe('pull-down');
+  });
+});
+
+describe('dragOffset rubber banding', () => {
+  it('follows the finger inside the bounds', () => {
+    expect(dragOffset(0, -100, sheetDragBounds('normal', 109))).toBe(-100);
+    expect(dragOffset(0, 60, sheetDragBounds('normal', 109))).toBe(60);
+    expect(dragOffset(109, -109, sheetDragBounds('collapsed', 109))).toBe(0);
+  });
+
+  it('damps the overflow past the bounds', () => {
+    // Normal up limit -160: 40 px past it moves only 14 px further.
+    expect(dragOffset(0, -200, sheetDragBounds('normal', 109))).toBe(-174);
+    // Collapsed floor 109: pulling further down damps.
+    expect(dragOffset(109, 50, sheetDragBounds('collapsed', 109))).toBeCloseTo(126.5);
+    // Expanded ceiling 0: pulling up damps.
+    expect(dragOffset(0, -30, sheetDragBounds('expanded', 109))).toBeCloseTo(-10.5);
+    // Expanded down limit 240.
+    expect(dragOffset(0, 340, sheetDragBounds('expanded', 109))).toBe(275);
+  });
+});
+
+describe('velocityFromSamples', () => {
+  it('averages over the last 100 ms window', () => {
+    expect(
+      velocityFromSamples([
+        { y: 100, t: 0 },
+        { y: 60, t: 100 },
+      ]),
+    ).toBeCloseTo(-0.4);
+    expect(
+      velocityFromSamples([
+        { y: 0, t: 0 },
+        { y: 100, t: 50 },
+        { y: 100, t: 150 },
+      ]),
+    ).toBe(0);
+    expect(velocityFromSamples([{ y: 5, t: 10 }])).toBe(0);
+    expect(velocityFromSamples([])).toBe(0);
+    expect(
+      velocityFromSamples([
+        { y: 0, t: 10 },
+        { y: 30, t: 10 },
+      ]),
+    ).toBe(0);
+  });
+});
+
+interface FakePointer {
+  pointerId: number;
+  clientX: number;
+  clientY: number;
+  button: number;
+  currentTarget: {
+    setPointerCapture: ReturnType<typeof vi.fn>;
+    releasePointerCapture: ReturnType<typeof vi.fn>;
+  };
+  target: Element;
+}
+
+function fakePointer(
+  x: number,
+  y: number,
+  capture?: FakePointer['currentTarget'],
+): ReactPointerEvent<HTMLElement> {
+  const currentTarget = capture ?? {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: vi.fn(),
+  };
+  return {
+    pointerId: 7,
+    clientX: x,
+    clientY: y,
+    button: 0,
+    currentTarget,
+    target: document.createElement('div'),
+  } as unknown as ReactPointerEvent<HTMLElement>;
+}
+
+function setup(
+  mode: SheetDragMode,
+  extra: { downwardOnly?: boolean; canStartDrag?: () => boolean } = {},
+) {
+  const onPullUp = vi.fn();
+  const onPullDown = vi.fn();
+  let nowMs = 0;
+  const hook = renderHook(() =>
+    useSheetDrag({
+      mode,
+      onPullUp,
+      onPullDown,
+      collapsedOffsetPx: 109,
+      now: () => nowMs,
+      downwardOnly: extra.downwardOnly,
+      canStartDrag: extra.canStartDrag === undefined ? undefined : () => extra.canStartDrag!(),
+    }),
+  );
+  const advance = (ms: number) => {
+    nowMs += ms;
+  };
+  const drag = (from: [number, number], ...points: [number, number][]) => {
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(from[0], from[1], capture)));
+    for (const [x, y] of points) {
+      advance(16);
+      act(() => hook.result.current.dragProps.onPointerMove(fakePointer(x, y, capture)));
+    }
+    advance(16);
+    const [lastX, lastY] = points[points.length - 1] ?? from;
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(lastX, lastY, capture)));
+    return capture;
+  };
+  return { hook, onPullUp, onPullDown, advance, drag };
+}
+
+describe('useSheetDrag hook', () => {
+  it('pulls up past 48 px from normal and clears the offset', () => {
+    const { hook, onPullUp, onPullDown, drag } = setup('normal');
+    drag([0, 200], [0, 151]);
+    expect(onPullUp).toHaveBeenCalledTimes(1);
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(hook.result.current.offsetY).toBeNull();
+    expect(hook.result.current.isDragging).toBe(false);
+  });
+
+  it('tracks the finger live while dragging', () => {
+    const { hook } = setup('normal');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 160, capture)));
+    expect(hook.result.current.isDragging).toBe(true);
+    expect(hook.result.current.offsetY).toBe(-40);
+    expect(hook.result.current.style).toEqual({
+      transform: 'translateY(-40px)',
+    });
+    expect(hook.result.current.className).toContain('bm-sheet-dragging');
+    expect(capture.setPointerCapture).toHaveBeenCalledWith(7);
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(0, 160, capture)));
+    expect(capture.releasePointerCapture).toHaveBeenCalledWith(7);
+  });
+
+  it('pulls down past 40 px from normal', () => {
+    const { onPullUp, onPullDown, drag } = setup('normal');
+    drag([0, 100], [0, 141]);
+    expect(onPullDown).toHaveBeenCalledTimes(1);
+    expect(onPullUp).not.toHaveBeenCalled();
+  });
+
+  it('snaps back from a small drag without firing callbacks', () => {
+    const { hook, onPullUp, onPullDown, drag } = setup('normal');
+    // 9 px in 32 ms: locked, but below both the distance and flick lines.
+    drag([0, 100], [0, 109]);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(hook.result.current.style).toBeUndefined();
+  });
+
+  it('flicks up on velocity with a short distance', () => {
+    const onPullUp = vi.fn();
+    const onPullDown = vi.fn();
+    let nowMs = 0;
+    const hook = renderHook(() =>
+      useSheetDrag({
+        mode: 'normal',
+        onPullUp,
+        onPullDown,
+        now: () => nowMs,
+      }),
+    );
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 100, capture)));
+    nowMs = 10;
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 82, capture)));
+    nowMs = 20;
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(0, 76, capture)));
+    expect(onPullUp).toHaveBeenCalledTimes(1);
+    expect(onPullDown).not.toHaveBeenCalled();
+  });
+
+  it('ignores a horizontal drag', () => {
+    const { hook, onPullUp, onPullDown } = setup('normal');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 100, capture)));
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(120, 115, capture)));
+    expect(hook.result.current.isDragging).toBe(false);
+    expect(hook.result.current.offsetY).toBeNull();
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(120, 115, capture)));
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+  });
+
+  it('restores from collapsed past 32 px up, starting at the collapsed offset', () => {
+    const { hook, onPullUp, onPullDown } = setup('collapsed');
+    expect(hook.result.current.style).toEqual({
+      transform: 'translateY(109px)',
+    });
+    expect(hook.result.current.className).toContain('bm-sheet-collapsed');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 167, capture)));
+    expect(hook.result.current.offsetY).toBe(76);
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(0, 167, capture)));
+    expect(onPullUp).toHaveBeenCalledTimes(1);
+    expect(onPullDown).not.toHaveBeenCalled();
+  });
+
+  it('stays collapsed after a downward pull from collapsed', () => {
+    const { onPullUp, onPullDown, drag } = setup('collapsed');
+    drag([0, 100], [0, 180]);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+  });
+
+  it('pulls down past 56 px from expanded', () => {
+    const { onPullDown, drag } = setup('expanded');
+    drag([0, 100], [0, 157]);
+    expect(onPullDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('never locks an upward drag when downwardOnly', () => {
+    const { hook, onPullUp, drag } = setup('expanded', { downwardOnly: true });
+    drag([0, 200], [0, 120]);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(hook.result.current.offsetY).toBeNull();
+  });
+
+  it('does not start when canStartDrag refuses', () => {
+    const { hook, onPullDown, drag } = setup('expanded', { canStartDrag: () => false });
+    drag([0, 100], [0, 180]);
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(hook.result.current.offsetY).toBeNull();
+  });
+
+  it('suppresses only the click after a real drag', () => {
+    const { hook, drag } = setup('normal');
+    drag([0, 200], [0, 140]);
+    const prevented = vi.fn();
+    const stopped = vi.fn();
+    act(() =>
+      hook.result.current.onClickCapture({
+        preventDefault: prevented,
+        stopPropagation: stopped,
+      }),
+    );
+    expect(prevented).toHaveBeenCalledTimes(1);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    act(() =>
+      hook.result.current.onClickCapture({
+        preventDefault: prevented,
+        stopPropagation: stopped,
+      }),
+    );
+    expect(prevented).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not suppress the click after a tap-sized move', () => {
+    const { hook, drag } = setup('normal');
+    drag([0, 200], [0, 209]);
+    const prevented = vi.fn();
+    act(() =>
+      hook.result.current.onClickCapture({
+        preventDefault: prevented,
+        stopPropagation: vi.fn(),
+      }),
+    );
+    expect(prevented).not.toHaveBeenCalled();
+  });
+
+  it('cancels without deciding on pointercancel', () => {
+    const { hook, onPullUp, onPullDown } = setup('normal');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 120, capture)));
+    expect(hook.result.current.offsetY).toBe(-80);
+    act(() => hook.result.current.dragProps.onPointerCancel(fakePointer(0, 120, capture)));
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(hook.result.current.offsetY).toBeNull();
+  });
+
+  it('applies no transform or classes when disabled (parity)', () => {
+    const onPullUp = vi.fn();
+    const { result } = renderHook(() =>
+      useSheetDrag({ mode: 'collapsed', enabled: false, onPullUp, collapsedOffsetPx: 109 }),
+    );
+    expect(result.current.style).toBeUndefined();
+    expect(result.current.className).toBe('');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+    act(() => result.current.dragProps.onPointerMove(fakePointer(0, 100, capture)));
+    expect(result.current.offsetY).toBeNull();
+    expect(capture.setPointerCapture).not.toHaveBeenCalled();
+  });
+});
