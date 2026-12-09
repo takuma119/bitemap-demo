@@ -37,8 +37,21 @@ function lazy(loader: () => Promise<{ default: ComponentType }>): () => Promise<
 function MapLayout() {
   const location = useLocation();
   const screenId = ALL_SCREENS.find((screen) => screen.path === location.pathname)?.id;
+  const mapVisible = screenId !== undefined && isMapScreen(screenId);
+  // The solid status-bar strip (base.css) covers non-map views only; the map
+  // stays full-bleed under the translucent status bar.
+  useEffect(() => {
+    if (!mapVisible) {
+      delete document.documentElement.dataset.mapActive;
+      return;
+    }
+    document.documentElement.dataset.mapActive = '1';
+    return () => {
+      delete document.documentElement.dataset.mapActive;
+    };
+  }, [mapVisible]);
   return (
-    <MapHost visible={screenId !== undefined && isMapScreen(screenId)} screenId={screenId}>
+    <MapHost visible={mapVisible} screenId={screenId}>
       <Outlet />
       <PendingQrAdd />
       <VisitWatcher />

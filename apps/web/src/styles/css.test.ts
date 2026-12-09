@@ -64,6 +64,14 @@ describe('phone.css port', () => {
     }
   });
 
+  it('floors the standalone top band and frees the status strip on map views', () => {
+    const base = readFileSync('apps/web/src/styles/base.css', 'utf8');
+    expect(base).toContain('--st-h: max(env(safe-area-inset-top), 54px)');
+    expect(base).toMatch(/\.sheet\.half\.bm-half-full\s*\{\s*top:\s*var\(--st-h\)/);
+    expect(base).toMatch(/#bm-status-bar-strip\s*\{[^}]*height:\s*var\(--st-h\)/);
+    expect(base).toContain(":root[data-map-active='1'] #bm-status-bar-strip");
+  });
+
   it('sets the real safe-area top band and the parity override', () => {
     const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
     expect(tokens).toContain('--st-h: max(env(safe-area-inset-top), 12px)');
