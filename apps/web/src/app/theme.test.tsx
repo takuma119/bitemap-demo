@@ -81,6 +81,7 @@ beforeEach(() => {
   document.documentElement.className = '';
   delete document.documentElement.dataset.parity;
   document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.remove());
+  document.getElementById('bm-status-bar-strip')?.remove();
   document.body.style.backgroundColor = '';
 });
 
@@ -158,9 +159,18 @@ describe('ThemeProvider', () => {
   });
 });
 
+function installTintStrip(): HTMLElement {
+  const strip = document.createElement('div');
+  strip.id = 'bm-status-bar-strip';
+  strip.setAttribute('data-safari-tint-strip', '1');
+  strip.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(strip);
+  return strip;
+}
+
 function tintStrip(): HTMLElement {
-  const strip = document.querySelector<HTMLElement>('[data-safari-tint-strip="1"]');
-  if (strip === null) throw new Error('missing [data-safari-tint-strip="1"] element');
+  const strip = document.getElementById('bm-status-bar-strip');
+  if (strip === null) throw new Error('missing #bm-status-bar-strip element');
   return strip;
 }
 
@@ -178,7 +188,7 @@ const LIGHT_HEX = '#f2ece2';
 const DARK_HEX = '#192125';
 
 describe('Safari 26 status bar tint', () => {
-  it('renders the visible fixed tint strip with the light color', () => {
+  it('does not render a strip when none exists under document.body', () => {
     installMatchMedia(false);
     render(
       <ThemeProvider>
@@ -186,20 +196,28 @@ describe('Safari 26 status bar tint', () => {
       </ThemeProvider>,
     );
 
-    const strip = tintStrip();
-    expect(strip.style.position).toBe('fixed');
-    expect(strip.style.top).toBe('0px');
-    expect(strip.style.left).toBe('0px');
-    expect(strip.style.right).toBe('0px');
-    expect(strip.style.height).toBe('max(env(safe-area-inset-top), 6px)');
-    expect(strip.getAttribute('style')).toContain('height: max(env(safe-area-inset-top), 6px)');
-    expect(strip.style.visibility).not.toBe('hidden');
-    expect(strip.style.pointerEvents).toBe('none');
-    expect(strip.style.zIndex).toBe('2147483647');
-    expect(strip.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(document.getElementById('bm-status-bar-strip')).toBeNull();
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+  });
+
+  it('syncs the light background-color inline onto a strip under document.body', () => {
+    const strip = installTintStrip();
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(strip.parentElement).toBe(document.body);
+    expect(tintStrip().style.backgroundColor).toBe(LIGHT_RGB);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
   });
 
   it('updates the strip, body background and meta on light ↔ dark', () => {
+    installTintStrip();
     installMatchMedia(false);
     render(
       <ThemeProvider>
@@ -225,6 +243,7 @@ describe('Safari 26 status bar tint', () => {
   });
 
   it('follows useForceDark(true) and its release', () => {
+    installTintStrip();
     installMatchMedia(false);
     render(
       <ThemeProvider>
@@ -262,7 +281,7 @@ describe('Safari 26 status bar tint', () => {
     expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
   });
 
-  it('nudges the meta content with the +fe dance over two frames', () => {
+  it('sets the meta content cleanly to the opaque hex with no +fe dance', () => {
     const callbacks: Array<FrameRequestCallback> = [];
     vi.stubGlobal(
       'requestAnimationFrame',
@@ -276,6 +295,7 @@ describe('Safari 26 status bar tint', () => {
       vi.fn(() => undefined),
     );
 
+    installTintStrip();
     installMatchMedia(false);
     render(
       <ThemeProvider>
@@ -284,17 +304,24 @@ describe('Safari 26 status bar tint', () => {
     );
 
     expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
-    expect(callbacks).toHaveLength(1);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintStrip().style.backgroundColor).toBe(LIGHT_RGB);
 
+    // Draining any captured frame (if a library scheduled one) must never
+    // turn the meta into an 8-digit translucent hex.
     act(() => {
-      callbacks.shift()?.(0);
-    });
-    expect(tintMeta().getAttribute('content')).toBe(`${LIGHT_HEX}fe`);
-    expect(callbacks).toHaveLength(1);
-
-    act(() => {
-      callbacks.shift()?.(0);
+      while (callbacks.length > 0) callbacks.shift()?.(0);
     });
     expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+
+    fireEvent.click(screen.getByRole('button', { name: 'dark' }));
+    expect(tintMeta().getAttribute('content')).toBe(DARK_HEX);
+    expect(document.body.style.backgroundColor).toBe(DARK_RGB);
+    expect(tintStrip().style.backgroundColor).toBe(DARK_RGB);
+
+    act(() => {
+      while (callbacks.length > 0) callbacks.shift()?.(0);
+    });
+    expect(tintMeta().getAttribute('content')).toBe(DARK_HEX);
   });
 });

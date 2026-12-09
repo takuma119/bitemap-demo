@@ -37,6 +37,20 @@ body {
   justify-content: center;
 }
 
+#bm-status-bar-strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: max(env(safe-area-inset-top), 6px);
+  background-color: var(--c-bg);
+  pointer-events: none;
+  z-index: 2147483647;
+}
+:root[data-parity] #bm-status-bar-strip {
+  display: none;
+}
+
 /* iOS Add-to-Home-Screen PWAs (viewport-fit=cover, black-translucent)
    must span the full physical screen height, from top glass to bottom
    glass. 100lvh is the large viewport height; 100vh is the fallback. */

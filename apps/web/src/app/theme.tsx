@@ -95,11 +95,15 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 
   // Safari 26 samples a fixed top element's inline background-color for the
   // status bar tint and watches theme-color changes live. Keep body, the
-  // single runtime meta and the "+fe" nudge in sync with the resolved
-  // theme so overrides and forced dark always win.
+  // single runtime meta and the #bm-status-bar-strip element (which lives
+  // directly under <body> in index.html) in sync with the resolved theme
+  // so overrides and forced dark always win.
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
+    if (typeof document === 'undefined') return;
     if (document.body !== null) document.body.style.backgroundColor = tintColor;
+    document
+      .getElementById('bm-status-bar-strip')
+      ?.style.setProperty('background-color', tintColor);
 
     let meta: HTMLMetaElement | null = null;
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((candidate) => {
@@ -115,20 +119,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       meta.setAttribute('data-bm-theme-tint', '1');
       document.head.appendChild(meta);
     }
-    const tintMeta: HTMLMetaElement = meta;
-    tintMeta.setAttribute('content', tintColor);
-
-    let innerFrame = 0;
-    const outerFrame = window.requestAnimationFrame(() => {
-      tintMeta.setAttribute('content', `${tintColor}fe`);
-      innerFrame = window.requestAnimationFrame(() => {
-        tintMeta.setAttribute('content', tintColor);
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(outerFrame);
-      if (innerFrame !== 0) window.cancelAnimationFrame(innerFrame);
-    };
+    meta.setAttribute('content', tintColor);
   }, [tintColor]);
 
   const setMode = useCallback((next: ThemeMode) => {
@@ -150,27 +141,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     [mode, setMode, resolved, pushDark],
   );
 
-  return (
-    <ThemeContext.Provider value={value}>
-      {!DEV.parity ? (
-        <div
-          aria-hidden="true"
-          data-safari-tint-strip="1"
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 'max(env(safe-area-inset-top), 6px)',
-            backgroundColor: tintColor,
-            pointerEvents: 'none',
-            zIndex: 2147483647,
-          }}
-        />
-      ) : null}
-      {children}
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {
