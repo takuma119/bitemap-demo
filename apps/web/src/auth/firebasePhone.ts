@@ -39,6 +39,9 @@ export function createFirebasePhoneClient(config: FirebasePhoneConfig): PhoneAut
   const auth = authFor(config);
   const container = document.createElement('div');
   container.setAttribute('data-bm-recaptcha', '');
+  container.setAttribute('aria-hidden', 'true');
+  container.style.cssText =
+    'position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;';
   document.body.appendChild(container);
 
   let verifier: RecaptchaVerifier | null = null;
@@ -69,10 +72,16 @@ export function createFirebasePhoneClient(config: FirebasePhoneConfig): PhoneAut
         async confirm(code: string): Promise<string> {
           const credential = await confirmation.confirm(code);
           const idToken = await credential.user.getIdToken();
-          await signOut(auth);
+          void signOut(auth).catch(() => undefined);
           return idToken;
         },
       };
+    },
+    warmUp() {
+      if (!disposed)
+        void currentVerifier()
+          .render()
+          .catch(() => undefined);
     },
     dispose() {
       disposed = true;

@@ -5,7 +5,12 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PendingPhoneSignIn } from '../../auth/phoneAuthClient';
+import type {
+  PendingPhoneSignIn,
+  PhoneAuthClient,
+  PhoneAuthClientLoader,
+} from '../../auth/phoneAuthClient';
+import { loadFirebasePhoneClient, PhoneAuthLoaderContext } from '../../auth/phoneAuthClient';
 import { OnboardCodeScreen } from './OnboardCodeScreen';
 import { OnboardingProvider, useOnboarding } from './OnboardingContext';
 
@@ -72,9 +77,30 @@ const FIREBASE_CONFIG: PhoneAuthConfig = {
   firebase: { apiKey: 'test-key', authDomain: 'test.firebaseapp.com', projectId: 'test-proj' },
 };
 
+interface SeedOptions {
+  sendStatus?: 'idle' | 'sending' | 'sent' | 'error';
+  sendError?: string | null;
+  pendingPromise?: Promise<PendingPhoneSignIn | null> | null;
+  phoneAuthClient?: PhoneAuthClient | null;
+  loader?: PhoneAuthClientLoader;
+}
+
 /** Seeds the visit the way the phone step would, then shows the code step. */
-function Seed({ pending }: { pending: PendingPhoneSignIn | null }) {
-  const { setPhone, setPendingSignIn } = useOnboarding();
+function Seed({
+  pending,
+  sendStatus,
+  sendError,
+  pendingPromise,
+  phoneAuthClient,
+}: { pending: PendingPhoneSignIn | null } & SeedOptions) {
+  const {
+    setPhone,
+    setPendingSignIn,
+    setSendStatus,
+    setSendError,
+    setPendingSendPromise,
+    setPhoneAuthClient,
+  } = useOnboarding();
   const [ready, setReady] = useState(false);
 
   const seedNow = () => {
@@ -83,6 +109,10 @@ function Seed({ pending }: { pending: PendingPhoneSignIn | null }) {
       expiresAt: Date.now() + 5 * 60_000,
     });
     setPendingSignIn(pending);
+    if (sendStatus !== undefined) setSendStatus(sendStatus);
+    if (sendError !== undefined) setSendError(sendError);
+    if (pendingPromise !== undefined) setPendingSendPromise(pendingPromise);
+    if (phoneAuthClient !== undefined) setPhoneAuthClient(phoneAuthClient);
     setReady(true);
   };
 
@@ -96,17 +126,20 @@ function Seed({ pending }: { pending: PendingPhoneSignIn | null }) {
   return <OnboardCodeScreen />;
 }
 
-function setup(pending: PendingPhoneSignIn | null) {
+function setup(pending: PendingPhoneSignIn | null, options: SeedOptions = {}) {
+  const { loader, ...seedOptions } = options;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const utils = render(
     <QueryClientProvider client={queryClient}>
-      <OnboardingProvider>
-        <MemoryRouter initialEntries={['/onboard-code']}>
-          <Seed pending={pending} />
-        </MemoryRouter>
-      </OnboardingProvider>
+      <PhoneAuthLoaderContext.Provider value={loader ?? loadFirebasePhoneClient}>
+        <OnboardingProvider>
+          <MemoryRouter initialEntries={['/onboard-code']}>
+            <Seed pending={pending} {...seedOptions} />
+          </MemoryRouter>
+        </OnboardingProvider>
+      </PhoneAuthLoaderContext.Provider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'seed' }));
@@ -249,5 +282,93 @@ describe('OnboardCodeScreen in Firebase mode', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('stays while sending, shows the sending subtitle and awaits the pending send', async () => {
+    const confirm = vi.fn(() => Promise.resolve('fake-id-token'));
+    mockVerifyFirebase.mockResolvedValue({ isNew: true });
+    let resolvePending: (pending: PendingPhoneSignIn | null) => void = () => undefined;
+    const pendingPromise = new Promise<PendingPhoneSignIn | null>((resolve) => {
+      resolvePending = resolve;
+    });
+    setup(null, { sendStatus: 'sending', pendingPromise });
+
+    await firebaseReady();
+    expect(screen.getByText(/正在傳送驗證碼到 \+886 912 345 678…/)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/onboard-phone', { replace: true });
+
+    fireEvent.change(screen.getByLabelText('驗證碼'), { target: { value: '123456' } });
+    // The 6th digit shows verifying feedback immediately, before submit fires.
+    expect(screen.getByRole('status')).toHaveTextContent('驗證中…');
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/onboard-phone', { replace: true });
+
+    await act(() => {
+      resolvePending(pendingSignIn(confirm));
+      return Promise.resolve();
+    });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/onboard-creature'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith('123456');
+    expect(mockVerifyFirebase).toHaveBeenCalledWith({ idToken: 'fake-id-token' });
+  });
+
+  it('shows the background send error and unlocks resend immediately, recovering the client', async () => {
+    const nextPending = pendingSignIn(() => Promise.resolve('fake-id-token'));
+    const sendCode = vi.fn(() => Promise.resolve(nextPending));
+    const loader: PhoneAuthClientLoader = vi.fn(() =>
+      Promise.resolve<PhoneAuthClient>({ sendCode, dispose: vi.fn() }),
+    );
+    setup(null, {
+      sendStatus: 'error',
+      sendError: '手機號碼格式不對，請再檢查一次',
+      loader,
+    });
+
+    await firebaseReady();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/onboard-phone', { replace: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent('手機號碼格式不對，請再檢查一次');
+    expect(screen.getByText(/已傳到 \+886 912 345 678，5 分鐘內有效/)).toBeInTheDocument();
+
+    // The countdown seeded by the phone step is still running, but the error
+    // state unlocks resend; resend also loads the client when it is missing.
+    fireEvent.click(screen.getByRole('button', { name: '重新傳送' }));
+
+    await waitFor(() => expect(loader).toHaveBeenCalledWith(FIREBASE_CONFIG.firebase));
+    await waitFor(() => expect(sendCode).toHaveBeenCalledTimes(1));
+    expect(sendCode).toHaveBeenCalledWith('+886912345678');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('shows verifying feedback the instant the sixth digit is entered', async () => {
+    let resolveToken: (token: string) => void = () => undefined;
+    const confirm = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveToken = resolve;
+        }),
+    );
+    mockVerifyFirebase.mockResolvedValue({ isNew: true });
+    setup(pendingSignIn(confirm));
+
+    await firebaseReady();
+    fireEvent.change(screen.getByLabelText('驗證碼'), { target: { value: '123456' } });
+    expect(screen.getByRole('status')).toHaveTextContent('驗證中…');
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('驗證中…');
+
+    await act(() => {
+      resolveToken('fake-id-token');
+      return Promise.resolve();
+    });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/onboard-creature'));
   });
 });

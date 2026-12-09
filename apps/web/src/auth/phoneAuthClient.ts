@@ -14,6 +14,7 @@ export interface PendingPhoneSignIn {
 /** The client the onboarding screens use when the server is on Firebase. */
 export interface PhoneAuthClient {
   sendCode(phoneE164: string): Promise<PendingPhoneSignIn>;
+  warmUp?(): void;
   dispose(): void;
 }
 

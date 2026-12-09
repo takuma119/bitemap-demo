@@ -137,6 +137,12 @@ body {
 /* Parity captures reproduce the prototype's phone frame. The home indicator is
    part of every reference shot but belongs to the OS on a real device, so the
    shell draws it only under `?parity=1`. */
+/* Keep Firebase invisible reCAPTCHA functional in DOM while hiding the floating corner badge */
+.grecaptcha-badge {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 .bm-parity-home {
   position: absolute;
   z-index: 61;

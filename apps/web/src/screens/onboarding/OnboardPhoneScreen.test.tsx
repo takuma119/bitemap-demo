@@ -1,6 +1,6 @@
 import type { PhoneAuthConfig } from '@bitemap/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,7 +10,7 @@ import type {
   PhoneAuthClientLoader,
 } from '../../auth/phoneAuthClient';
 import { PhoneAuthLoaderContext } from '../../auth/phoneAuthClient';
-import { OnboardingProvider } from './OnboardingContext';
+import { OnboardingProvider, useOnboarding } from './OnboardingContext';
 import { OnboardPhoneScreen } from './OnboardPhoneScreen';
 
 const mockNavigate = vi.fn();
@@ -45,7 +45,8 @@ vi.mock('../../lib/trpc', () => ({
       requestOtp: {
         mutationOptions: (opts: Record<string, unknown> = {}) => ({
           mutationFn: (input: { phone: string }) => {
-            mockRequestOtp(input);
+            const result: unknown = mockRequestOtp(input);
+            if (result instanceof Promise) return result;
             return Promise.resolve({ resendAt: 1, expiresAt: 2 });
           },
           ...opts,
@@ -66,8 +67,22 @@ function pendingSignIn(): PendingPhoneSignIn {
   return { confirm: () => Promise.resolve('fake-id-token') };
 }
 
-function fakeClient(sendCode: PhoneAuthClient['sendCode']): PhoneAuthClient {
-  return { sendCode, dispose: vi.fn() };
+function fakeClient(
+  sendCode: PhoneAuthClient['sendCode'],
+  warmUp?: PhoneAuthClient['warmUp'],
+): PhoneAuthClient {
+  return { sendCode, dispose: vi.fn(), ...(warmUp ? { warmUp } : {}) };
+}
+
+/** Shows the background-send state the code step would read from context. */
+function SendProbe() {
+  const { sendStatus, sendError } = useOnboarding();
+  return (
+    <>
+      <div data-testid="send-status">{sendStatus}</div>
+      <div data-testid="send-error">{sendError ?? ''}</div>
+    </>
+  );
 }
 
 function setup(loader: PhoneAuthClientLoader, path = '/onboard-phone') {
@@ -78,6 +93,7 @@ function setup(loader: PhoneAuthClientLoader, path = '/onboard-phone') {
         <OnboardingProvider>
           <MemoryRouter initialEntries={[path]}>
             <OnboardPhoneScreen />
+            <SendProbe />
           </MemoryRouter>
         </OnboardingProvider>
       </PhoneAuthLoaderContext.Provider>
@@ -118,23 +134,70 @@ describe('OnboardPhoneScreen', () => {
     expect(screen.getByRole('link', { name: '隱私權政策' })).toBeInTheDocument();
   });
 
-  it('signs in through Firebase with the E.164 number and never calls requestOtp', async () => {
+  it('navigates to the code step immediately, before the Firebase send resolves', async () => {
     mockConfig = FIREBASE_CONFIG;
-    const sendCode = vi.fn(() => Promise.resolve(pendingSignIn()));
+    let resolveSend: (pending: PendingPhoneSignIn) => void = () => undefined;
+    const sendCode = vi.fn(
+      () =>
+        new Promise<PendingPhoneSignIn>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
     const loader = vi.fn(() => Promise.resolve(fakeClient(sendCode)));
     setup(loader);
 
     submitPhone('0912 345 678');
 
+    // Navigation happens synchronously on submit, without waiting for sendCode.
+    expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('sending');
+
     await waitFor(() => expect(sendCode).toHaveBeenCalledTimes(1));
     expect(sendCode).toHaveBeenCalledWith('+886912345678');
     expect(mockRequestOtp).not.toHaveBeenCalled();
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/onboard-code'));
+
+    await act(() => {
+      resolveSend(pendingSignIn());
+      return Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId('send-status')).toHaveTextContent('sent'));
+  });
+
+  it('preloads and warms up the Firebase client on mount', async () => {
+    mockConfig = FIREBASE_CONFIG;
+    const warmUp = vi.fn();
+    const sendCode = vi.fn(() => Promise.resolve(pendingSignIn()));
+    const loader = vi.fn(() => Promise.resolve(fakeClient(sendCode, warmUp)));
+    setup(loader);
+
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(1));
+    expect(loader).toHaveBeenCalledWith(FIREBASE_CONFIG.firebase);
+    await waitFor(() => expect(warmUp).toHaveBeenCalledTimes(1));
+    expect(sendCode).not.toHaveBeenCalled();
+  });
+
+  it('stays on the phone step with an error for an invalid phone number', async () => {
+    const sendCode = vi.fn(() => Promise.resolve(pendingSignIn()));
+    const loader = vi.fn(() => Promise.resolve(fakeClient(sendCode)));
+    setup(loader);
+
+    submitPhone('0912');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('手機號碼格式不對，請再檢查一次');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/onboard-code');
+    expect(mockRequestOtp).not.toHaveBeenCalled();
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
   });
 
   it('ignores a second submit while the first send is in flight', async () => {
     mockConfig = FIREBASE_CONFIG;
-    const sendCode = vi.fn(() => Promise.resolve(pendingSignIn()));
+    let resolveSend: (pending: PendingPhoneSignIn) => void = () => undefined;
+    const sendCode = vi.fn(
+      () =>
+        new Promise<PendingPhoneSignIn>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
     const loader = vi.fn(() => Promise.resolve(fakeClient(sendCode)));
     setup(loader);
 
@@ -145,12 +208,17 @@ describe('OnboardPhoneScreen', () => {
     fireEvent.click(button);
     fireEvent.click(button);
 
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(sendCode).toHaveBeenCalledTimes(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => {
+      resolveSend(pendingSignIn());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(sendCode).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the Firebase send error copy and stays on the phone step', async () => {
+  it('navigates immediately and records the Firebase send error for the code step', async () => {
     mockConfig = FIREBASE_CONFIG;
     const sendCode = vi.fn(() =>
       Promise.reject(Object.assign(new Error('bad phone'), { code: 'auth/invalid-phone-number' })),
@@ -160,8 +228,10 @@ describe('OnboardPhoneScreen', () => {
 
     submitPhone('0912 345 678');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('手機號碼格式不對，請再檢查一次');
-    expect(mockNavigate).not.toHaveBeenCalledWith('/onboard-code');
+    expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+    await waitFor(() => expect(screen.getByTestId('send-status')).toHaveTextContent('error'));
+    expect(screen.getByTestId('send-error')).toHaveTextContent('手機號碼格式不對，請再檢查一次');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('keeps the OTP flow untouched and never loads the Firebase client', async () => {
@@ -174,5 +244,44 @@ describe('OnboardPhoneScreen', () => {
     await waitFor(() => expect(mockRequestOtp).toHaveBeenCalledWith({ phone: '0912345678' }));
     expect(loader).not.toHaveBeenCalled();
     expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+  });
+
+  it('navigates to the code step immediately, before the OTP send resolves', async () => {
+    let resolveOtp: (result: { resendAt: number; expiresAt: number }) => void = () => undefined;
+    mockRequestOtp.mockImplementation(
+      () =>
+        new Promise<{ resendAt: number; expiresAt: number }>((resolve) => {
+          resolveOtp = resolve;
+        }),
+    );
+    const loader = vi.fn(() => Promise.resolve(fakeClient(() => Promise.resolve(pendingSignIn()))));
+    setup(loader);
+
+    submitPhone('0912 345 678');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('sending');
+
+    await waitFor(() => expect(mockRequestOtp).toHaveBeenCalledWith({ phone: '0912345678' }));
+    await act(() => {
+      resolveOtp({ resendAt: 1, expiresAt: 2 });
+      return Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId('send-status')).toHaveTextContent('sent'));
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it('records an OTP background-send failure for the code step', async () => {
+    mockRequestOtp.mockRejectedValue(
+      Object.assign(new Error('rate limited'), { data: { auth: { code: 'RATE_LIMITED' } } }),
+    );
+    const loader = vi.fn(() => Promise.resolve(fakeClient(() => Promise.resolve(pendingSignIn()))));
+    setup(loader);
+
+    submitPhone('0912 345 678');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+    await waitFor(() => expect(screen.getByTestId('send-status')).toHaveTextContent('error'));
+    expect(screen.getByTestId('send-error')).toHaveTextContent('今天傳太多次了，請晚點再試');
   });
 });

@@ -37,6 +37,9 @@ export interface OnboardingState {
   phoneAuthClient: PhoneAuthClient | null;
   /** The SMS attempt the code step confirms; null in OTP mode. */
   pendingSignIn: PendingPhoneSignIn | null;
+  /** Background SMS send launched from the phone step; the code step shows it. */
+  sendStatus: 'idle' | 'sending' | 'sent' | 'error';
+  sendError: string | null;
   setPhone: (phone: string, window?: { resendAt: number; expiresAt: number }) => void;
   setCreature: (next: CreatureChoice) => void;
   setTaste: (next: TasteChoice) => void;
@@ -44,6 +47,10 @@ export interface OnboardingState {
   /** Stores (and disposes) the Firebase client; not serialised. */
   setPhoneAuthClient: (client: PhoneAuthClient | null) => void;
   setPendingSignIn: (pending: PendingPhoneSignIn | null) => void;
+  setSendStatus: (status: 'idle' | 'sending' | 'sent' | 'error') => void;
+  setSendError: (error: string | null) => void;
+  setPendingSendPromise: (promise: Promise<PendingPhoneSignIn | null> | null) => void;
+  awaitPendingSignIn: () => Promise<PendingPhoneSignIn | null>;
 }
 
 const OnboardingContext = createContext<OnboardingState | null>(null);
@@ -61,8 +68,39 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
   const [taste, setTasteState] = useState<TasteChoice>({ tags: [], budgetBand: '100_200' });
   const [visibility, setVisibilityState] = useState<VisibilityMode>('anon');
   const [phoneAuthClient, setPhoneAuthClientState] = useState<PhoneAuthClient | null>(null);
-  const [pendingSignIn, setPendingSignIn] = useState<PendingPhoneSignIn | null>(null);
+  const [pendingSignIn, setPendingSignInState] = useState<PendingPhoneSignIn | null>(null);
+  const [sendStatus, setSendStatusState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [sendError, setSendErrorState] = useState<string | null>(null);
   const phoneAuthClientRef = useRef<PhoneAuthClient | null>(null);
+  const pendingSignInRef = useRef<PendingPhoneSignIn | null>(null);
+  const pendingSendPromiseRef = useRef<Promise<PendingPhoneSignIn | null> | null>(null);
+
+  const setPendingSignIn = useCallback((pending: PendingPhoneSignIn | null) => {
+    pendingSignInRef.current = pending;
+    setPendingSignInState(pending);
+  }, []);
+
+  const setSendStatus = useCallback(
+    (status: 'idle' | 'sending' | 'sent' | 'error') => setSendStatusState(status),
+    [],
+  );
+  const setSendError = useCallback((error: string | null) => setSendErrorState(error), []);
+  const setPendingSendPromise = useCallback(
+    (promise: Promise<PendingPhoneSignIn | null> | null) => {
+      pendingSendPromiseRef.current = promise;
+    },
+    [],
+  );
+  const awaitPendingSignIn = useCallback(async (): Promise<PendingPhoneSignIn | null> => {
+    if (pendingSignInRef.current !== null) return pendingSignInRef.current;
+    const promise = pendingSendPromiseRef.current;
+    if (promise === null) return null;
+    try {
+      return await promise;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const setPhoneAuthClient = useCallback((next: PhoneAuthClient | null) => {
     const previous = phoneAuthClientRef.current;
@@ -76,6 +114,8 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
     () => () => {
       phoneAuthClientRef.current?.dispose();
       phoneAuthClientRef.current = null;
+      pendingSignInRef.current = null;
+      pendingSendPromiseRef.current = null;
     },
     [],
   );
@@ -102,12 +142,18 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
       visibility,
       phoneAuthClient,
       pendingSignIn,
+      sendStatus,
+      sendError,
       setPhone,
       setCreature,
       setTaste,
       setVisibility,
       setPhoneAuthClient,
       setPendingSignIn,
+      setSendStatus,
+      setSendError,
+      setPendingSendPromise,
+      awaitPendingSignIn,
     }),
     [
       phone,
@@ -118,11 +164,18 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
       visibility,
       phoneAuthClient,
       pendingSignIn,
+      sendStatus,
+      sendError,
       setPhone,
       setCreature,
       setTaste,
       setVisibility,
       setPhoneAuthClient,
+      setPendingSignIn,
+      setSendStatus,
+      setSendError,
+      setPendingSendPromise,
+      awaitPendingSignIn,
     ],
   );
 

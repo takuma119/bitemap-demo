@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { normalizePhone } from '@bitemap/shared';
@@ -7,7 +7,11 @@ import { normalizePhone } from '@bitemap/shared';
 import { OtpBoxes } from '../../ui';
 import { useTRPC } from '../../lib/trpc';
 import { setSessionState } from '../../app/useSession';
-import { firebaseErrorCode, firebaseErrorMessage } from '../../auth/phoneAuthClient';
+import {
+  firebaseErrorCode,
+  firebaseErrorMessage,
+  PhoneAuthLoaderContext,
+} from '../../auth/phoneAuthClient';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
 import { formatPhone, normalizeLocalPhone } from './phoneFormat';
@@ -55,8 +59,22 @@ export function OnboardCodeScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { phone, setPhone, resendAt, phoneAuthClient, pendingSignIn, setPendingSignIn } =
-    useOnboarding();
+  const loadPhoneAuthClient = useContext(PhoneAuthLoaderContext);
+  const {
+    phone,
+    setPhone,
+    resendAt,
+    phoneAuthClient,
+    setPhoneAuthClient,
+    pendingSignIn,
+    setPendingSignIn,
+    sendStatus,
+    sendError,
+    setSendStatus,
+    setSendError,
+    setPendingSendPromise,
+    awaitPendingSignIn,
+  } = useOnboarding();
   const parity = isParity();
 
   const [digits, setDigits] = useState('');
@@ -64,6 +82,7 @@ export function OnboardCodeScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [provider, setProvider] = useState<'unknown' | 'otp' | 'firebase'>('unknown');
   const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const firebaseBusy = useRef(false);
   const mounted = useRef(true);
   const [seconds, setSeconds] = useState(() => {
@@ -103,10 +122,10 @@ export function OnboardCodeScreen() {
   }, [parity, queryClient, trpc]);
 
   useEffect(() => {
-    if (provider === 'firebase' && pendingSignIn === null) {
+    if (provider === 'firebase' && pendingSignIn === null && sendStatus === 'idle') {
       void navigate('/onboard-phone', { replace: true });
     }
-  }, [provider, pendingSignIn, navigate]);
+  }, [provider, pendingSignIn, sendStatus, navigate]);
 
   useEffect(() => {
     if (parity || seconds <= 0) return undefined;
@@ -124,8 +143,10 @@ export function OnboardCodeScreen() {
   const displayPhone = parity ? '912 345 678' : formatPhone(presetPhone ?? phone);
 
   const finishSignIn = async (result: { isNew: boolean }) => {
-    await queryClient.invalidateQueries({ queryKey: trpc.auth.session.queryKey() });
-    const session = await queryClient.fetchQuery(trpc.auth.session.queryOptions());
+    const session = await queryClient.fetchQuery({
+      ...trpc.auth.session.queryOptions(),
+      staleTime: 0,
+    });
     // `useSession` caches at module scope and `ScreenFrame` guards on it, so
     // push the fresh session in before navigating or the guard bounces back
     // to /onboard-phone with the pre-login value.
@@ -142,6 +163,7 @@ export function OnboardCodeScreen() {
       onSuccess: finishSignIn,
       onError: (error) => {
         const auth = authError(error);
+        setVerifying(false);
         setShake(true);
         setDigits('');
         setMessage(
@@ -156,31 +178,53 @@ export function OnboardCodeScreen() {
   const verifyFirebase = useMutation(
     trpc.auth.verifyFirebasePhone.mutationOptions({
       onSuccess: finishSignIn,
-      onError: (error) => setMessage(serverMessage(error)),
+      onError: (error) => {
+        setVerifying(false);
+        setMessage(serverMessage(error));
+      },
     }),
   );
+
+  const isVerifying = verifying || verify.isPending || verifyFirebase.isPending;
 
   const request = useMutation(
     trpc.auth.requestOtp.mutationOptions({
       onSuccess: (result) => {
         setSeconds(RESEND_SECONDS);
         setMessage(null);
+        setSendError(null);
+        setSendStatus('sent');
         if (presetPhone !== null) setPhone(presetPhone, result);
       },
-      onError: () => setMessage('傳送失敗，請再試一次'),
+      onError: () => {
+        setMessage('傳送失敗，請再試一次');
+        setSendError('傳送失敗，請再試一次');
+        setSendStatus('error');
+      },
     }),
   );
 
   const confirmFirebase = async (code: string) => {
-    if (pendingSignIn === null || firebaseBusy.current) return;
+    if (firebaseBusy.current) return;
     firebaseBusy.current = true;
+    setVerifying(true);
     setMessage(null);
     try {
-      const idToken = await pendingSignIn.confirm(code);
+      const pending = pendingSignIn ?? (await awaitPendingSignIn());
+      if (pending === null) {
+        if (!mounted.current) return;
+        setVerifying(false);
+        setShake(true);
+        setDigits('');
+        setMessage(firebaseErrorMessage(undefined, 'confirm'));
+        return;
+      }
+      const idToken = await pending.confirm(code);
       if (!mounted.current) return;
       verifyFirebase.mutate({ idToken });
     } catch (error) {
       if (!mounted.current) return;
+      setVerifying(false);
       setShake(true);
       setDigits('');
       setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'confirm'));
@@ -191,6 +235,7 @@ export function OnboardCodeScreen() {
 
   const submit = (code: string) => {
     if (code.length !== 6) return;
+    setVerifying(true);
     if (firebaseMode) {
       void confirmFirebase(code);
       return;
@@ -201,25 +246,45 @@ export function OnboardCodeScreen() {
   };
 
   const resendFirebase = () => {
-    const client = phoneAuthClient;
-    if (client === null || presetPhone === null || firebaseBusy.current) return;
+    if (presetPhone === null || firebaseBusy.current) return;
     firebaseBusy.current = true;
     setSending(true);
+    setSendError(null);
+    setSendStatus('sending');
+    setMessage(null);
     const now = Date.now();
-    void client
-      .sendCode(normalizePhone(presetPhone) ?? presetPhone)
+    void (async () => {
+      let client = phoneAuthClient;
+      if (client === null) {
+        const config = await queryClient.fetchQuery({
+          ...trpc.auth.config.queryOptions(),
+          staleTime: Number.POSITIVE_INFINITY,
+        });
+        if (config.phoneAuthProvider !== 'firebase') throw new Error('provider is not firebase');
+        client = await loadPhoneAuthClient(config.firebase);
+        setPhoneAuthClient(client);
+      }
+      return client.sendCode(normalizePhone(presetPhone) ?? presetPhone);
+    })()
       .then((next) => {
         if (!mounted.current) return;
         setPendingSignIn(next);
+        setPendingSendPromise(Promise.resolve(next));
         setSeconds(RESEND_SECONDS);
         setMessage(null);
+        setSendError(null);
+        setSendStatus('sent');
         setPhone(presetPhone, {
           resendAt: now + RESEND_WINDOW_MS,
           expiresAt: now + CODE_WINDOW_MS,
         });
       })
       .catch((error: unknown) => {
-        if (mounted.current) setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'send'));
+        if (!mounted.current) return;
+        const messageText = firebaseErrorMessage(firebaseErrorCode(error), 'send');
+        setMessage(messageText);
+        setSendError(messageText);
+        setSendStatus('error');
       })
       .finally(() => {
         firebaseBusy.current = false;
@@ -227,8 +292,13 @@ export function OnboardCodeScreen() {
       });
   };
 
+  const effectiveSeconds = sendStatus === 'error' ? 0 : seconds;
+
   const resend = () => {
-    if (seconds > 0 || presetPhone === null || request.isPending || sending) return;
+    if (effectiveSeconds > 0 || presetPhone === null || request.isPending || sending) return;
+    setMessage(null);
+    setSendError(null);
+    setSendStatus('sending');
     if (firebaseMode) {
       resendFirebase();
       return;
@@ -246,7 +316,9 @@ export function OnboardCodeScreen() {
     const body = (await response.json()) as { code?: string };
     if (typeof body.code === 'string') {
       setMessage(null);
-      setDigits(body.code.replace(/\D/g, '').slice(0, 6));
+      const code = body.code.replace(/\D/g, '').slice(0, 6);
+      setDigits(code);
+      setVerifying(code.length === 6);
     }
   };
 
@@ -263,19 +335,29 @@ export function OnboardCodeScreen() {
           輸入 6 位數驗證碼
         </h1>
         <span className="muted" style={{ fontSize: 14.5, marginTop: -6 }}>
-          已傳到 +886 {displayPhone}，5 分鐘內有效
+          {!parity && sendStatus === 'sending'
+            ? `正在傳送驗證碼到 +886 ${displayPhone}…`
+            : `已傳到 +886 ${displayPhone}，5 分鐘內有效`}
         </span>
         <OtpBoxes
           value={digits}
-          onChange={setDigits}
+          onChange={(next) => {
+            setDigits(next);
+            setVerifying(next.length === 6);
+          }}
           onComplete={submit}
           autoComplete="one-time-code"
           inputId="otp"
           shake={shake}
         />
+        {isVerifying ? (
+          <span role="status" className="muted" style={{ fontSize: 13.5 }}>
+            驗證中…
+          </span>
+        ) : null}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-          {seconds > 0 ? (
-            <span className="faint">重新傳送（{seconds} 秒）</span>
+          {effectiveSeconds > 0 ? (
+            <span className="faint">重新傳送（{effectiveSeconds} 秒）</span>
           ) : (
             <button
               type="button"
@@ -297,12 +379,12 @@ export function OnboardCodeScreen() {
             <span />
           )}
         </div>
-        {message ? (
+        {(message ?? sendError) ? (
           <span
             role="alert"
             style={{ color: 'var(--c-coral-text)', fontSize: 13.5, fontWeight: 600 }}
           >
-            {message}
+            {message ?? sendError}
           </span>
         ) : null}
       </div>

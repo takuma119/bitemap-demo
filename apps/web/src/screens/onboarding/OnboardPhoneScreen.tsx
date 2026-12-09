@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useContext, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { normalizePhone } from '@bitemap/shared';
@@ -10,6 +10,7 @@ import {
   firebaseErrorCode,
   firebaseErrorMessage,
   PhoneAuthLoaderContext,
+  type PendingPhoneSignIn,
 } from '../../auth/phoneAuthClient';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
@@ -28,90 +29,135 @@ function authCode(error: unknown): string | undefined {
   return (error as AuthErrorLike | null)?.data?.auth?.code;
 }
 
+/** The copy for a failed OTP send, shared by the phone step's background send. */
+function otpSendErrorMessage(error: unknown): string {
+  switch (authCode(error)) {
+    case 'INVALID_PHONE':
+      return '手機號碼格式不對，請再檢查一次';
+    case 'RESEND_TOO_SOON':
+      return '驗證碼才剛傳過，請等一下再試';
+    case 'RATE_LIMITED':
+      return '今天傳太多次了，請晚點再試';
+    default:
+      return '傳送失敗，請再試一次';
+  }
+}
+
 export function OnboardPhoneScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const loadPhoneAuthClient = useContext(PhoneAuthLoaderContext);
-  const { phoneAuthClient, setPhoneAuthClient, setPendingSignIn, setPhone } = useOnboarding();
+  const {
+    phoneAuthClient,
+    setPhoneAuthClient,
+    setPendingSignIn,
+    setPhone,
+    setSendStatus,
+    setSendError,
+    setPendingSendPromise,
+  } = useOnboarding();
   const parity = isParity();
   const [value, setValue] = useState(parity ? '0912 345 678' : '');
   const [message, setMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const firebaseBusy = useRef(false);
 
-  const request = useMutation(
-    trpc.auth.requestOtp.mutationOptions({
-      onSuccess: (result, variables) => {
-        const local = normalizeLocalPhone(variables.phone) ?? variables.phone;
-        setPhone(local, result);
-        void navigate('/onboard-code');
-      },
-      onError: (error) => {
-        switch (authCode(error)) {
-          case 'INVALID_PHONE':
-            setMessage('手機號碼格式不對，請再檢查一次');
-            break;
-          case 'RESEND_TOO_SOON':
-            setMessage('驗證碼才剛傳過，請等一下再試');
-            break;
-          case 'RATE_LIMITED':
-            setMessage('今天傳太多次了，請晚點再試');
-            break;
-          default:
-            setMessage('傳送失敗，請再試一次');
+  // Prefetch the provider config on mount and, on Firebase, preload and warm
+  // the reCAPTCHA widget while the user is still typing their number.
+  useEffect(() => {
+    if (parity) return undefined;
+    let cancelled = false;
+    void queryClient
+      .fetchQuery({
+        ...trpc.auth.config.queryOptions(),
+        staleTime: Number.POSITIVE_INFINITY,
+      })
+      .then(async (config) => {
+        if (cancelled || config.phoneAuthProvider !== 'firebase' || phoneAuthClient !== null) {
+          return;
         }
-      },
-    }),
-  );
+        const client = await loadPhoneAuthClient(config.firebase).catch(() => null);
+        if (cancelled || client === null) return;
+        setPhoneAuthClient(client);
+        client.warmUp?.();
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [parity, queryClient, trpc, phoneAuthClient, loadPhoneAuthClient, setPhoneAuthClient]);
 
-  const submit = async () => {
+  const request = useMutation(trpc.auth.requestOtp.mutationOptions());
+
+  const submit = () => {
     const local = normalizeLocalPhone(value);
     if (local === null) {
       setMessage('手機號碼格式不對，請再檢查一次');
       return;
     }
     if (firebaseBusy.current) return;
-    setMessage(null);
-
-    // The phone provider (OTP vs Firebase) is deployment-fixed; fetch it once
-    // per page load here, on submit, rather than subscribing to it for display.
-    const config = await queryClient
-      .fetchQuery({
-        ...trpc.auth.config.queryOptions(),
-        staleTime: Number.POSITIVE_INFINITY,
-      })
-      .catch(() => null);
-    if (config === null) {
-      setMessage(firebaseErrorMessage(undefined, 'send'));
-      return;
-    }
-    if (config.phoneAuthProvider === 'otp') {
-      request.mutate({ phone: local });
-      return;
-    }
-
-    // The provider check above runs before the config await; re-check after it.
-    if (firebaseBusy.current) return;
     firebaseBusy.current = true;
     setSending(true);
-    try {
-      let client = phoneAuthClient;
-      if (client === null) {
-        client = await loadPhoneAuthClient(config.firebase);
-        setPhoneAuthClient(client);
+    setMessage(null);
+
+    // Navigate before any network call: the code step reports the background
+    // send (`sending` → `sent`/`error`) while the user waits for the SMS.
+    const now = Date.now();
+    setPhone(local, { resendAt: now + RESEND_WINDOW_MS, expiresAt: now + CODE_WINDOW_MS });
+    setPendingSignIn(null);
+    setSendStatus('sending');
+    setSendError(null);
+    void navigate('/onboard-code');
+
+    const background = async (): Promise<PendingPhoneSignIn | null> => {
+      try {
+        const config = await queryClient
+          .fetchQuery({
+            ...trpc.auth.config.queryOptions(),
+            staleTime: Number.POSITIVE_INFINITY,
+          })
+          .catch(() => null);
+        if (config === null) {
+          setSendError(firebaseErrorMessage(undefined, 'send'));
+          setSendStatus('error');
+          return null;
+        }
+        if (config.phoneAuthProvider === 'otp') {
+          try {
+            const result = await request.mutateAsync({ phone: local });
+            setPhone(local, result);
+            setSendStatus('sent');
+          } catch (error) {
+            setSendError(otpSendErrorMessage(error));
+            setSendStatus('error');
+          }
+          return null;
+        }
+        let client = phoneAuthClient;
+        if (client === null) {
+          client = await loadPhoneAuthClient(config.firebase);
+          setPhoneAuthClient(client);
+        }
+        const pending = await client.sendCode(normalizePhone(local) ?? local);
+        setPendingSignIn(pending);
+        setSendStatus('sent');
+        return pending;
+      } catch (error) {
+        setSendError(firebaseErrorMessage(firebaseErrorCode(error), 'send'));
+        setSendStatus('error');
+        return null;
       }
-      const pending = await client.sendCode(normalizePhone(local) ?? local);
-      setPendingSignIn(pending);
-      const now = Date.now();
-      setPhone(local, { resendAt: now + RESEND_WINDOW_MS, expiresAt: now + CODE_WINDOW_MS });
-      void navigate('/onboard-code');
-    } catch (error) {
-      setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'send'));
-    } finally {
-      firebaseBusy.current = false;
-      setSending(false);
-    }
+    };
+
+    const promise = background();
+    setPendingSendPromise(promise);
+    void promise
+      .catch(() => null)
+      .finally(() => {
+        firebaseBusy.current = false;
+        setSending(false);
+      });
   };
 
   return (
@@ -155,7 +201,7 @@ export function OnboardPhoneScreen() {
         <button
           className="b coral full"
           type="button"
-          onClick={() => void submit()}
+          onClick={submit}
           disabled={request.isPending || sending}
         >
           傳送驗證碼
