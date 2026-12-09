@@ -41,7 +41,6 @@ import {
 } from '@bitemap/shared';
 import { and, gt, isNull } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import type { DbHandle } from '../../db';
 import { intents, jobs, mockPersonas, places, towns } from '../../db/schema';
@@ -51,6 +50,7 @@ import { slotForMinute } from '../../places/browse';
 import type { PresenceStore } from '../../presence/store';
 import type { EventHub } from '../../realtime/hub';
 import type { RoutingProvider } from '../../routing/provider';
+import { resolveSeedFile } from '../../seed/paths';
 import type { deriveAppKeys } from '../../secrets';
 import { dmKey } from '../../social/relations';
 import type { Context } from '../../trpc/context';
@@ -131,7 +131,7 @@ interface StreetsFile {
   ways: Array<{ coords: Array<[number, number]> }>;
 }
 
-const STREETS_PATH = fileURLToPath(new URL('../../../seed/streets.json', import.meta.url));
+const STREETS_PATH = resolveSeedFile('streets.json');
 
 const INTENT_START_MIN = MOCK_MOVE_START_HOUR * 60;
 const INTENT_LAST_CREATE_MIN = INTENT_LAST_END_MIN;

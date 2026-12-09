@@ -15,10 +15,10 @@ import {
 } from '@bitemap/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import type { DbHandle } from '../db';
 import { places, townSpots, townZones } from '../db/schema';
+import { resolveSeedFile } from '../seed/paths';
 import { loadPlaceExtras } from './browse';
 import type { IndexCuisineLabel, IndexLocation, IndexPlace, SearchIndex } from './matcher';
 import { searchInitials } from './search-index';
@@ -50,7 +50,7 @@ let streetWays: readonly StreetWay[] | null = null;
 
 function loadStreetWays(): readonly StreetWay[] {
   if (streetWays !== null) return streetWays;
-  const path = fileURLToPath(new URL('../../seed/streets.json', import.meta.url));
+  const path = resolveSeedFile('streets.json');
   const file = JSON.parse(readFileSync(path, 'utf8')) as StreetsFile;
   streetWays = file.ways
     .filter((way): way is { name: string; coords: Array<[number, number]> } => {

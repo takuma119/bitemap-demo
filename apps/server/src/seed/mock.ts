@@ -18,7 +18,6 @@ import {
 } from '@bitemap/shared';
 import { eq } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import type { DbHandle } from '../db';
 import {
@@ -42,6 +41,7 @@ import {
   type MockPlaceSpec,
 } from '../../seed/mock-places-catalog';
 import { buildPersonaSeeds, cuisineWeightsFor, type PersonaSeed } from '../../seed/mock-personas';
+import { resolveSeedFile } from './paths';
 import {
   V5_HISTORY_TARGETS,
   planMockHistory,
@@ -66,7 +66,7 @@ interface MockPlacesFile {
   slots: PlacedAnchor[];
 }
 
-const MOCK_PLACES_PATH = fileURLToPath(new URL('../../seed/mock-places.json', import.meta.url));
+const MOCK_PLACES_PATH = resolveSeedFile('mock-places.json');
 
 function readMockPlaces(): MockPlacesFile {
   return JSON.parse(readFileSync(MOCK_PLACES_PATH, 'utf8')) as MockPlacesFile;
@@ -137,7 +137,7 @@ interface StreetsFile {
   ways: Array<{ coords: Array<[number, number]> }>;
 }
 
-const STREETS_PATH = fileURLToPath(new URL('../../seed/streets.json', import.meta.url));
+const STREETS_PATH = resolveSeedFile('streets.json');
 
 /** Every vertex of the committed street polylines, as persona home points. */
 function readStreetPoints(): StreetPoint[] {

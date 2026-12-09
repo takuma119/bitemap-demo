@@ -23,3 +23,7 @@ await build({
 
 // The bundle resolves migrations next to itself as well as in the package.
 cpSync('drizzle', 'dist/drizzle', { recursive: true });
+
+// Committed seed JSON is read at boot (mock world); the bundle resolves it as
+// `dist/seed` (see src/seed/paths.ts).
+cpSync('seed', 'dist/seed', { recursive: true });
