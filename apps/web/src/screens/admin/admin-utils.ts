@@ -10,6 +10,7 @@ export const ADMIN_ERROR_ZH: Record<AdminErrorCode, string> = {
   [ADMIN_ERRORS['not-found']]: '找不到目標資料',
   [ADMIN_ERRORS['cannot-ban-admin']]: '不能停權管理員',
   [ADMIN_ERRORS['cannot-ban-self']]: '不能停權自己',
+  [ADMIN_ERRORS['not-banned']]: '使用者目前不是停權狀態',
   [ADMIN_ERRORS['same-place']]: '不能合併同一家店',
   [ADMIN_ERRORS['place-not-active']]: '店家狀態無法執行此操作',
   [ADMIN_ERRORS['not-hidden']]: '目標目前不是隱藏狀態',
