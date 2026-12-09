@@ -94,6 +94,7 @@ export default defineConfig({
         '**/presence.spec.ts',
         '**/*.presence.spec.ts',
         '**/*.mockworld.spec.ts',
+        '**/*.prod.spec.ts',
       ],
       use: {
         launchOptions: { args: [...chromiumFlags] },
@@ -155,6 +156,9 @@ export default defineConfig({
         NODE_ENV: 'test',
         DEV_AUTH: '1',
         PUSH_TRANSPORT: 'fake',
+        // Test-only VAPID public key (no private key needed with PUSH_TRANSPORT=fake).
+        VAPID_PUBLIC_KEY:
+          'BJpFB-Av1tl5AuNxw68XmTwpqWc04zprdZn9vI6eDkKr51ArMHruR8Z9elWv5_XDMi6mczPXAmQLzl0Shs8vaJc',
         // The mock driver moves strangers around the seeded world, which would
         // change ghost counts mid-spec; specs that need it opt in explicitly.
         MOCK_DRIVER: 'off',

@@ -97,7 +97,10 @@ export function FriendsScreen() {
   });
   const inbox = useQuery({ ...trpc.requests.inbox.queryOptions(), enabled, retry: false });
 
-  const [tab, setTab] = useState<FriendsTab>('friends');
+  const [tab, setTab] = useState<FriendsTab>(() => {
+    const raw = new URLSearchParams(location.search).get('tab');
+    return raw === 'inv' || raw === 'req' ? raw : 'friends';
+  });
   const [text, setText] = useState('');
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState<FriendSearchOutput | null>(null);

@@ -23,7 +23,7 @@ function envWith(extra: Record<string, string>): Record<string, string> {
 export default defineConfig({
   metadata: { healthURL: `${baseURL}/healthz` },
   testDir: './tests',
-  testMatch: /(realtime|smoke)\.spec\.ts$/,
+  testMatch: /(realtime|smoke|pwa\.prod)\.spec\.ts$/,
   workers: 1,
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
