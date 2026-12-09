@@ -1913,6 +1913,7 @@
 .sheet.half {
   top: 330px;
   bottom: 0;
+  max-height: calc(100% - var(--st-h) - var(--tab-h) - 24px);
   padding-bottom: 0;
   gap: 10px;
 }
@@ -3941,7 +3942,7 @@ button.pl-photo {
 }
 .bm-locate {
   position: absolute;
-  right: 16px;
+  right: max(16px, env(safe-area-inset-right, 0px));
   bottom: calc(var(--tab-h) + 153px);
   z-index: 20;
   color: var(--c-leaf);
@@ -3954,7 +3955,7 @@ button.pl-photo {
 /* 示範位置 joystick (WP2.8): a 96 px rb-style base with a 40 px knob. */
 .bm-joystick {
   position: absolute;
-  left: 16px;
+  left: max(16px, env(safe-area-inset-left, 0px));
   bottom: calc(var(--tab-h) + 200px);
   z-index: 31;
   width: 96px;

@@ -2,8 +2,11 @@
    offset every screen by 8 px and shrink it below the 394 px phone width.
    Do not use position: fixed on html/body: under viewport-fit=cover with a
    translucent status bar it shrinks the root by the top safe-area inset on
-   iOS standalone PWAs, leaving a large empty margin below the tab bar. */
-html {
+   iOS standalone PWAs, leaving a large empty margin below the tab bar.
+   Instead #root is pinned to all four edges, so the tab bar always sits
+   flush with the bottom of the visual viewport on every phone. */
+html,
+body {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -14,21 +17,34 @@ html {
 }
 
 body {
-  width: 100%;
-  height: 100vh;
-  height: 100dvh;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
   touch-action: manipulation;
 }
 
 #root {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  display: flex;
+  justify-content: center;
+}
+
+/* Dynamic bottom safe area (real devices only; parity keeps the exact
+   82 px tab bar from tokens.css). --tab-h grows with the home-indicator
+   inset, so every `bottom: var(--tab-h)` and `padding-bottom: var(--tab-h)`
+   in the app adapts without a single hard-coded pixel. */
+:root:not([data-parity]) {
+  --bm-sab: env(safe-area-inset-bottom, 0px);
+  --tab-h: calc(58px + max(var(--bm-sab), 14px));
+}
+:root:not([data-parity]) .ph-tabs {
+  padding: 8px max(6px, env(safe-area-inset-right, 0px)) max(var(--bm-sab), 14px)
+    max(6px, env(safe-area-inset-left, 0px));
+}
+:root:not([data-parity]) .sheet.notab {
+  padding-bottom: calc(16px + max(var(--bm-sab), 14px));
 }
 
 /* App root: the v5 `.phone` surface rules without the 394x853 prototype frame. */
@@ -49,10 +65,16 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
-/* Desktop: a centred column at phone width. */
-@media (min-width: 600px) {
+/* Parity captures keep the prototype's 394 px frame at any viewport. */
+:root[data-parity] .bm-app {
+  width: 394px;
+}
+/* Desktop: a centred column, wider than the phone frame. Phones and small
+   tablets below 768 px stay full width (the .bm-app default above). */
+@media (min-width: 768px) {
   .bm-app {
-    width: 394px;
+    width: min(100%, 480px);
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.12);
   }
 }
 

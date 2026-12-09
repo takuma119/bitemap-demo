@@ -53,7 +53,13 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
   const navigate = useNavigate();
   return (
     <>
-      <div className="fl" style={{ top: 'calc(var(--st-h) + 8px)', left: 16 }}>
+      <div
+        className="fl"
+        style={{
+          top: 'calc(var(--st-h) + 8px)',
+          left: 'max(16px, env(safe-area-inset-left, 0px))',
+        }}
+      >
         {me === null ? null : (
           <MePill
             name={me.displayName}
@@ -64,7 +70,13 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
           />
         )}
       </div>
-      <div className="fl" style={{ top: 'calc(var(--st-h) + 12px)', right: 16 }}>
+      <div
+        className="fl"
+        style={{
+          top: 'calc(var(--st-h) + 12px)',
+          right: 'max(16px, env(safe-area-inset-right, 0px))',
+        }}
+      >
         <button
           type="button"
           className="rb bm-bell"
@@ -121,7 +133,7 @@ function LocateButton({ collapsed = false }: { collapsed?: boolean }) {
       type="button"
       className="rb bm-locate"
       aria-label="回到我的位置"
-      style={collapsed ? { bottom: 124 } : undefined}
+      style={collapsed ? { bottom: 'calc(var(--tab-h) + 42px)' } : undefined}
       onClick={() => engine?.locate()}
     >
       <Icon name="locate" />
@@ -192,7 +204,12 @@ function HomeSheet({
       <MapTop signedIn={signedIn} me={me} />
       <div
         className="fl"
-        style={{ top: 'calc(var(--st-h) + 72px)', left: 16, display: 'flex', gap: 8 }}
+        style={{
+          top: 'calc(var(--st-h) + 72px)',
+          left: 'max(16px, env(safe-area-inset-left, 0px))',
+          display: 'flex',
+          gap: 8,
+        }}
       >
         <button
           type="button"
@@ -215,14 +232,26 @@ function HomeSheet({
         </button>
       </div>
       {engine?.demo?.available === true && engine.demo.on ? (
-        <div className="fl" style={{ top: 'calc(var(--st-h) + 114px)', left: 16 }}>
+        <div
+          className="fl"
+          style={{
+            top: 'calc(var(--st-h) + 114px)',
+            left: 'max(16px, env(safe-area-inset-left, 0px))',
+          }}
+        >
           <button type="button" className="pill sky" onClick={() => void navigate('/settings')}>
             <Icon name="pin" className="ic-s" />
             示範位置 · {engine.demo.spotName ?? '自訂位置'}
           </button>
         </div>
       ) : null}
-      <div className="fl bm-map-fl-sheet" style={{ bottom: collapsed ? 124 : 235, left: 16 }}>
+      <div
+        className="fl bm-map-fl-sheet"
+        style={{
+          bottom: collapsed ? 'calc(var(--tab-h) + 42px)' : 'calc(var(--tab-h) + 153px)',
+          left: 'max(16px, env(safe-area-inset-left, 0px))',
+        }}
+      >
         <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
           <Icon name="msg" className="ic-s" />
           {myIntent === null
@@ -441,7 +470,13 @@ function AwaySheet({ signedIn }: { signedIn: boolean }) {
 
   return (
     <>
-      <div className="fl" style={{ top: 'calc(var(--st-h) + 4px)', left: 13 }}>
+      <div
+        className="fl"
+        style={{
+          top: 'calc(var(--st-h) + 4px)',
+          left: 'max(13px, env(safe-area-inset-left, 0px))',
+        }}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
           <span className="pill aw-pill">你不在附近・先逛逛{short}</span>
           {signedIn ? (
@@ -526,7 +561,13 @@ function GenericMapSheet({ screen }: { screen: ScreenMeta }) {
   const navigate = useNavigate();
   return (
     <>
-      <div className="fl" style={{ top: 'calc(var(--st-h) + 8px)', left: 16 }}>
+      <div
+        className="fl"
+        style={{
+          top: 'calc(var(--st-h) + 8px)',
+          left: 'max(16px, env(safe-area-inset-left, 0px))',
+        }}
+      >
         <span className="pill">{screen.zh}</span>
       </div>
       <LocateButton />
