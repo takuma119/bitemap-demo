@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAP_CENTER } from '../cameras';
 import { localFrame } from './coordinates';
 import { ToyTown3DLayer } from './layer';
+import { buildModels } from './models';
 import { awningAccent, palette } from './palette';
-import { generateTrees } from './trees';
+import { fallbackYaw, generateTrees, nearestRoadYaw } from './trees';
 
 const renderer = vi.hoisted(() => ({
   render: vi.fn<(scene: Scene) => void>(),
@@ -42,6 +43,63 @@ describe('toy town palette', () => {
     expect(CUISINE_KEYS.every((key) => tested.has(key))).toBe(true);
     expect(palette('dark').window).toBe('#FFB95A');
     expect(palette('light').body).toBe('#FDF6E7');
+  });
+});
+
+describe('stall orientation', () => {
+  const eastWest = { start: { x: -10, z: 0 }, end: { x: 10, z: 0 }, clearance: 9 };
+  const northSouth = { start: { x: 0, z: -10 }, end: { x: 0, z: 10 }, clearance: 9 };
+
+  it.each([
+    [eastWest, { x: 0, z: -3 }, 0],
+    [eastWest, { x: 0, z: 3 }, Math.PI],
+    [northSouth, { x: -3, z: 0 }, Math.PI / 2],
+    [northSouth, { x: 3, z: 0 }, -Math.PI / 2],
+  ] as const)('faces the road from each side', (road, point, expected) => {
+    const yaw = nearestRoadYaw(point, [road], 'stall');
+    expect(Math.sin(yaw)).toBeCloseTo(Math.sin(expected));
+    expect(Math.cos(yaw)).toBeCloseTo(Math.cos(expected));
+  });
+
+  it('aims at the nearest endpoint beyond the end of a road', () => {
+    const point = { x: 13, z: 3 };
+    for (const roads of [
+      [northSouth, eastWest],
+      [eastWest, northSouth],
+    ]) {
+      expect(nearestRoadYaw(point, roads, 'stall')).toBeCloseTo((-3 * Math.PI) / 4);
+    }
+  });
+
+  it('uses a deterministic perpendicular on the centerline', () => {
+    const diagonal = { ...eastWest, start: { x: -10, z: -10 }, end: { x: 10, z: 10 } };
+    const yaw = (id: string) => nearestRoadYaw({ x: 0, z: 0 }, [diagonal], id);
+    expect(Math.sin(yaw('a')) + Math.cos(yaw('a'))).toBeCloseTo(0);
+    expect(Math.cos(yaw('a') - yaw('b'))).toBeCloseTo(-1);
+    expect(yaw('a')).toBe(yaw('a'));
+  });
+
+  it('includes roads at 120 metres and uses the seeded yaw outside coverage', () => {
+    const point = { x: 130, z: 0 };
+    expect(nearestRoadYaw(point, [eastWest], 'a')).toBeCloseTo(-Math.PI / 2);
+    expect(nearestRoadYaw({ ...point, x: 131 }, [eastWest], 'a')).toBe(fallbackYaw('a'));
+    expect(nearestRoadYaw(point, [], 'a')).toBe(fallbackYaw('a'));
+  });
+
+  it.each([0, 1.2, undefined])('applies yaw %s to the stall window', (yaw) => {
+    const stall = { id: 'stall', category: 'ramen', open: true, x: 6, z: -3 };
+    const models = buildModels([yaw === undefined ? stall : { ...stall, yaw }], [], 'dark');
+    const window = models.group.children.find(
+      (mesh): mesh is InstancedMesh =>
+        mesh instanceof InstancedMesh && mesh.material instanceof MeshBasicMaterial,
+    );
+    const matrix = new Matrix4();
+    window!.getMatrixAt(0, matrix);
+    const expected = yaw ?? fallbackYaw(stall.id);
+    const front = new Vector3(0, 0, 1).transformDirection(matrix);
+    expect(front.x).toBeCloseTo(Math.sin(expected));
+    expect(front.z).toBeCloseTo(Math.cos(expected));
+    models.dispose();
   });
 });
 

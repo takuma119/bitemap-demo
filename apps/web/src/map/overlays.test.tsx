@@ -26,11 +26,12 @@ import {
   type MapTown,
   type MapViewMode,
 } from './MapContext';
-import { MapOverlays } from './overlays';
+import { labelLiftPx, MapOverlays } from './overlays';
 
 interface FakeMarker {
   element: HTMLElement;
   anchor: string | undefined;
+  offset: [number, number] | undefined;
   lngLat: [number, number] | undefined;
   setLngLatCalls: [number, number][];
   removed: number;
@@ -42,13 +43,15 @@ vi.mock('maplibre-gl', () => {
   class MockMarker implements FakeMarker {
     element: HTMLElement;
     anchor: string | undefined;
+    offset: [number, number] | undefined;
     lngLat: [number, number] | undefined;
     setLngLatCalls: [number, number][] = [];
     removed = 0;
 
-    constructor(opts: { element: HTMLElement; anchor?: string }) {
+    constructor(opts: { element: HTMLElement; anchor?: string; offset?: [number, number] }) {
       this.element = opts.element;
       this.anchor = opts.anchor;
+      this.offset = opts.offset;
       markerInstances.push(this);
     }
 
@@ -91,6 +94,11 @@ type Listener = () => void;
 
 class FakeMap {
   listeners = new Map<string, Set<Listener>>();
+  zoom = 18;
+
+  getZoom(): number {
+    return this.zoom;
+  }
 
   on(event: string, listener: Listener): this {
     let set = this.listeners.get(event);
@@ -339,6 +347,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('labelLiftPx', () => {
+  it('returns the anchored lifts at the key zooms', () => {
+    expect(labelLiftPx(15)).toBeCloseTo(20);
+    expect(labelLiftPx(18.2)).toBeCloseTo(40);
+    expect(labelLiftPx(19.6)).toBeCloseTo(60);
+    expect(labelLiftPx(21)).toBe(64);
+  });
+
+  it('interpolates linearly between the anchors', () => {
+    expect(labelLiftPx(16.85)).toBeCloseTo(30);
+    expect(labelLiftPx(18.9)).toBeCloseTo(50);
+  });
+
+  it('is monotonic non-decreasing across zooms', () => {
+    const lifts = [15, 15.5, 16, 17, 18.2, 19, 19.6, 20, 21].map(labelLiftPx);
+    for (const [index, lift] of lifts.entries()) {
+      if (index === 0) continue;
+      expect(lift).toBeGreaterThanOrEqual(lifts[index - 1] ?? 0);
+    }
+  });
+});
+
 describe('MapOverlays people markers', () => {
   it('keeps people markers across moveend/resize while labels re-render', async () => {
     renderOverlays(makeEngine({ snapshot: presence({ ghosts: [ghost()], friends: [friend()] }) }));
@@ -530,6 +560,19 @@ describe('MapOverlays people markers', () => {
     expect(sleepMarker?.removed).toBe(0);
     expect(liveMarkers(ghostOf)).toHaveLength(0);
     expect(liveMarkers(meOf)).toHaveLength(0);
+  });
+
+  it('gives place labels the bm-map-lbl pill and a negative-Y lift offset', async () => {
+    fakeMap.zoom = 21;
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    const labelMarker = liveMarkers(labelOf)[0];
+    expect(labelMarker).toBeDefined();
+    expect(labelMarker?.element.classList.contains('bm-map-lbl')).toBe(true);
+    expect(labelMarker?.element.classList.contains('lbl')).toBe(true);
+    expect(labelMarker?.offset).toEqual([0, -64]);
+    expect(labelMarker?.offset?.[1]).toBeLessThan(0);
   });
 
   it('removes every people marker on unmount', async () => {

@@ -62,8 +62,58 @@ describe('buildMapStyle', () => {
       return layer === undefined ? undefined : paint(layer)['background-color'];
     };
 
-    expect(background(light)).toBe('#F2ECE2');
-    expect(background(dark)).toBe('#192125');
+    expect(background(light)).toBe('#FAF0CE');
+    expect(background(dark)).toBe('#0D191F');
+  });
+
+  it('colours buildings with a deterministic five-colour match', () => {
+    const lightColors = ['#B6D49F', '#B4D0D6', '#F0CB74', '#ECA87E', '#EAD9BC'];
+    const darkColors = ['#172E2C', '#1A2536', '#26232D', '#1C2B27', '#1F2B34'];
+
+    for (const [mode, colors] of [
+      ['light', lightColors],
+      ['dark', darkColors],
+    ] as const) {
+      const layer = buildingLayer(buildMapStyle(mode));
+      const color = paint(layer)['fill-extrusion-color'];
+      const serialized = JSON.stringify(color);
+
+      expect(Array.isArray(color)).toBe(true);
+      expect((color as unknown[])[0]).toBe('match');
+      for (const hex of colors) {
+        expect(serialized).toContain(hex);
+      }
+      expect(paint(layer)['fill-extrusion-opacity']).toBe(0.96);
+    }
+  });
+
+  it('includes block lots and prototype road layers', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const ids = layers(buildMapStyle(mode)).map((entry) => entry.id);
+
+      expect(ids).toContain('block-lots');
+      expect(ids).toContain('road-casing');
+      expect(ids).toContain('roads');
+      expect(ids).toContain('road-accent');
+      expect(ids).toContain('service-roads-casing');
+      expect(ids).toContain('service-roads');
+      expect(ids).toContain('park-lots');
+    }
+  });
+
+  it('keeps zero POI or transit layers and no sprite', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const style = buildMapStyle(mode);
+
+      expect(style.sprite).toBeUndefined();
+      for (const layer of layers(style)) {
+        expect(layer.id).not.toMatch(/poi|transit/i);
+        const sourceLayer = (layer as { 'source-layer'?: string })['source-layer'];
+        if (sourceLayer !== undefined) {
+          expect(sourceLayer).not.toMatch(/^(poi|transit|aerodrome_label)$/);
+        }
+      }
+    }
   });
 });
 

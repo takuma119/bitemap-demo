@@ -9,7 +9,7 @@ import type { MapStyleMode } from '../styles';
 import { DEFAULT_MAP_CENTER } from '../cameras';
 import { localFrame } from './coordinates';
 import { buildModels } from './models';
-import { generateTrees, roadSegments } from './trees';
+import { generateTrees, nearestRoadYaw, roadSegments } from './trees';
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -73,13 +73,17 @@ export class ToyTown3DLayer implements CustomLayerInterface {
     if (!this.visible || !this.renderer || !this.map || this.map.getZoom() < 13.5) return;
     if (this.dirty) {
       this.clearModels();
-      const stalls = this.places.map((p) => ({ ...p, ...this.frame.project(p) }));
+      const roads = roadSegments(this.frame);
+      const stalls = this.places.map((p) => {
+        const point = this.frame.project(p);
+        return { ...p, ...point, yaw: nearestRoadYaw(point, roads, p.id) };
+      });
       const trees = this.town
         ? generateTrees(
             [this.town.centerLat, this.town.centerLng].join(','),
             this.town.radiusM,
             stalls,
-            roadSegments(this.frame),
+            roads,
           )
         : [];
       this.models = buildModels(stalls, trees, this.mode);

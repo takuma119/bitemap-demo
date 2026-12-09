@@ -18,10 +18,10 @@ import type { MapPlace } from '../MapContext';
 import type { MapStyleMode } from '../styles';
 import type { GroundPoint } from './coordinates';
 import { awningAccent, palette } from './palette';
-import { seedFrom, type ToyTree } from './trees';
+import { fallbackYaw, type ToyTree } from './trees';
 
 type Part = { matrix: Matrix4; color: string };
-export type ToyStall = GroundPoint & Pick<MapPlace, 'id' | 'category' | 'open'>;
+export type ToyStall = GroundPoint & Pick<MapPlace, 'id' | 'category' | 'open'> & { yaw?: number };
 
 /** All kiosks and trees together use at most four instanced draws. */
 export function buildModels(stalls: ToyStall[], trees: ToyTree[], mode: MapStyleMode) {
@@ -53,7 +53,7 @@ export function buildModels(stalls: ToyStall[], trees: ToyTree[], mode: MapStyle
 
   for (const stall of stalls) {
     base.position.set(stall.x, 0.05, stall.z);
-    base.rotation.y = (((seedFrom(stall.id) % 31) - 15) * Math.PI) / 180;
+    base.rotation.y = stall.yaw ?? fallbackYaw(stall.id);
     base.updateMatrix();
     const accent = awningAccent(stall.category);
     // Side piers and a shallow back wall leave a real opening above the sill.

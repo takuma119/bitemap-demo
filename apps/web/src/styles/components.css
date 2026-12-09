@@ -3944,6 +3944,80 @@ button.pl-photo {
 .lbl {
   pointer-events: auto;
 }
+/* Map stall labels: a slim frosted pill floating above each 3D stall, with a
+   small diamond pointer at its bottom edge aimed at the stall below. */
+.lbl.bm-map-lbl {
+  position: relative;
+  height: 26px;
+  padding: 0 9px 0 5px;
+  border-radius: 13px;
+  font-size: 12px;
+  gap: 4px;
+  background: rgb(255 253 248 / 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgb(222 197 149 / 0.65);
+  box-shadow: 0 3px 10px rgb(42 34 24 / 0.12);
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+.lbl.bm-map-lbl .fi {
+  width: 17px;
+  height: 17px;
+}
+.lbl.bm-map-lbl::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 6px;
+  height: 6px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgb(255 253 248 / 0.85);
+  border-right: 1px solid rgb(222 197 149 / 0.65);
+  border-bottom: 1px solid rgb(222 197 149 / 0.65);
+}
+.dark .lbl.bm-map-lbl,
+:root.dark .lbl.bm-map-lbl {
+  background: rgb(24 34 40 / 0.84);
+  border-color: rgb(158 176 178 / 0.24);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.35);
+}
+.dark .lbl.bm-map-lbl::after,
+:root.dark .lbl.bm-map-lbl::after {
+  background: rgb(24 34 40 / 0.84);
+  border-right-color: rgb(158 176 178 / 0.24);
+  border-bottom-color: rgb(158 176 178 / 0.24);
+}
+.lbl.bm-map-lbl.sel {
+  background: var(--c-ink);
+  color: var(--c-on-ink);
+  border-color: transparent;
+}
+.lbl.bm-map-lbl.sel::after {
+  background: var(--c-ink);
+  border-right-color: var(--c-ink);
+  border-bottom-color: var(--c-ink);
+}
+.dark .lbl.bm-map-lbl.sel,
+:root.dark .lbl.bm-map-lbl.sel {
+  background: var(--c-ink);
+  border-color: transparent;
+}
+.dark .lbl.bm-map-lbl.sel::after,
+:root.dark .lbl.bm-map-lbl.sel::after {
+  background: var(--c-ink);
+  border-right-color: var(--c-ink);
+  border-bottom-color: var(--c-ink);
+}
+.lbl.bm-map-lbl.closed {
+  opacity: 0.72;
+}
+.lbl.bm-map-lbl.closed.sel {
+  opacity: 1;
+}
 .pal .name-pill {
   position: absolute;
   left: 50%;

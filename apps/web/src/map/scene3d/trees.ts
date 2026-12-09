@@ -18,7 +18,7 @@ export function roadSegments(frame: ReturnType<typeof localFrame>): Segment[] {
   });
 }
 
-function nearRoad(p: GroundPoint, { start, end, clearance }: Segment) {
+function roadOffset(p: GroundPoint, { start, end }: Segment) {
   const dx = end.x - start.x;
   const dz = end.z - start.z;
   const lengthSq = dx * dx + dz * dz;
@@ -26,7 +26,46 @@ function nearRoad(p: GroundPoint, { start, end, clearance }: Segment) {
     lengthSq === 0
       ? 0
       : Math.max(0, Math.min(1, ((p.x - start.x) * dx + (p.z - start.z) * dz) / lengthSq));
-  return Math.hypot(p.x - start.x - t * dx, p.z - start.z - t * dz) < clearance;
+  return { x: start.x - p.x + t * dx, z: start.z - p.z + t * dz };
+}
+
+function nearRoad(p: GroundPoint, road: Segment) {
+  const offset = roadOffset(p, road);
+  return offset.x ** 2 + offset.z ** 2 < road.clearance ** 2;
+}
+
+export function fallbackYaw(id: string): number {
+  return (((seedFrom(id) % 31) - 15) * Math.PI) / 180;
+}
+
+const MAX_ROAD_DISTANCE_M = 120;
+const CENTERLINE_DISTANCE_SQ = 0.01;
+
+export function nearestRoadYaw(
+  point: GroundPoint,
+  roads: readonly Segment[],
+  fallbackId: string,
+): number {
+  let closest: Segment | undefined;
+  let bestSq = Infinity;
+  let offset: GroundPoint = { x: 0, z: 0 };
+  for (const road of roads) {
+    if (road.start.x === road.end.x && road.start.z === road.end.z) continue;
+    const delta = roadOffset(point, road);
+    const distSq = delta.x ** 2 + delta.z ** 2;
+    if (distSq < bestSq) {
+      closest = road;
+      bestSq = distSq;
+      offset = delta;
+    }
+  }
+  if (!closest || bestSq > MAX_ROAD_DISTANCE_M ** 2) return fallbackYaw(fallbackId);
+  if (bestSq > CENTERLINE_DISTANCE_SQ) return Math.atan2(offset.x, offset.z);
+  const side = seedFrom(fallbackId) % 2 === 0 ? 1 : -1;
+  return Math.atan2(
+    side * (closest.end.z - closest.start.z),
+    side * (closest.start.x - closest.end.x),
+  );
 }
 
 export interface ToyTree extends GroundPoint {

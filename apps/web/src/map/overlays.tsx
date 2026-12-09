@@ -110,7 +110,19 @@ function reconcilePeopleMarkers(
   }
 }
 
-const LABEL_HEIGHT = 30;
+const LABEL_HEIGHT = 26;
+
+/**
+ * How far (px) a place label floats above its 3D stall, by zoom: 20 px up to
+ * the browse range, rising to 60 px at street zoom and clamped at 64 px.
+ */
+export function labelLiftPx(zoom: number): number {
+  if (zoom <= 15.5) return 20;
+  if (zoom <= 18.2) return 20 + ((zoom - 15.5) / 2.7) * 20;
+  if (zoom <= 19.6) return 40 + ((zoom - 18.2) / 1.4) * 20;
+  return 64;
+}
+
 const BUBBLE_WIDTH = 150;
 const BUBBLE_HEIGHT = 56;
 const MAX_BUBBLES = 3;
@@ -146,8 +158,8 @@ function estimateLabelWidth(name: string): number {
   for (const char of name) {
     textWidth += char.charCodeAt(0) > 0x2e80 ? 13 : 7;
   }
-  // padding (6 + 10) + icon (20) + gap (5) + optional dot (7 + 4)
-  return 6 + 10 + 20 + 5 + 11 + textWidth;
+  // padding (5 + 9) + icon (17) + gap (4) + optional dot (7 + 4)
+  return 5 + 9 + 17 + 4 + 11 + textWidth;
 }
 
 function makeLabel(
@@ -155,7 +167,7 @@ function makeLabel(
   opts: { selected: boolean; onSelect: (id: string) => void },
 ): HTMLElement {
   const element = document.createElement('div');
-  element.className = ['lbl', place.open ? '' : 'closed', opts.selected ? 'sel' : '']
+  element.className = ['lbl', 'bm-map-lbl', place.open ? '' : 'closed', opts.selected ? 'sel' : '']
     .filter(Boolean)
     .join(' ');
   element.dataset.placeId = place.id;
@@ -654,9 +666,12 @@ export function MapOverlays(): null {
       lng: number,
       lat: number,
       anchor: MarkerAnchor = 'bottom',
+      offset?: [number, number],
     ): void => {
       labelMarkers.push(
-        new maplibregl.Marker({ element, anchor }).setLngLat([lng, lat]).addTo(map),
+        new maplibregl.Marker({ element, anchor, ...(offset ? { offset } : {}) })
+          .setLngLat([lng, lat])
+          .addTo(map),
       );
     };
 
@@ -703,12 +718,13 @@ export function MapOverlays(): null {
         height: BUBBLE_HEIGHT,
       }));
 
+      const lift = labelLiftPx(map.getZoom());
       const candidates: MapLabelCandidate[] = projected.map(({ place, x, y }) => {
         const width = estimateLabelWidth(place.name);
         return {
           id: place.id,
           x: x - width / 2,
-          y: y - LABEL_HEIGHT,
+          y: y - lift - LABEL_HEIGHT,
           width,
           height: LABEL_HEIGHT,
           selected: place.id === selectedPlaceId,
@@ -735,6 +751,7 @@ export function MapOverlays(): null {
           entry.place.lng,
           entry.place.lat,
           'bottom',
+          [0, -lift],
         );
       }
       for (const { place } of bubblePlaces) {
