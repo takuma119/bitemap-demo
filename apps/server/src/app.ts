@@ -29,7 +29,7 @@ import { z } from 'zod';
 import { buildAccountExport, exportFilename } from './account/export';
 import { FIREBASE_CSP_SOURCES, type FirebaseAuthConfig } from './auth/firebase';
 import { GUEST_COOKIE, resolveGuest } from './auth/guest';
-import type { OAuthConfig } from './auth/oauth';
+import { registerOAuthRoutes, type OAuthConfig } from './auth/oauth';
 import { DEV_OTP_PEPPER } from './auth/otp';
 import {
   DbSessionStore,
@@ -297,7 +297,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     keyGenerator: (req) =>
       isFriendSearchQuery(req.method, req.url) ? `friend-search:${req.ip}` : req.ip,
     allowList: (req) =>
-      !isAuthMutation(req.method, req.url) && !isFriendSearchQuery(req.method, req.url),
+      !isAuthMutation(req.method, req.url) &&
+      !isFriendSearchQuery(req.method, req.url) &&
+      !isOAuthAuthRoute(req.method, req.url),
     errorResponseBuilder: () => ({
       statusCode: 429,
       error: 'Too Many Requests',
@@ -309,6 +311,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   // Firebase Phone Auth loads reCAPTCHA scripts, frames and XHRs from Google;
   // without Firebase the header stays exactly as it was before.
   const firebase = opts.firebase ?? null;
+  const oauth = opts.oauth ?? null;
   const scriptSources = ["'self'"];
   const connectSources = ["'self'"];
   if (tileOrigins) connectSources.push(tileOrigins);
@@ -525,6 +528,20 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     });
   }
 
+  // LINE/Google sign-in (`/api/auth/:provider/start|callback`); the providers
+  // are registered even when unconfigured so they answer 404 without leaking
+  // whether credentials exist.
+  if (oauth !== null) {
+    registerOAuthRoutes(app, {
+      h,
+      clock,
+      sessions: sessionStore,
+      keys,
+      oauth,
+      cookieSecure,
+    });
+  }
+
   void app.register(fastifyTRPCPlugin, {
     prefix: '/api/trpc',
     trpcOptions: {
@@ -552,7 +569,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         otpPepper,
         otpFixedCode,
         firebase: opts.firebase ?? null,
-        oauth: opts.oauth ?? null,
+        oauth,
         cookieSecure,
         nodeEnv,
       }),
@@ -1012,6 +1029,13 @@ function isAuthMutation(method: string, url: string): boolean {
         name === 'auth.verifyOtp' ||
         name === 'auth.verifyFirebasePhone',
     );
+}
+
+/** True for the LINE/Google OAuth start and callback GETs (`rules.md` §1). */
+function isOAuthAuthRoute(method: string, url: string): boolean {
+  if (method !== 'GET') return false;
+  const path = (url.split('?')[0] ?? '').trim();
+  return /^\/api\/auth\/[A-Za-z]+\/(?:start|callback)$/.test(path);
 }
 
 /** True for GETs whose tRPC path list contains `friends.search`. */

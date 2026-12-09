@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildApp } from './app';
 import { createFirebaseVerifier, type FirebaseAuthConfig } from './auth/firebase';
+import { createOAuthClient, type OAuthConfig, type OAuthProviderCredentials } from './auth/oauth';
 import { DevSmsAdapter } from './auth/sms';
 import { serverClock } from './clock';
 import { migrateDb, openDb } from './db';
@@ -67,6 +68,30 @@ const firebase: FirebaseAuthConfig | null =
       }
     : null;
 
+// LINE/Google sign-in is on as soon as either channel is configured. The
+// callback URL must be publicly reachable, so production needs PUBLIC_ORIGIN.
+const lineCredentials: OAuthProviderCredentials | null =
+  env.LINE_CHANNEL_ID !== null && env.LINE_CHANNEL_SECRET !== null
+    ? { clientId: env.LINE_CHANNEL_ID, clientSecret: env.LINE_CHANNEL_SECRET }
+    : null;
+const googleCredentials: OAuthProviderCredentials | null =
+  env.GOOGLE_CLIENT_ID !== null && env.GOOGLE_CLIENT_SECRET !== null
+    ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+    : null;
+const oauth: OAuthConfig | null =
+  lineCredentials === null && googleCredentials === null
+    ? null
+    : {
+        publicOrigin: env.PUBLIC_ORIGIN ?? `http://${env.HOST}:${env.PORT}`,
+        line: lineCredentials,
+        google: googleCredentials,
+        client: createOAuthClient({
+          line: lineCredentials,
+          google: googleCredentials,
+          clock,
+        }),
+      };
+
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
   clock,
@@ -77,6 +102,7 @@ const app = buildApp({
   db,
   sms,
   firebase,
+  oauth,
   otpPepper: env.OTP_PEPPER,
   appSecret: env.APP_SECRET,
   otpFixedCode: env.OTP_FIXED_CODE,
@@ -92,6 +118,15 @@ const app = buildApp({
 });
 
 app.log.info(`phone auth: ${firebase === null ? 'otp' : 'firebase'}`);
+
+// Provider names only: never ids, secrets or callback URLs.
+if (oauth !== null) {
+  const enabled = [
+    oauth.line === null ? null : 'line',
+    oauth.google === null ? null : 'google',
+  ].filter((name) => name !== null);
+  app.log.info(`oauth providers: ${enabled.join(', ')}`);
+}
 
 if (
   firebase === null &&

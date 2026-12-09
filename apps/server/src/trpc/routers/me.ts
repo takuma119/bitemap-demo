@@ -539,8 +539,18 @@ export const meRouter = router({
   unlinkProvider: userProcedure
     .input(unlinkProviderInputSchema)
     .output(unlinkProviderOutputSchema)
-    .mutation((): never => {
-      throw new TRPCError({ code: 'NOT_IMPLEMENTED' });
+    .mutation(({ ctx, input }) => {
+      // Idempotent: removing a provider that is not linked is a no-op.
+      ctx.h.sqlite
+        .prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?')
+        .run(ctx.userId, input.provider);
+      const rows = ctx.h.sqlite
+        .prepare('SELECT provider FROM identities WHERE user_id = ?')
+        .all(ctx.userId) as { provider: 'line' | 'google' }[];
+      const linkedProviders = (['line', 'google'] as const).filter((provider) =>
+        rows.some((row) => row.provider === provider),
+      );
+      return { ok: true as const, linkedProviders };
     }),
 
   setMockVisible: userProcedure.input(z.object({ on: z.boolean() })).mutation(({ ctx, input }) => {

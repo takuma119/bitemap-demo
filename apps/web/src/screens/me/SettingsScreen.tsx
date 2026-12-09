@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
 import { useTheme } from '../../app/theme';
@@ -25,6 +25,35 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
 function linkedLabel(providers: readonly ('line' | 'google')[]): string {
   if (providers.length === 0) return '尚未綁定';
   return providers.map((provider) => (provider === 'line' ? 'LINE' : 'Google')).join('、');
+}
+
+const PROVIDERS: ReadonlyArray<{ id: 'line' | 'google'; label: string }> = [
+  { id: 'line', label: 'LINE' },
+  { id: 'google', label: 'Google' },
+];
+
+/** The OAuth linking round trip reports back through query params. */
+const LINK_ERROR_MESSAGES: Record<string, string> = {
+  already_linked: '這個帳號已被其他 BiteMap 帳號連結',
+  cancelled: '已取消連結',
+  session_mismatch: '登入狀態已變更，請再試一次',
+};
+
+function linkResult(searchParams: URLSearchParams): {
+  linked: string | null;
+  error: string | null;
+} {
+  const linkedParam = searchParams.get('oauthLinked');
+  const linked =
+    linkedParam === 'line'
+      ? '已連結 LINE 帳號'
+      : linkedParam === 'google'
+        ? '已連結 Google 帳號'
+        : null;
+  const errorParam = searchParams.get('oauthError');
+  const error =
+    errorParam === null ? null : (LINK_ERROR_MESSAGES[errorParam] ?? '連結失敗，請再試一次');
+  return { linked, error };
 }
 
 interface RowSpec {
@@ -58,7 +87,26 @@ export function SettingsScreen() {
   });
   const [leaving, setLeaving] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
+  const [oauthOpen, setOauthOpen] = useState(false);
   const [joystickOn, setJoystickOn] = useState(readJoystickPreference);
+  const [searchParams] = useSearchParams();
+  const linkState = linkResult(searchParams);
+
+  const authConfig = useQuery({
+    ...trpc.auth.config.queryOptions(),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+
+  const unlinkProvider = useMutation(
+    trpc.me.unlinkProvider.mutationOptions({
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
+        setMessage('已解除連結');
+      },
+      onError: () => setMessage('儲存失敗，請再試一次'),
+    }),
+  );
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   // Disable my own profile query before the session disappears, so clearing
@@ -213,6 +261,16 @@ export function SettingsScreen() {
 
   return (
     <Page title="設定" hasTab scId="set-sc">
+      {linkState.linked ? (
+        <span role="status" style={{ color: 'var(--c-ink-2)', fontSize: 13 }}>
+          {linkState.linked}
+        </span>
+      ) : null}
+      {linkState.error ? (
+        <span role="alert" style={{ color: 'var(--c-coral-text)', fontSize: 13 }}>
+          {linkState.error}
+        </span>
+      ) : null}
       <div className="card">
         <b>外觀</b>
         <Seg options={THEME_OPTIONS} value={mode} onChange={setMode} />
@@ -287,6 +345,46 @@ export function SettingsScreen() {
           </button>
         </div>
       ) : null}
+      {oauthOpen ? (
+        <div className="modal bot" role="dialog" aria-label="連結 LINE／Google">
+          <b>連結 LINE／Google</b>
+          <span className="muted">連結後可直接用 LINE 或 Google 登入（仍需保留手機號碼）</span>
+          {PROVIDERS.map((provider) => {
+            const linked = data.linkedProviders.includes(provider.id);
+            const enabled =
+              provider.id === 'line'
+                ? authConfig.data?.lineEnabled
+                : authConfig.data?.googleEnabled;
+            return (
+              <div key={provider.id} className="bm-demo-row">
+                <span>{provider.label}</span>
+                {linked ? (
+                  <span className="muted" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    已連結
+                    <button
+                      className="b line"
+                      type="button"
+                      disabled={unlinkProvider.isPending}
+                      onClick={() => unlinkProvider.mutate({ provider: provider.id })}
+                    >
+                      解除連結
+                    </button>
+                  </span>
+                ) : enabled ? (
+                  <a className="b line" href={`/api/auth/${provider.id}/start?mode=link`}>
+                    連結 {provider.label}
+                  </a>
+                ) : (
+                  <span className="muted">尚未開放</span>
+                )}
+              </div>
+            );
+          })}
+          <button className="b line full" type="button" onClick={() => setOauthOpen(false)}>
+            關閉
+          </button>
+        </div>
+      ) : null}
       <div className="rows">
         {[
           {
@@ -323,6 +421,7 @@ export function SettingsScreen() {
             icon: 'link' as const,
             title: '連結 LINE／Google',
             subtitle: linkedLabel(data.linkedProviders),
+            onClick: () => setOauthOpen(true),
           },
         ].map((entry) => row(entry))}
       </div>

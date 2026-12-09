@@ -60,3 +60,119 @@ describe('parseEnv Firebase Phone Auth', () => {
     expect(env.FIREBASE_AUTH_DOMAIN).toBeNull();
   });
 });
+
+describe('parseEnv OAuth (LINE / Google)', () => {
+  const LINE_ID = '2000000000';
+  const LINE_SECRET = 'line-channel-secret';
+  const GOOGLE_ID = 'google-client-id.apps.googleusercontent.com';
+  const GOOGLE_SECRET = 'google-client-secret';
+
+  it('parses both providers and strips trailing slashes from the public origin', () => {
+    const env = parseEnv({
+      PUBLIC_ORIGIN: 'https://bitemap.example///',
+      LINE_CHANNEL_ID: LINE_ID,
+      LINE_CHANNEL_SECRET: LINE_SECRET,
+      GOOGLE_CLIENT_ID: GOOGLE_ID,
+      GOOGLE_CLIENT_SECRET: GOOGLE_SECRET,
+    });
+
+    expect(env.PUBLIC_ORIGIN).toBe('https://bitemap.example');
+    expect(env.LINE_CHANNEL_ID).toBe(LINE_ID);
+    expect(env.LINE_CHANNEL_SECRET).toBe(LINE_SECRET);
+    expect(env.GOOGLE_CLIENT_ID).toBe(GOOGLE_ID);
+    expect(env.GOOGLE_CLIENT_SECRET).toBe(GOOGLE_SECRET);
+  });
+
+  it('accepts an http origin and a non-default port', () => {
+    const env = parseEnv({ PUBLIC_ORIGIN: 'http://127.0.0.1:5181' });
+
+    expect(env.PUBLIC_ORIGIN).toBe('http://127.0.0.1:5181');
+  });
+
+  it('rejects a non-http(s) origin or one carrying a path', () => {
+    for (const origin of [
+      'bitemap.example',
+      'ftp://bitemap.example',
+      'https://bitemap.example/app',
+      'https://bitemap.example/?a=1',
+      'https://user:pass@bitemap.example',
+      'javascript:alert(1)',
+    ]) {
+      expect(() => parseEnv({ PUBLIC_ORIGIN: origin }), origin).toThrow(/PUBLIC_ORIGIN/);
+    }
+  });
+
+  it('rejects a half-configured provider pair', () => {
+    expect(() => parseEnv({ LINE_CHANNEL_ID: LINE_ID })).toThrow(
+      /LINE_CHANNEL_ID and LINE_CHANNEL_SECRET/,
+    );
+    expect(() => parseEnv({ LINE_CHANNEL_SECRET: LINE_SECRET })).toThrow(
+      /LINE_CHANNEL_ID and LINE_CHANNEL_SECRET/,
+    );
+    expect(() => parseEnv({ GOOGLE_CLIENT_ID: GOOGLE_ID })).toThrow(
+      /GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET/,
+    );
+    expect(() => parseEnv({ GOOGLE_CLIENT_SECRET: GOOGLE_SECRET })).toThrow(
+      /GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET/,
+    );
+  });
+
+  it('requires PUBLIC_ORIGIN in production when OAuth is configured', () => {
+    const production = {
+      NODE_ENV: 'production',
+      OTP_PEPPER: 'x'.repeat(32),
+      APP_SECRET: 'y'.repeat(32),
+    };
+
+    expect(() =>
+      parseEnv({
+        ...production,
+        LINE_CHANNEL_ID: LINE_ID,
+        LINE_CHANNEL_SECRET: LINE_SECRET,
+      }),
+    ).toThrow(/PUBLIC_ORIGIN/);
+    expect(() =>
+      parseEnv({
+        ...production,
+        GOOGLE_CLIENT_ID: GOOGLE_ID,
+        GOOGLE_CLIENT_SECRET: GOOGLE_SECRET,
+      }),
+    ).toThrow(/PUBLIC_ORIGIN/);
+
+    const env = parseEnv({
+      ...production,
+      PUBLIC_ORIGIN: 'https://bitemap.example',
+      LINE_CHANNEL_ID: LINE_ID,
+      LINE_CHANNEL_SECRET: LINE_SECRET,
+    });
+    expect(env.PUBLIC_ORIGIN).toBe('https://bitemap.example');
+  });
+
+  it('does not need PUBLIC_ORIGIN in production when OAuth is off', () => {
+    const env = parseEnv({
+      NODE_ENV: 'production',
+      OTP_PEPPER: 'x'.repeat(32),
+      APP_SECRET: 'y'.repeat(32),
+    });
+
+    expect(env.PUBLIC_ORIGIN).toBeNull();
+    expect(env.LINE_CHANNEL_ID).toBeNull();
+    expect(env.GOOGLE_CLIENT_ID).toBeNull();
+  });
+
+  it('leaves OAuth unset when the variables are empty or absent', () => {
+    const env = parseEnv({
+      PUBLIC_ORIGIN: '',
+      LINE_CHANNEL_ID: '',
+      LINE_CHANNEL_SECRET: '',
+      GOOGLE_CLIENT_ID: '',
+      GOOGLE_CLIENT_SECRET: '',
+    });
+
+    expect(env.PUBLIC_ORIGIN).toBeNull();
+    expect(env.LINE_CHANNEL_ID).toBeNull();
+    expect(env.LINE_CHANNEL_SECRET).toBeNull();
+    expect(env.GOOGLE_CLIENT_ID).toBeNull();
+    expect(env.GOOGLE_CLIENT_SECRET).toBeNull();
+  });
+});

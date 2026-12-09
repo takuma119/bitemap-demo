@@ -15,6 +15,7 @@ import { OnboardPhoneScreen } from './OnboardPhoneScreen';
 
 const mockNavigate = vi.fn();
 const mockRequestOtp = vi.fn();
+const mockFetchConfig = vi.fn();
 let mockConfig: PhoneAuthConfig = {
   phoneAuthProvider: 'otp',
   lineEnabled: false,
@@ -35,7 +36,10 @@ vi.mock('../../lib/trpc', () => ({
       config: {
         queryOptions: () => ({
           queryKey: [['auth', 'config'], { type: 'query' }],
-          queryFn: () => Promise.resolve(mockConfig),
+          queryFn: () => {
+            mockFetchConfig();
+            return Promise.resolve(mockConfig);
+          },
         }),
       },
       requestOtp: {
@@ -66,13 +70,13 @@ function fakeClient(sendCode: PhoneAuthClient['sendCode']): PhoneAuthClient {
   return { sendCode, dispose: vi.fn() };
 }
 
-function setup(loader: PhoneAuthClientLoader) {
+function setup(loader: PhoneAuthClientLoader, path = '/onboard-phone') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <PhoneAuthLoaderContext.Provider value={loader}>
         <OnboardingProvider>
-          <MemoryRouter initialEntries={['/onboard-phone']}>
+          <MemoryRouter initialEntries={[path]}>
             <OnboardPhoneScreen />
           </MemoryRouter>
         </OnboardingProvider>
@@ -90,7 +94,40 @@ describe('OnboardPhoneScreen', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockRequestOtp.mockReset();
+    mockFetchConfig.mockReset();
     mockConfig = { phoneAuthProvider: 'otp', lineEnabled: false, googleEnabled: false };
+  });
+
+  it('shows the OAuth sign-in links when the providers are enabled', async () => {
+    mockConfig = { phoneAuthProvider: 'otp', lineEnabled: true, googleEnabled: true };
+    setup(vi.fn());
+
+    expect(await screen.findByRole('link', { name: '使用 LINE 登入' })).toHaveAttribute(
+      'href',
+      '/api/auth/line/start?mode=login',
+    );
+    expect(screen.getByRole('link', { name: '使用 Google 登入' })).toHaveAttribute(
+      'href',
+      '/api/auth/google/start?mode=login',
+    );
+  });
+
+  it('hides the OAuth links when no provider is enabled', async () => {
+    setup(vi.fn());
+
+    await waitFor(() => expect(mockFetchConfig).toHaveBeenCalled());
+    expect(screen.queryByRole('link', { name: /使用 .* 登入/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['not_linked', '這個帳號還沒綁定 BiteMap，請先用手機號碼登入後到設定連結'],
+    ['cancelled', '已取消登入'],
+    ['account_disabled', '這個帳號目前無法使用'],
+    ['invalid_state', '第三方登入失敗，請再試一次'],
+  ])('shows the oauthError copy for %s', async (code, copy) => {
+    setup(vi.fn(), `/onboard-phone?oauthError=${code}`);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy);
   });
 
   it('signs in through Firebase with the E.164 number and never calls requestOtp', async () => {

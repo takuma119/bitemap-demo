@@ -63,6 +63,33 @@ const envSchema = z.object({
       )
       .optional(),
   ),
+  /**
+   * Public base URL of this deployment, used to build OAuth callback URLs
+   * (`https://bitemap.example`). Optional in development (it defaults to the
+   * listening address); required in production when OAuth is configured.
+   */
+  PUBLIC_ORIGIN: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+          return url.origin === value.replace(/\/+$/, '');
+        } catch {
+          return false;
+        }
+      }, 'PUBLIC_ORIGIN must be an http:// or https:// origin')
+      .transform((value) => value.replace(/\/+$/, ''))
+      .optional(),
+  ),
+  /** LINE Login channel credentials; both or neither. */
+  LINE_CHANNEL_ID: optionalString(),
+  LINE_CHANNEL_SECRET: optionalString(),
+  /** Google OAuth client credentials; both or neither. */
+  GOOGLE_CLIENT_ID: optionalString(),
+  GOOGLE_CLIENT_SECRET: optionalString(),
   /** SMS provider; only `dev` is implemented in v1. */
   SMS_PROVIDER: z.enum(['dev']).default('dev'),
   /** Walking-route provider: `osrm` (FOSSGIS OSRM foot) or `fake` (offline). */
@@ -106,6 +133,12 @@ export interface Env {
   FIREBASE_PROJECT_ID: string | null;
   FIREBASE_API_KEY: string | null;
   FIREBASE_AUTH_DOMAIN: string | null;
+  /** Public base URL for OAuth callbacks, or `null` to derive it from HOST:PORT. */
+  PUBLIC_ORIGIN: string | null;
+  LINE_CHANNEL_ID: string | null;
+  LINE_CHANNEL_SECRET: string | null;
+  GOOGLE_CLIENT_ID: string | null;
+  GOOGLE_CLIENT_SECRET: string | null;
   SMS_PROVIDER: 'dev';
   ROUTING_PROVIDER: 'osrm' | 'fake';
   TRUST_PROXY: boolean;
@@ -146,6 +179,17 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     value.FIREBASE_PROJECT_ID === undefined
       ? null
       : (value.FIREBASE_AUTH_DOMAIN ?? `${value.FIREBASE_PROJECT_ID}.firebaseapp.com`);
+  if ((value.LINE_CHANNEL_ID === undefined) !== (value.LINE_CHANNEL_SECRET === undefined)) {
+    throw new Error('LINE_CHANNEL_ID and LINE_CHANNEL_SECRET must be set together');
+  }
+  if ((value.GOOGLE_CLIENT_ID === undefined) !== (value.GOOGLE_CLIENT_SECRET === undefined)) {
+    throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together');
+  }
+  const oauthConfigured =
+    value.LINE_CHANNEL_ID !== undefined || value.GOOGLE_CLIENT_ID !== undefined;
+  if (value.NODE_ENV === 'production' && oauthConfigured && value.PUBLIC_ORIGIN === undefined) {
+    throw new Error('PUBLIC_ORIGIN is required when NODE_ENV=production and OAuth is configured');
+  }
   return {
     NODE_ENV: value.NODE_ENV,
     HOST: value.HOST,
@@ -163,6 +207,11 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     FIREBASE_PROJECT_ID: value.FIREBASE_PROJECT_ID ?? null,
     FIREBASE_API_KEY: value.FIREBASE_API_KEY ?? null,
     FIREBASE_AUTH_DOMAIN: firebaseAuthDomain,
+    PUBLIC_ORIGIN: value.PUBLIC_ORIGIN ?? null,
+    LINE_CHANNEL_ID: value.LINE_CHANNEL_ID ?? null,
+    LINE_CHANNEL_SECRET: value.LINE_CHANNEL_SECRET ?? null,
+    GOOGLE_CLIENT_ID: value.GOOGLE_CLIENT_ID ?? null,
+    GOOGLE_CLIENT_SECRET: value.GOOGLE_CLIENT_SECRET ?? null,
     SMS_PROVIDER: value.SMS_PROVIDER,
     ROUTING_PROVIDER: value.ROUTING_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',

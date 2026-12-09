@@ -23,6 +23,13 @@ interface Call {
 interface Fixture {
   school: { name: string; verified: boolean } | null;
   mockVisible?: boolean;
+  linkedProviders?: Array<'line' | 'google'>;
+}
+
+interface AuthConfig {
+  phoneAuthProvider: 'otp';
+  lineEnabled: boolean;
+  googleEnabled: boolean;
 }
 
 function meFixture(overrides: Fixture = { school: { name: '中原大學', verified: true } }) {
@@ -55,7 +62,7 @@ function meFixture(overrides: Fixture = { school: { name: '中原大學', verifi
     phoneMasked: '+886 912 *** 678',
     phoneSearchable: true,
     mockVisible: overrides.mockVisible ?? true,
-    linkedProviders: [],
+    linkedProviders: overrides.linkedProviders ?? [],
     demo: { on: false, spotName: null, clockSpeed: 1 },
     counts: {
       friends: 4,
@@ -74,10 +81,16 @@ function renderScreen(
     path?: string;
     me?: ReturnType<typeof meFixture>;
     onMutation?: (path: string, input: unknown) => unknown;
+    config?: AuthConfig;
   } = {},
 ) {
   const calls: Call[] = [];
   const me = options.me ?? meFixture();
+  const config: AuthConfig = options.config ?? {
+    phoneAuthProvider: 'otp',
+    lineEnabled: false,
+    googleEnabled: false,
+  };
   const link: TRPCLink<AppRouter> = () => (opts) => {
     const path = opts.op.path;
     const input = opts.op.input;
@@ -86,6 +99,7 @@ function renderScreen(
       try {
         let data: unknown;
         if (path === 'me.get') data = me;
+        else if (path === 'auth.config') data = config;
         else if (options.onMutation) data = options.onMutation(path, input);
         else data = { ok: true };
         observer.next({ result: { data } });
@@ -147,6 +161,63 @@ describe('<SettingsScreen />', () => {
         input: { on: false },
       }),
     );
+  });
+
+  it('opens the link modal with a link for an enabled provider and 尚未開放 otherwise', async () => {
+    renderScreen(<SettingsScreen />, {
+      path: '/settings',
+      config: { phoneAuthProvider: 'otp', lineEnabled: true, googleEnabled: false },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /連結 LINE／Google/ }));
+
+    expect(await screen.findByRole('link', { name: '連結 LINE' })).toHaveAttribute(
+      'href',
+      '/api/auth/line/start?mode=link',
+    );
+    expect(screen.getByText('尚未開放')).toBeInTheDocument();
+  });
+
+  it('shows 尚未開放 for every provider when linking is disabled', async () => {
+    renderScreen(<SettingsScreen />, { path: '/settings' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /連結 LINE／Google/ }));
+
+    await waitFor(() => expect(screen.getAllByText('尚未開放')).toHaveLength(2));
+  });
+
+  it('unlinks a linked provider through me.unlinkProvider', async () => {
+    const { calls } = renderScreen(<SettingsScreen />, {
+      path: '/settings',
+      me: meFixture({
+        school: { name: '中原大學', verified: true },
+        linkedProviders: ['line'],
+      }),
+      onMutation: (path) =>
+        path === 'me.unlinkProvider' ? { ok: true, linkedProviders: [] } : { ok: true },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /連結 LINE／Google/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '解除連結' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: 'me.unlinkProvider',
+        input: { provider: 'line' },
+      }),
+    );
+  });
+
+  it('confirms a linked provider from the oauthLinked param', async () => {
+    renderScreen(<SettingsScreen />, { path: '/settings?oauthLinked=line' });
+
+    expect(await screen.findByText('已連結 LINE 帳號')).toBeInTheDocument();
+  });
+
+  it('shows the linking error from the oauthError param', async () => {
+    renderScreen(<SettingsScreen />, { path: '/settings?oauthError=already_linked' });
+
+    expect(await screen.findByText('這個帳號已被其他 BiteMap 帳號連結')).toBeInTheDocument();
   });
 });
 

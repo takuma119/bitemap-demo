@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useContext, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useContext, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { normalizePhone } from '@bitemap/shared';
 
@@ -28,6 +28,18 @@ function authCode(error: unknown): string | undefined {
   return (error as AuthErrorLike | null)?.data?.auth?.code;
 }
 
+/** OAuth sign-in failures come back as `?oauthError=<code>` from the server. */
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  not_linked: '這個帳號還沒綁定 BiteMap，請先用手機號碼登入後到設定連結',
+  account_disabled: '這個帳號目前無法使用',
+  cancelled: '已取消登入',
+};
+
+function oauthErrorMessage(code: string | null): string | null {
+  if (code === null) return null;
+  return OAUTH_ERROR_MESSAGES[code] ?? '第三方登入失敗，請再試一次';
+}
+
 export function OnboardPhoneScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
@@ -40,14 +52,21 @@ export function OnboardPhoneScreen() {
   const [hint, setHint] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const firebaseBusy = useRef(false);
+  const [searchParams] = useSearchParams();
 
   // Which provider this deployment uses is fixed per page load; fetch it once.
-  useEffect(() => {
-    void queryClient.prefetchQuery({
-      ...trpc.auth.config.queryOptions(),
-      staleTime: Number.POSITIVE_INFINITY,
-    });
-  }, [queryClient, trpc]);
+  // Subscribing (rather than only prefetching for submit) lets the OAuth
+  // buttons appear as soon as the config lands.
+  const config = useQuery({
+    ...trpc.auth.config.queryOptions(),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+  const lineEnabled = config.data?.lineEnabled === true;
+  const googleEnabled = config.data?.googleEnabled === true;
+  const providersEnabled = !parity && (lineEnabled || googleEnabled);
+  const errorMessage = oauthErrorMessage(searchParams.get('oauthError'));
+  const alert = message ?? errorMessage;
 
   const request = useMutation(
     trpc.auth.requestOtp.mutationOptions({
@@ -153,9 +172,9 @@ export function OnboardPhoneScreen() {
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
-        {message ? (
+        {alert ? (
           <span style={{ color: 'var(--c-coral-text)', fontSize: 13 }} role="alert">
-            {message}
+            {alert}
           </span>
         ) : null}
         <button
@@ -178,7 +197,13 @@ export function OnboardPhoneScreen() {
           <button
             type="button"
             style={{ textDecoration: 'underline', fontWeight: 600 }}
-            onClick={() => setHint('這個帳號還沒綁定，請先用手機號碼登入')}
+            onClick={() =>
+              setHint(
+                providersEnabled
+                  ? '僅限已在設定中綁定的帳號使用'
+                  : '這個帳號還沒綁定，請先用手機號碼登入',
+              )
+            }
           >
             已綁定 LINE 或 Google？
           </button>
@@ -186,6 +211,20 @@ export function OnboardPhoneScreen() {
             <Icon name="shield" className="ic-s" /> 僅限 18 歲以上
           </span>
         </div>
+        {providersEnabled ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {lineEnabled ? (
+              <a className="b line full" href="/api/auth/line/start?mode=login">
+                使用 LINE 登入
+              </a>
+            ) : null}
+            {googleEnabled ? (
+              <a className="b line full" href="/api/auth/google/start?mode=login">
+                使用 Google 登入
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         {hint ? (
           <span className="muted" role="status" style={{ fontSize: 13 }}>
             {hint}
