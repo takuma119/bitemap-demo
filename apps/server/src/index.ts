@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildApp } from './app';
+import { createFirebaseVerifier, type FirebaseAuthConfig } from './auth/firebase';
 import { DevSmsAdapter } from './auth/sms';
 import { serverClock } from './clock';
 import { migrateDb, openDb } from './db';
@@ -54,6 +55,18 @@ const push: PushTransport | null =
       ? new FakePushTransport()
       : null;
 
+const firebase: FirebaseAuthConfig | null =
+  env.FIREBASE_PROJECT_ID !== null &&
+  env.FIREBASE_API_KEY !== null &&
+  env.FIREBASE_AUTH_DOMAIN !== null
+    ? {
+        projectId: env.FIREBASE_PROJECT_ID,
+        apiKey: env.FIREBASE_API_KEY,
+        authDomain: env.FIREBASE_AUTH_DOMAIN,
+        verifier: createFirebaseVerifier({ projectId: env.FIREBASE_PROJECT_ID, clock }),
+      }
+    : null;
+
 const app = buildApp({
   logger: { level: env.LOG_LEVEL },
   clock,
@@ -63,6 +76,7 @@ const app = buildApp({
   webDist: env.WEB_DIST ?? defaultWebDist(),
   db,
   sms,
+  firebase,
   otpPepper: env.OTP_PEPPER,
   appSecret: env.APP_SECRET,
   otpFixedCode: env.OTP_FIXED_CODE,
@@ -77,7 +91,14 @@ const app = buildApp({
   mapTileOrigins: env.MAP_TILE_ORIGINS,
 });
 
-if (env.NODE_ENV === 'production' && env.SMS_PROVIDER === 'dev' && env.OTP_FIXED_CODE === null) {
+app.log.info(`phone auth: ${firebase === null ? 'otp' : 'firebase'}`);
+
+if (
+  firebase === null &&
+  env.NODE_ENV === 'production' &&
+  env.SMS_PROVIDER === 'dev' &&
+  env.OTP_FIXED_CODE === null
+) {
   app.log.warn(
     'SMS_PROVIDER=dev without OTP_FIXED_CODE in production: sign-in cannot work without a real SMS provider or a fixed demo code',
   );

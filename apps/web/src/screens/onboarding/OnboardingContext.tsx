@@ -1,7 +1,17 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 
 import type { BudgetBand, ColourKey, SpeciesKey, TasteTag, VisibilityMode } from '@bitemap/shared';
+
+import type { PendingPhoneSignIn, PhoneAuthClient } from '../../auth/phoneAuthClient';
 
 export interface CreatureChoice {
   displayName: string;
@@ -23,10 +33,17 @@ export interface OnboardingState {
   creature: CreatureChoice;
   taste: TasteChoice;
   visibility: VisibilityMode;
+  /** The live Firebase client while this visit signs in through Firebase. */
+  phoneAuthClient: PhoneAuthClient | null;
+  /** The SMS attempt the code step confirms; null in OTP mode. */
+  pendingSignIn: PendingPhoneSignIn | null;
   setPhone: (phone: string, window?: { resendAt: number; expiresAt: number }) => void;
   setCreature: (next: CreatureChoice) => void;
   setTaste: (next: TasteChoice) => void;
   setVisibility: (mode: VisibilityMode) => void;
+  /** Stores (and disposes) the Firebase client; not serialised. */
+  setPhoneAuthClient: (client: PhoneAuthClient | null) => void;
+  setPendingSignIn: (pending: PendingPhoneSignIn | null) => void;
 }
 
 const OnboardingContext = createContext<OnboardingState | null>(null);
@@ -43,6 +60,25 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
   });
   const [taste, setTasteState] = useState<TasteChoice>({ tags: [], budgetBand: '100_200' });
   const [visibility, setVisibilityState] = useState<VisibilityMode>('anon');
+  const [phoneAuthClient, setPhoneAuthClientState] = useState<PhoneAuthClient | null>(null);
+  const [pendingSignIn, setPendingSignIn] = useState<PendingPhoneSignIn | null>(null);
+  const phoneAuthClientRef = useRef<PhoneAuthClient | null>(null);
+
+  const setPhoneAuthClient = useCallback((next: PhoneAuthClient | null) => {
+    const previous = phoneAuthClientRef.current;
+    if (previous !== null && previous !== next) previous.dispose();
+    phoneAuthClientRef.current = next;
+    setPhoneAuthClientState(next);
+  }, []);
+
+  // Leaving onboarding ends the visit: drop the reCAPTCHA container with it.
+  useEffect(
+    () => () => {
+      phoneAuthClientRef.current?.dispose();
+      phoneAuthClientRef.current = null;
+    },
+    [],
+  );
 
   const setPhone = useCallback((next: string, window?: { resendAt: number; expiresAt: number }) => {
     setPhoneState(next);
@@ -64,10 +100,14 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
       creature,
       taste,
       visibility,
+      phoneAuthClient,
+      pendingSignIn,
       setPhone,
       setCreature,
       setTaste,
       setVisibility,
+      setPhoneAuthClient,
+      setPendingSignIn,
     }),
     [
       phone,
@@ -76,10 +116,13 @@ export function OnboardingProvider({ children }: { children?: ReactNode }) {
       creature,
       taste,
       visibility,
+      phoneAuthClient,
+      pendingSignIn,
       setPhone,
       setCreature,
       setTaste,
       setVisibility,
+      setPhoneAuthClient,
     ],
   );
 

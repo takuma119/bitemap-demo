@@ -5,6 +5,11 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const FIREBASE_HINT =
+  'Import the Firebase SDK only from apps/web/src/auth/firebasePhone.ts (loaded lazily); other modules go through ../../auth/phoneAuthClient.';
+
+const FIREBASE_ANALYTICS_HINT = 'Firebase Analytics is not used in BiteMap.';
+
 export default tseslint.config(
   {
     ignores: [
@@ -49,6 +54,36 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      // The Firebase SDK must stay behind the lazy loader in
+      // `src/auth/firebasePhone.ts` so OTP deployments never download it.
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'firebase', message: FIREBASE_HINT },
+            { name: '@firebase/analytics', message: FIREBASE_HINT },
+            { name: 'firebase/analytics', message: FIREBASE_HINT },
+          ],
+          patterns: [{ group: ['@firebase/*', 'firebase/*'], message: FIREBASE_HINT }],
+        },
+      ],
+    },
+  },
+  {
+    // The lazy chunk itself may import the SDK, but never analytics.
+    files: ['apps/web/src/auth/firebasePhone.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'firebase', message: FIREBASE_HINT },
+            { name: '@firebase/analytics', message: FIREBASE_ANALYTICS_HINT },
+            { name: 'firebase/analytics', message: FIREBASE_ANALYTICS_HINT },
+          ],
+          patterns: [{ group: ['firebase/*'], message: FIREBASE_HINT }],
+        },
+      ],
     },
   },
   {

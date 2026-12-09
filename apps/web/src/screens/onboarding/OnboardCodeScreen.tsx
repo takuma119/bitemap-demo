@@ -1,15 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+
+import { normalizePhone } from '@bitemap/shared';
 
 import { OtpBoxes } from '../../ui';
 import { useTRPC } from '../../lib/trpc';
+import { firebaseErrorCode, firebaseErrorMessage } from '../../auth/phoneAuthClient';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
 import { formatPhone, normalizeLocalPhone } from './phoneFormat';
 import { isParity } from './parity';
 
 const RESEND_SECONDS = 60;
+const RESEND_WINDOW_MS = 60_000;
+const CODE_WINDOW_MS = 5 * 60_000;
 
 function authError(error: unknown): {
   code?: string;
@@ -20,21 +25,87 @@ function authError(error: unknown): {
   return data?.auth ?? {};
 }
 
+/** A tRPC-level code (e.g. the IP limiter's bare 429) and the HTTP status. */
+function trpcError(error: unknown): { code?: string; httpStatus?: number } {
+  if (error === null || typeof error !== 'object') return {};
+  const shape = error as { data?: { code?: unknown }; httpStatus?: unknown };
+  return {
+    code: typeof shape.data?.code === 'string' ? shape.data.code : undefined,
+    httpStatus: typeof shape.httpStatus === 'number' ? shape.httpStatus : undefined,
+  };
+}
+
+/** Server-side failures of `auth.verifyFirebasePhone`. */
+function serverMessage(error: unknown): string {
+  switch (authError(error).code) {
+    case 'ACCOUNT_DISABLED':
+      return '這個帳號已停用';
+    case 'INVALID_PHONE':
+      return '目前只支援台灣手機號碼';
+    default:
+      break;
+  }
+  const { code, httpStatus } = trpcError(error);
+  if (code === 'TOO_MANY_REQUESTS' || httpStatus === 429) return '嘗試太多次了，請晚點再試';
+  return '登入失敗，請再試一次';
+}
+
 export function OnboardCodeScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { phone, setPhone, resendAt } = useOnboarding();
+  const { phone, setPhone, resendAt, phoneAuthClient, pendingSignIn, setPendingSignIn } =
+    useOnboarding();
   const parity = isParity();
 
   const [digits, setDigits] = useState('');
   const [shake, setShake] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [provider, setProvider] = useState<'unknown' | 'otp' | 'firebase'>('unknown');
+  const [sending, setSending] = useState(false);
+  const firebaseBusy = useRef(false);
+  const mounted = useRef(true);
   const [seconds, setSeconds] = useState(() => {
     if (parity) return 58;
     if (resendAt === null) return RESEND_SECONDS;
     return Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
   });
+
+  const firebaseMode = provider === 'firebase';
+
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
+  // Which provider the server is on. A reload in Firebase mode has the config
+  // but no pending attempt, so the screen falls back to the phone step.
+  useEffect(() => {
+    if (parity) return undefined;
+    let cancelled = false;
+    void queryClient
+      .fetchQuery({
+        ...trpc.auth.config.queryOptions(),
+        staleTime: Number.POSITIVE_INFINITY,
+      })
+      .then((config) => {
+        if (!cancelled) setProvider(config.phoneAuthProvider);
+      })
+      .catch(() => {
+        if (!cancelled) setProvider('otp');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [parity, queryClient, trpc]);
+
+  useEffect(() => {
+    if (provider === 'firebase' && pendingSignIn === null) {
+      void navigate('/onboard-phone', { replace: true });
+    }
+  }, [provider, pendingSignIn, navigate]);
 
   useEffect(() => {
     if (parity || seconds <= 0) return undefined;
@@ -51,17 +122,19 @@ export function OnboardCodeScreen() {
   const presetPhone = normalizeLocalPhone(phone);
   const displayPhone = parity ? '912 345 678' : formatPhone(presetPhone ?? phone);
 
+  const finishSignIn = async (result: { isNew: boolean }) => {
+    await queryClient.invalidateQueries({ queryKey: trpc.auth.session.queryKey() });
+    const session = await queryClient.fetchQuery(trpc.auth.session.queryOptions());
+    if (result.isNew === false && session?.onboardingDone === true) {
+      void navigate('/');
+    } else {
+      void navigate('/onboard-creature');
+    }
+  };
+
   const verify = useMutation(
     trpc.auth.verifyOtp.mutationOptions({
-      onSuccess: async (result) => {
-        await queryClient.invalidateQueries({ queryKey: trpc.auth.session.queryKey() });
-        const session = await queryClient.fetchQuery(trpc.auth.session.queryOptions());
-        if (result.isNew === false && session?.onboardingDone === true) {
-          void navigate('/');
-        } else {
-          void navigate('/onboard-creature');
-        }
-      },
+      onSuccess: finishSignIn,
       onError: (error) => {
         const auth = authError(error);
         setShake(true);
@@ -72,6 +145,13 @@ export function OnboardCodeScreen() {
             : '驗證碼不對，請再試一次',
         );
       },
+    }),
+  );
+
+  const verifyFirebase = useMutation(
+    trpc.auth.verifyFirebasePhone.mutationOptions({
+      onSuccess: finishSignIn,
+      onError: (error) => setMessage(serverMessage(error)),
     }),
   );
 
@@ -86,14 +166,68 @@ export function OnboardCodeScreen() {
     }),
   );
 
+  const confirmFirebase = async (code: string) => {
+    if (pendingSignIn === null || firebaseBusy.current) return;
+    firebaseBusy.current = true;
+    setMessage(null);
+    try {
+      const idToken = await pendingSignIn.confirm(code);
+      if (!mounted.current) return;
+      verifyFirebase.mutate({ idToken });
+    } catch (error) {
+      if (!mounted.current) return;
+      setShake(true);
+      setDigits('');
+      setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'confirm'));
+    } finally {
+      firebaseBusy.current = false;
+    }
+  };
+
   const submit = (code: string) => {
-    if (code.length !== 6 || verify.isPending) return;
+    if (code.length !== 6) return;
+    if (firebaseMode) {
+      void confirmFirebase(code);
+      return;
+    }
+    if (verify.isPending) return;
     setMessage(null);
     verify.mutate({ phone: presetPhone ?? phone, code });
   };
 
+  const resendFirebase = () => {
+    const client = phoneAuthClient;
+    if (client === null || presetPhone === null || firebaseBusy.current) return;
+    firebaseBusy.current = true;
+    setSending(true);
+    const now = Date.now();
+    void client
+      .sendCode(normalizePhone(presetPhone) ?? presetPhone)
+      .then((next) => {
+        if (!mounted.current) return;
+        setPendingSignIn(next);
+        setSeconds(RESEND_SECONDS);
+        setMessage(null);
+        setPhone(presetPhone, {
+          resendAt: now + RESEND_WINDOW_MS,
+          expiresAt: now + CODE_WINDOW_MS,
+        });
+      })
+      .catch((error: unknown) => {
+        if (mounted.current) setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'send'));
+      })
+      .finally(() => {
+        firebaseBusy.current = false;
+        if (mounted.current) setSending(false);
+      });
+  };
+
   const resend = () => {
-    if (seconds > 0 || presetPhone === null || request.isPending) return;
+    if (seconds > 0 || presetPhone === null || request.isPending || sending) return;
+    if (firebaseMode) {
+      resendFirebase();
+      return;
+    }
     request.mutate({ phone: presetPhone });
   };
 
@@ -146,7 +280,7 @@ export function OnboardCodeScreen() {
               重新傳送
             </button>
           )}
-          {import.meta.env.DEV ? (
+          {import.meta.env.DEV && !firebaseMode ? (
             <button
               type="button"
               style={{ textDecoration: 'underline', fontWeight: 650 }}

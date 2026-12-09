@@ -107,6 +107,7 @@ export const appRouter = router({
     requestOtp: publicProcedure
       .input(z.object({ phone: z.string() }))
       .mutation(async ({ ctx, input }) => {
+        if ((ctx.firebase ?? null) !== null) rethrowAuthError(new AuthError('PROVIDER_DISABLED'));
         try {
           const result = await requestOtp(otpDepsFrom(ctx), {
             phone: input.phone,
@@ -120,6 +121,7 @@ export const appRouter = router({
     verifyOtp: publicProcedure
       .input(z.object({ phone: z.string(), code: z.string() }))
       .mutation(async ({ ctx, input }) => {
+        if ((ctx.firebase ?? null) !== null) rethrowAuthError(new AuthError('PROVIDER_DISABLED'));
         try {
           const result = await verifyOtp(otpDepsFrom(ctx), {
             phone: input.phone,
@@ -149,6 +151,11 @@ export const appRouter = router({
           const result = await verifyFirebasePhone(
             { h: ctx.h, clock: ctx.clock, sessions: ctx.sessions, verifier: firebase.verifier },
             { idToken: input.idToken, userAgent: ctx.req.headers['user-agent'] ?? null },
+          );
+          ctx.res.setCookie(
+            SESSION_COOKIE,
+            result.token,
+            sessionCookieOptions(ctx.cookieSecure ?? false),
           );
           return { isNew: result.isNew };
         } catch (error) {

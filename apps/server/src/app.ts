@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { buildAccountExport, exportFilename } from './account/export';
-import type { FirebaseAuthConfig } from './auth/firebase';
+import { FIREBASE_CSP_SOURCES, type FirebaseAuthConfig } from './auth/firebase';
 import { GUEST_COOKIE, resolveGuest } from './auth/guest';
 import { DEV_OTP_PEPPER } from './auth/otp';
 import {
@@ -279,9 +279,10 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   void app.register(cookie);
 
-  // The per-IP backstop applies only to the two OTP mutations and to
-  // `friends.search`; every other route (including every other tRPC
-  // procedure) is skipped. The two limited paths get separate counters.
+  // The per-IP backstop applies only to the sign-in mutations (OTP and
+  // Firebase) and to `friends.search`; every other route (including every
+  // other tRPC procedure) is skipped. The two limited paths get separate
+  // counters.
   void app.register(rateLimit, {
     global: true,
     max: (req) =>
@@ -293,7 +294,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     keyGenerator: (req) =>
       isFriendSearchQuery(req.method, req.url) ? `friend-search:${req.ip}` : req.ip,
     allowList: (req) =>
-      !isOtpMutation(req.method, req.url) && !isFriendSearchQuery(req.method, req.url),
+      !isAuthMutation(req.method, req.url) && !isFriendSearchQuery(req.method, req.url),
     errorResponseBuilder: () => ({
       statusCode: 429,
       error: 'Too Many Requests',
@@ -302,13 +303,24 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   const tileOrigins = (opts.mapTileOrigins ?? MAP_TILE_ORIGINS).join(' ');
-  const cspHeader = [
+  // Firebase Phone Auth loads reCAPTCHA scripts, frames and XHRs from Google;
+  // without Firebase the header stays exactly as it was before.
+  const firebase = opts.firebase ?? null;
+  const scriptSources = ["'self'"];
+  const connectSources = ["'self'"];
+  if (tileOrigins) connectSources.push(tileOrigins);
+  if (firebase !== null) {
+    scriptSources.push(...FIREBASE_CSP_SOURCES.script);
+    connectSources.push(...FIREBASE_CSP_SOURCES.connect);
+  }
+  const cspDirectives = [
     "default-src 'self'",
-    "script-src 'self'",
+    `script-src ${scriptSources.join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${tileOrigins ? ` ${tileOrigins}` : ''}`,
     "font-src 'self' data:",
-    `connect-src 'self'${tileOrigins ? ` ${tileOrigins}` : ''}`,
+    `connect-src ${connectSources.join(' ')}`,
+    ...(firebase === null ? [] : [`frame-src ${FIREBASE_CSP_SOURCES.frame.join(' ')}`]),
     "worker-src 'self' blob:",
     'child-src blob:',
     "manifest-src 'self'",
@@ -316,7 +328,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
-  ].join('; ');
+  ];
+  const cspHeader = cspDirectives.join('; ');
 
   app.addHook('onSend', (_req, reply, payload, done) => {
     void reply
@@ -980,8 +993,8 @@ function sameOrigin(origin: string, host: string | undefined): boolean {
   }
 }
 
-/** True for POSTs whose tRPC path list contains one of the OTP mutations. */
-function isOtpMutation(method: string, url: string): boolean {
+/** True for POSTs whose tRPC path list contains one of the sign-in mutations. */
+function isAuthMutation(method: string, url: string): boolean {
   if (method !== 'POST') return false;
   const path = (url.split('?')[0] ?? '').trim();
   const prefix = '/api/trpc/';
@@ -989,7 +1002,12 @@ function isOtpMutation(method: string, url: string): boolean {
   return path
     .slice(prefix.length)
     .split(',')
-    .some((name) => name === 'auth.requestOtp' || name === 'auth.verifyOtp');
+    .some(
+      (name) =>
+        name === 'auth.requestOtp' ||
+        name === 'auth.verifyOtp' ||
+        name === 'auth.verifyFirebasePhone',
+    );
 }
 
 /** True for GETs whose tRPC path list contains `friends.search`. */

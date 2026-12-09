@@ -127,7 +127,7 @@ export async function requestOtp(
 }
 
 /** The result of the verify transaction; errors are thrown after it commits. */
-type VerifyOutcome =
+export type VerifyOutcome =
   { ok: true; userId: string; isNew: boolean; token: string } | { ok: false; error: AuthError };
 
 export async function verifyOtp(
@@ -173,29 +173,54 @@ export async function verifyOtp(
       .prepare('UPDATE otp_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL')
       .run(now, row.id);
 
-    const existing = deps.h.sqlite
-      .prepare('SELECT id, status, deleted_at FROM users WHERE phone_e164 = ?')
-      .get(phoneE164) as { id: string; status: string; deleted_at: number | null } | undefined;
-
-    let userId: string;
-    let isNew = false;
-    if (existing !== undefined) {
-      if (existing.status !== 'active' || existing.deleted_at !== null) {
-        return { ok: false, error: new AuthError('ACCOUNT_DISABLED') };
-      }
-      userId = existing.id;
-    } else {
-      userId = createUserWithProfile(deps.h, phoneE164, now, ids.next());
-      isNew = true;
-    }
-
-    const token = deps.sessions.create(userId, { userAgent: input.userAgent ?? null });
-    return { ok: true, userId, isNew, token };
+    return signInVerifiedPhoneInTx(
+      deps.h,
+      deps.sessions,
+      phoneE164,
+      now,
+      () => ids.next(),
+      input.userAgent ?? null,
+    );
   });
 
   const outcome = await Promise.resolve().then(consume);
   if (!outcome.ok) throw outcome.error;
   return { userId: outcome.userId, isNew: outcome.isNew, token: outcome.token };
+}
+
+/**
+ * Signs a verified phone in inside the caller's transaction: a banned or
+ * deleted account fails with ACCOUNT_DISABLED, a new phone gets a user plus the
+ * profile stub onboarding needs, and an existing user gets a fresh session
+ * (earlier sessions stay valid). Shared by `verifyOtp` and
+ * `verifyFirebasePhone` so both paths create exactly the same rows.
+ */
+export function signInVerifiedPhoneInTx(
+  h: DbHandle,
+  sessions: SessionStore,
+  phoneE164: string,
+  now: number,
+  newId: () => string,
+  userAgent: string | null,
+): VerifyOutcome {
+  const existing = h.sqlite
+    .prepare('SELECT id, status, deleted_at FROM users WHERE phone_e164 = ?')
+    .get(phoneE164) as { id: string; status: string; deleted_at: number | null } | undefined;
+
+  let userId: string;
+  let isNew = false;
+  if (existing !== undefined) {
+    if (existing.status !== 'active' || existing.deleted_at !== null) {
+      return { ok: false, error: new AuthError('ACCOUNT_DISABLED') };
+    }
+    userId = existing.id;
+  } else {
+    userId = createUserWithProfile(h, phoneE164, now, newId());
+    isNew = true;
+  }
+
+  const token = sessions.create(userId, { userAgent });
+  return { ok: true, userId, isNew, token };
 }
 
 /** `crypto.randomInt` zero-padded to `OTP_CODE_DIGITS`. */

@@ -34,6 +34,35 @@ const envSchema = z.object({
       .regex(/^\d{6}$/, 'OTP_FIXED_CODE must be exactly 6 digits')
       .optional(),
   ),
+  /**
+   * Phase 6: Firebase Phone Auth. All three are optional; the project id and
+   * the API key must be set together (the web client reads them from
+   * `auth.config`, never from its own build).
+   */
+  FIREBASE_PROJECT_ID: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/, 'FIREBASE_PROJECT_ID is not a project id')
+      .optional(),
+  ),
+  FIREBASE_API_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{20,100}$/, 'FIREBASE_API_KEY is not an API key')
+      .optional(),
+  ),
+  FIREBASE_AUTH_DOMAIN: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .regex(
+        /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/,
+        'FIREBASE_AUTH_DOMAIN is not a hostname',
+      )
+      .optional(),
+  ),
   /** SMS provider; only `dev` is implemented in v1. */
   SMS_PROVIDER: z.enum(['dev']).default('dev'),
   /** Walking-route provider: `osrm` (FOSSGIS OSRM foot) or `fake` (offline). */
@@ -73,6 +102,10 @@ export interface Env {
   /** HMAC key for social keys; `DEV_APP_SECRET` outside production. */
   APP_SECRET: string;
   OTP_FIXED_CODE: string | null;
+  /** Firebase Phone Auth, or `null` for the dev OTP flow. */
+  FIREBASE_PROJECT_ID: string | null;
+  FIREBASE_API_KEY: string | null;
+  FIREBASE_AUTH_DOMAIN: string | null;
   SMS_PROVIDER: 'dev';
   ROUTING_PROVIDER: 'osrm' | 'fake';
   TRUST_PROXY: boolean;
@@ -104,6 +137,15 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (pushTransport === 'webpush' && !hasVapidKeys) {
     throw new Error('PUSH_TRANSPORT=webpush requires VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY');
   }
+  const hasFirebaseProject = value.FIREBASE_PROJECT_ID !== undefined;
+  const hasFirebaseApiKey = value.FIREBASE_API_KEY !== undefined;
+  if (hasFirebaseProject !== hasFirebaseApiKey) {
+    throw new Error('FIREBASE_PROJECT_ID and FIREBASE_API_KEY must be set together');
+  }
+  const firebaseAuthDomain =
+    value.FIREBASE_PROJECT_ID === undefined
+      ? null
+      : (value.FIREBASE_AUTH_DOMAIN ?? `${value.FIREBASE_PROJECT_ID}.firebaseapp.com`);
   return {
     NODE_ENV: value.NODE_ENV,
     HOST: value.HOST,
@@ -118,6 +160,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     OTP_PEPPER: value.OTP_PEPPER ?? DEV_OTP_PEPPER,
     APP_SECRET: value.APP_SECRET ?? DEV_APP_SECRET,
     OTP_FIXED_CODE: value.OTP_FIXED_CODE ?? null,
+    FIREBASE_PROJECT_ID: value.FIREBASE_PROJECT_ID ?? null,
+    FIREBASE_API_KEY: value.FIREBASE_API_KEY ?? null,
+    FIREBASE_AUTH_DOMAIN: firebaseAuthDomain,
     SMS_PROVIDER: value.SMS_PROVIDER,
     ROUTING_PROVIDER: value.ROUTING_PROVIDER,
     TRUST_PROXY: value.TRUST_PROXY === '1',

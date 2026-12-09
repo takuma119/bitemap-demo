@@ -1,13 +1,24 @@
-import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+
+import { normalizePhone } from '@bitemap/shared';
 
 import { Creature, Field, Icon } from '../../ui';
 import { useTRPC } from '../../lib/trpc';
+import {
+  firebaseErrorCode,
+  firebaseErrorMessage,
+  PhoneAuthLoaderContext,
+} from '../../auth/phoneAuthClient';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
 import { normalizeLocalPhone } from './phoneFormat';
 import { isParity } from './parity';
+
+/** The code step's countdown and validity window, mirrored from the server. */
+const RESEND_WINDOW_MS = 60_000;
+const CODE_WINDOW_MS = 5 * 60_000;
 
 interface AuthErrorLike {
   data?: { auth?: { code?: string } };
@@ -20,11 +31,23 @@ function authCode(error: unknown): string | undefined {
 export function OnboardPhoneScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
-  const { setPhone } = useOnboarding();
+  const queryClient = useQueryClient();
+  const loadPhoneAuthClient = useContext(PhoneAuthLoaderContext);
+  const { phoneAuthClient, setPhoneAuthClient, setPendingSignIn, setPhone } = useOnboarding();
   const parity = isParity();
   const [value, setValue] = useState(parity ? '0912 345 678' : '');
   const [message, setMessage] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const firebaseBusy = useRef(false);
+
+  // Which provider this deployment uses is fixed per page load; fetch it once.
+  useEffect(() => {
+    void queryClient.prefetchQuery({
+      ...trpc.auth.config.queryOptions(),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+  }, [queryClient, trpc]);
 
   const request = useMutation(
     trpc.auth.requestOtp.mutationOptions({
@@ -51,15 +74,52 @@ export function OnboardPhoneScreen() {
     }),
   );
 
-  const submit = () => {
+  const submit = async () => {
     const local = normalizeLocalPhone(value);
     if (local === null) {
       setMessage('手機號碼格式不對，請再檢查一次');
       return;
     }
+    if (firebaseBusy.current) return;
     setMessage(null);
     setHint(null);
-    request.mutate({ phone: local });
+
+    const config = await queryClient
+      .fetchQuery({
+        ...trpc.auth.config.queryOptions(),
+        staleTime: Number.POSITIVE_INFINITY,
+      })
+      .catch(() => null);
+    if (config === null) {
+      setMessage(firebaseErrorMessage(undefined, 'send'));
+      return;
+    }
+    if (config.phoneAuthProvider === 'otp') {
+      request.mutate({ phone: local });
+      return;
+    }
+
+    // The provider check above runs before the config await; re-check after it.
+    if (firebaseBusy.current) return;
+    firebaseBusy.current = true;
+    setSending(true);
+    try {
+      let client = phoneAuthClient;
+      if (client === null) {
+        client = await loadPhoneAuthClient(config.firebase);
+        setPhoneAuthClient(client);
+      }
+      const pending = await client.sendCode(normalizePhone(local) ?? local);
+      setPendingSignIn(pending);
+      const now = Date.now();
+      setPhone(local, { resendAt: now + RESEND_WINDOW_MS, expiresAt: now + CODE_WINDOW_MS });
+      void navigate('/onboard-code');
+    } catch (error) {
+      setMessage(firebaseErrorMessage(firebaseErrorCode(error), 'send'));
+    } finally {
+      firebaseBusy.current = false;
+      setSending(false);
+    }
   };
 
   return (
@@ -101,8 +161,8 @@ export function OnboardPhoneScreen() {
         <button
           className="b coral full"
           type="button"
-          onClick={submit}
-          disabled={request.isPending}
+          onClick={() => void submit()}
+          disabled={request.isPending || sending}
         >
           傳送驗證碼
         </button>
