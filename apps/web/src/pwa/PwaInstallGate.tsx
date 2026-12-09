@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { renderSVG } from 'uqr';
 
-import { Creature, Icon } from '../ui';
+import { Icon } from '../ui';
 import { isStandalone, useInstallPrompt } from './install';
 import './PwaInstallGate.css';
 
@@ -148,7 +148,7 @@ function IosDemo() {
                 <span key={tint} className={`bm-pwa-tile ${tint}`} />
               ))}
               <span className="bm-pwa-tile bm-pwa-tile-app">
-                <Creature species="pig" size={30} />
+                <img src="/icons/icon-192.png" alt="" className="bm-pwa-brand-img" />
                 <span className="bm-pwa-check-badge">
                   <Icon name="check" className="bm-pwa-check-icon" />
                 </span>
@@ -337,7 +337,7 @@ export function PwaInstallGate({ children, win }: PwaInstallGateProps) {
       <div className="bm-pwa-inner">
         <header className="bm-pwa-hero">
           <div className="bm-pwa-app-icon" aria-hidden="true">
-            <Creature species="pig" size={52} />
+            <img src="/icons/icon-192.png" alt="BiteMap" className="bm-pwa-brand-img" />
           </div>
           <div className="bm-pwa-eyebrow">BiteMap · 必須以 App 模式開啟</div>
           <h1 className="bm-pwa-title">把 BiteMap 加到主畫面</h1>

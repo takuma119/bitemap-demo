@@ -5,8 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "lang": "zh-Hant-TW",
-  "background_color": "#FAF0CE",
-  "theme_color": "#FAF0CE",
+  "background_color": "#F6EBD6",
+  "theme_color": "#F6EBD6",
   "icons": [
     {
       "src": "/icons/icon-192.png",

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bm-bg" cx="42%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#FFF9EC" />
+      <stop offset="65%" stop-color="#F6EBD6" />
+      <stop offset="100%" stop-color="#ECE0C8" />
+    </radialGradient>
+
+    <linearGradient id="bm-pin-grad" x1="22%" y1="10%" x2="78%" y2="92%">
+      <stop offset="0%" stop-color="#FF7A59" />
+      <stop offset="50%" stop-color="#E04F33" />
+      <stop offset="100%" stop-color="#B93720" />
+    </linearGradient>
+
+    <radialGradient id="bm-pin-sheen" cx="28%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bm-medallion" cx="40%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F8F0E2" />
+    </radialGradient>
+
+    <mask id="bm-bite-mask">
+      <rect width="512" height="512" fill="#FFFFFF" />
+      <circle cx="350" cy="104" r="29" fill="#000000" />
+      <circle cx="381" cy="143" r="37" fill="#000000" />
+      <circle cx="390" cy="190" r="26" fill="#000000" />
+    </mask>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bm-bg)" />
+  <path d="M -20 352 Q 112 312 192 422 L 140 532 L -20 532 Z" fill="#DCECD9" opacity="0.72" />
+  <path d="M 356 -20 Q 396 76 532 106 L 532 -20 Z" fill="#DCECD9" opacity="0.56" />
+  <path d="M -20 148 Q 140 175 240 92 T 532 54" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" opacity="0.6" />
+  <path d="M -20 412 Q 160 360 318 418 T 532 368" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" opacity="0.64" />
+  <path d="M 118 -20 Q 146 190 92 340 T 124 532" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.48" />
+
+  <g id="bm-hero">
+    <ellipse cx="256" cy="436" rx="64" ry="14" fill="#152B32" opacity="0.14" />
+    <g mask="url(#bm-bite-mask)">
+      <path d="M 256 76 C 175 76 112 139 112 218 C 112 292 178 358 242 422 C 250 430 262 430 270 422 C 334 358 400 292 400 218 C 400 139 337 76 256 76 Z" fill="url(#bm-pin-grad)" />
+      <path d="M 256 76 C 175 76 112 139 112 218 C 112 292 178 358 242 422 C 250 430 262 430 270 422 C 334 358 400 292 400 218 C 400 139 337 76 256 76 Z" fill="url(#bm-pin-sheen)" />
+      <ellipse cx="179" cy="146" rx="26" ry="13" transform="rotate(-36 179 146)" fill="#FFFFFF" opacity="0.34" />
+    </g>
+
+    <circle cx="256" cy="218" r="80" fill="#B83821" opacity="0.2" />
+    <circle cx="256" cy="215" r="78" fill="url(#bm-medallion)" />
+
+    <g transform="translate(256, 217) scale(1.07)">
+      <path d="M -22 -27 C -27 -38 -17 -45 -22 -55" fill="none" stroke="#F2C14E" stroke-width="7.4" stroke-linecap="round" />
+      <path d="M 0 -31 C -6 -43 6 -51 0 -63" fill="none" stroke="#EF6448" stroke-width="7.4" stroke-linecap="round" />
+      <path d="M 22 -27 C 17 -38 27 -45 22 -55" fill="none" stroke="#F2C14E" stroke-width="7.4" stroke-linecap="round" />
+      <rect x="-50" y="-12" width="100" height="14" rx="7" fill="#F2C14E" />
+      <path d="M -46 0 L 46 0 C 44 28 26 44 0 44 C -26 44 -44 28 -46 0 Z" fill="#152B32" />
+      <rect x="-18" y="41" width="36" height="9" rx="4.5" fill="#152B32" />
+      <path d="M -13 17 Q 0 28 13 17" fill="none" stroke="#FFF9EC" stroke-width="5.6" stroke-linecap="round" />
+    </g>
+
+    <path d="M 418 94 L 423 109 L 438 114 L 423 119 L 418 134 L 413 119 L 398 114 L 413 109 Z" fill="#F2C14E" />
+    <circle cx="429" cy="159" r="8.5" fill="#E85A3C" />
+    <circle cx="408" cy="195" r="5.5" fill="#F2C14E" />
+  </g>
+</svg>

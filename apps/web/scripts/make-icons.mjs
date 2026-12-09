@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 /**
- * One-off PWA icon generator. Renders the default BiteMap creature centred on
- * the v5 cream background (`--c-bg`: #f2ece2) to PNGs under `apps/web/public/icons/`.
- * Run with `npx tsx apps/web/scripts/make-icons.mjs` (or `pnpm tsx …`).
+ * PWA icon generator. Renders the BiteMap brand icon
+ * (`apps/web/public/icons/brand-icon.svg`, "The Bitten Coral Map Pin") to
+ * PNGs under `apps/web/public/icons/`. Run with
+ * `node apps/web/scripts/make-icons.mjs`.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { COLOUR_KEYS, SPECIES_KEYS } from '../../../packages/shared/src/catalogs.ts';
-import { creatureSvg } from '../../../packages/shared/src/creature/compose.ts';
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '../../..');
 const outDir = resolve(__dirname, '../public/icons');
+const brandIconPath = resolve(outDir, 'brand-icon.svg');
 
 // Resolve `sharp` from apps/server where it is declared.
 const serverRequire = createRequire(resolve(rootDir, 'apps/server/package.json'));
@@ -22,75 +21,45 @@ const sharp = serverRequire('sharp');
 
 mkdirSync(outDir, { recursive: true });
 
-const CREAM = '#f2ece2';
-const svg = creatureSvg(
-  { species: SPECIES_KEYS[0], colour: COLOUR_KEYS[0], state: 'idle' },
-  { frame: 'visual', idPrefix: 'pwa-icon' },
-);
-const svgBuf = Buffer.from(svg, 'utf8');
+const brandSvg = readFileSync(brandIconPath, 'utf8');
 
-async function renderSquare(size, paddingFraction, filename) {
-  const inner = Math.round(size * (1 - paddingFraction * 2));
-  const creaturePng = await sharp(svgBuf, { density: 300 })
-    .resize(inner, inner, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png()
-    .toBuffer();
-
-  await sharp({
-    create: {
-      width: size,
-      height: size,
-      channels: 4,
-      background: CREAM,
-    },
-  })
-    .composite([{ input: creaturePng, gravity: 'centre' }])
+async function render(svg, size, filename) {
+  await sharp(Buffer.from(svg, 'utf8'), { density: 300 })
+    .resize(size, size)
     .png()
     .toFile(resolve(outDir, filename));
+  console.log(`generated ${filename} (${size}x${size})`);
 }
 
-async function renderBadge(size, filename) {
-  // Monochrome white silhouette on transparent background for Android notification badge.
-  const inner = Math.round(size * 0.8);
-  const { data, info } = await sharp(svgBuf, { density: 300 })
-    .resize(inner, inner, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] > 20) {
-      data[i] = 255;
-      data[i + 1] = 255;
-      data[i + 2] = 255;
-    } else {
-      data[i + 3] = 0;
-    }
-  }
-
-  const badgeInner = await sharp(data, {
-    raw: { width: info.width, height: info.height, channels: 4 },
-  })
-    .png()
-    .toBuffer();
-
-  await sharp({
-    create: {
-      width: size,
-      height: size,
-      channels: 4,
-      background: { r: 0, g: 0, b: 0, alpha: 0 },
-    },
-  })
-    .composite([{ input: badgeInner, gravity: 'centre' }])
-    .png()
-    .toFile(resolve(outDir, filename));
+// Maskable: shrink only the hero group (pin + sparkle) into Android's 80%
+// adaptive safe zone; the map background stays full-bleed.
+const HERO_OPEN_TAG = '<g id="bm-hero">';
+const HERO_MASKABLE_TAG =
+  '<g id="bm-hero" transform="translate(256 256) scale(0.8) translate(-256 -256)">';
+if (!brandSvg.includes(HERO_OPEN_TAG)) {
+  throw new Error(`brand-icon.svg is missing ${HERO_OPEN_TAG}`);
 }
+const maskableSvg = brandSvg.replace(HERO_OPEN_TAG, HERO_MASKABLE_TAG);
 
-await renderSquare(192, 0.1, 'icon-192.png');
-await renderSquare(512, 0.1, 'icon-512.png');
-await renderSquare(512, 0.2, 'icon-512-maskable.png');
-await renderSquare(180, 0.1, 'apple-touch-icon-180.png');
-await renderBadge(72, 'badge-72.png');
+// Notification badge: monochrome white bitten-pin silhouette on a
+// transparent background, with a hollow circular centre cutout.
+const BADGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <mask id="bm-badge-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#FFFFFF" />
+      <circle cx="350" cy="104" r="29" fill="#000000" />
+      <circle cx="381" cy="143" r="37" fill="#000000" />
+      <circle cx="390" cy="190" r="26" fill="#000000" />
+      <circle cx="256" cy="218" r="38" fill="#000000" />
+    </mask>
+  </defs>
+  <path d="M 256 76 C 175 76 112 139 112 218 C 112 292 178 358 242 422 C 250 430 262 430 270 422 C 334 358 400 292 400 218 C 400 139 337 76 256 76 Z" fill="#FFFFFF" mask="url(#bm-badge-mask)" />
+</svg>`;
+
+await render(brandSvg, 192, 'icon-192.png');
+await render(brandSvg, 512, 'icon-512.png');
+await render(brandSvg, 180, 'apple-touch-icon-180.png');
+await render(maskableSvg, 512, 'icon-512-maskable.png');
+await render(BADGE_SVG, 72, 'badge-72.png');
 
 console.log('Generated PWA icons in', outDir);

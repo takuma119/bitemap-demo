@@ -35,10 +35,19 @@
   border-radius: 18px;
   display: grid;
   place-items: center;
+  overflow: hidden;
   background: linear-gradient(135deg, var(--c-butter-soft), var(--c-coral-soft));
   border: 1px solid var(--c-coral-line);
   box-shadow: var(--c-shadow-float);
   animation: bm-pwa-float 2.8s ease-in-out infinite;
+}
+
+.bm-pwa-brand-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 @keyframes bm-pwa-float {
