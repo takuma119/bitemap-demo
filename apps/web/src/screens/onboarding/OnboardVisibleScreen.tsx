@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 
 import { Creature, Icon, Radio } from '../../ui';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
+import { setSessionState, useSession } from '../../app/useSession';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
 import { useOnboardingBack } from './useOnboardingBack';
@@ -50,6 +51,7 @@ export function OnboardVisibleScreen() {
   const navigate = useNavigate();
   const goBack = useOnboardingBack('/onboard-taste');
   const { creature, visibility, setVisibility } = useOnboarding();
+  const { session: currentSession } = useSession();
   const parity = isParity();
 
   const [location, setLocation] = useState<LocationState>({ status: 'idle' });
@@ -116,7 +118,15 @@ export function OnboardVisibleScreen() {
         await client.me.setVisibility.mutate({ mode: visibility });
         await client.me.completeOnboarding.mutate();
         await queryClient.invalidateQueries({ queryKey: trpc.auth.session.queryKey() });
-        await queryClient.fetchQuery(trpc.auth.session.queryOptions());
+        const session = await queryClient.fetchQuery(trpc.auth.session.queryOptions());
+        // `useSession` caches at module scope and `ScreenFrame` guards on it,
+        // so mark onboarding done there before navigating or the guard sends
+        // the user back to /onboard-creature.
+        if (session !== null) {
+          setSessionState({ ...session, onboardingDone: true });
+        } else if (currentSession !== null) {
+          setSessionState({ ...currentSession, onboardingDone: true });
+        }
       }
       void navigate('/');
     } catch {

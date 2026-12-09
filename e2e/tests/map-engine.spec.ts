@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { onboardUser } from '../lib/meals';
 import { mockMapTiles } from '../lib/mock-tiles';
 
 const NOON = new Date('2026-12-07T12:08:00+08:00');
@@ -32,6 +33,11 @@ function mapWindow(page: Page) {
   });
 }
 
+/** The auth gate sends unsigned visitors to /onboard-phone, so sign in first. */
+async function signIn(page: Page): Promise<void> {
+  await onboardUser(page, 'Map Tester');
+}
+
 async function showAllLabels(page: Page): Promise<void> {
   await page.addInitScript(() => {
     sessionStorage.setItem(
@@ -46,6 +52,7 @@ test('renders in under 3 s, declutters labels and keeps one WebGL canvas', async
   await mockMapTiles(page);
   await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
+  await signIn(page);
 
   await page.goto('/');
   await expect(page.locator('[data-map-ready="1"]')).toBeVisible({ timeout: 15_000 });
@@ -74,6 +81,7 @@ test('23:30 Taipei turns on the night map and puts the creature to sleep', async
   const { consoleErrors, pageErrors } = collectErrors(page);
   await mockMapTiles(page);
   await page.clock.setFixedTime(NIGHT);
+  await signIn(page);
 
   await page.goto('/');
   await expect(page.locator('[data-map-mode="night"]')).toBeVisible({ timeout: 15_000 });
@@ -91,6 +99,7 @@ test('a Taipei fix switches map-home to the away view', async ({ page, context }
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(TAIPEI);
   await page.clock.setFixedTime(NOON);
+  await signIn(page);
 
   await page.goto('/');
   await expect(page.locator('[data-map-mode="away"]')).toBeVisible({ timeout: 20_000 });
@@ -110,6 +119,7 @@ test('the cuisine filter restricts which labels the map renders', async ({ page 
     );
   });
   await page.clock.setFixedTime(NOON);
+  await signIn(page);
 
   await page.goto('/');
   await expect(page.locator('.lbl').first()).toBeVisible({ timeout: 15_000 });
@@ -143,6 +153,7 @@ test('tapping a label opens /map-place with that label selected', async ({ page 
   await mockMapTiles(page);
   await showAllLabels(page);
   await page.clock.setFixedTime(NOON);
+  await signIn(page);
 
   await page.goto('/');
   const label = page.locator('.lbl').first();
@@ -178,6 +189,7 @@ test('without WebGL the map degrades to a place list', async ({ page }) => {
     } as typeof HTMLCanvasElement.prototype.getContext;
   });
   await page.clock.setFixedTime(NOON);
+  await signIn(page);
 
   await page.goto('/');
   await expect(page.getByTestId('map-webgl-fallback')).toBeVisible({ timeout: 15_000 });

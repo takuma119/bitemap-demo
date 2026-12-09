@@ -6,6 +6,7 @@ import { normalizePhone } from '@bitemap/shared';
 
 import { OtpBoxes } from '../../ui';
 import { useTRPC } from '../../lib/trpc';
+import { setSessionState } from '../../app/useSession';
 import { firebaseErrorCode, firebaseErrorMessage } from '../../auth/phoneAuthClient';
 import { OnboardingHeader } from './OnboardingHeader';
 import { useOnboarding } from './OnboardingContext';
@@ -125,6 +126,10 @@ export function OnboardCodeScreen() {
   const finishSignIn = async (result: { isNew: boolean }) => {
     await queryClient.invalidateQueries({ queryKey: trpc.auth.session.queryKey() });
     const session = await queryClient.fetchQuery(trpc.auth.session.queryOptions());
+    // `useSession` caches at module scope and `ScreenFrame` guards on it, so
+    // push the fresh session in before navigating or the guard bounces back
+    // to /onboard-phone with the pre-login value.
+    if (session !== null) setSessionState(session);
     if (result.isNew === false && session?.onboardingDone === true) {
       void navigate('/');
     } else {

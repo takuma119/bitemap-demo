@@ -155,3 +155,15 @@ test('a returning user skips onboarding and a phone sign-in goes straight to the
   expect(profile.onboardingDone).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('an unsigned visitor opening / lands on phone login only', async ({ page }) => {
+  const errors = watchErrors(page);
+  await mockMapTiles(page);
+
+  await page.goto('/');
+  await page.waitForURL('**/onboard-phone', { timeout: 10_000 });
+  await expect(page.locator('#ob-ph')).toBeVisible();
+  await expect(page.getByRole('button', { name: '傳送驗證碼' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /LINE|Google/i })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

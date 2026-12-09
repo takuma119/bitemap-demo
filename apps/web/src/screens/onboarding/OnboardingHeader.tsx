@@ -20,7 +20,7 @@ export function OnboardingHeader({ n, onBack, showBack = true }: OnboardingHeade
           <Icon name="back" />
         </button>
       ) : (
-        <span className="rb" aria-hidden="true" />
+        <span />
       )}
       <div className="steps">
         {[1, 2, 3, 4, 5].map((step) => (
