@@ -1,12 +1,12 @@
 /* The app is a full-bleed phone surface. The UA default body margin would
    offset every screen by 8 px and shrink it below the 394 px phone width.
-   Do not use position: fixed on html/body: under viewport-fit=cover with a
-   translucent status bar it shrinks the root by the top safe-area inset on
-   iOS standalone PWAs, leaving a large empty margin below the tab bar.
-   Instead #root is pinned to all four edges, so the tab bar always sits
-   flush with the bottom of the visual viewport on every phone. */
-html,
-body {
+   Do not pin html, body or #root with fixed positioning: under
+   viewport-fit=cover with a translucent status bar on iOS standalone PWAs
+   the fixed box shrinks by the top safe-area inset (the shrunk layout
+   viewport), leaving an empty margin below the tab bar. Normal document
+   flow (percentage heights, plus 100lvh in standalone display mode below)
+   always spans the full physical screen, so the tab bar stays flush. */
+html {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -17,18 +17,35 @@ body {
 }
 
 body {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
   touch-action: manipulation;
 }
 
 #root {
-  position: fixed;
-  inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
   display: flex;
   justify-content: center;
+}
+
+/* iOS Add-to-Home-Screen PWAs (viewport-fit=cover, black-translucent)
+   must span the full physical screen height, from top glass to bottom
+   glass. 100lvh is the large viewport height; 100vh is the fallback. */
+@media (display-mode: standalone) {
+  html,
+  body,
+  #root {
+    height: 100vh;
+    height: 100lvh;
+  }
 }
 
 /* Dynamic bottom safe area (real devices only; parity keeps the exact
