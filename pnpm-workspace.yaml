@@ -5,6 +5,7 @@ packages:
 
 # pnpm blocks lifecycle scripts by default. Only these packages may run one.
 allowBuilds:
+  '@firebase/util': false
   better-sqlite3: true
   esbuild: true
   sharp: true

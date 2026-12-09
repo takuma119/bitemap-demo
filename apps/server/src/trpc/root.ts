@@ -1,6 +1,12 @@
+import {
+  phoneAuthConfigSchema,
+  verifyFirebasePhoneInputSchema,
+  verifyFirebasePhoneOutputSchema,
+} from '@bitemap/shared';
 import { TRPCError, tracked } from '@trpc/server';
 import { z } from 'zod';
 
+import { verifyFirebasePhone } from '../auth/firebase';
 import { AuthError, requestOtp, verifyOtp, type AuthErrorCode, type OtpDeps } from '../auth/otp';
 import { readCookie, SESSION_COOKIE, sessionCookieOptions } from '../auth/session';
 import type { Context } from './context';
@@ -44,6 +50,9 @@ const AUTH_TRPC_CODES = {
   TOO_MANY_ATTEMPTS: 'BAD_REQUEST',
   ACCOUNT_DISABLED: 'FORBIDDEN',
   SMS_FAILED: 'INTERNAL_SERVER_ERROR',
+  FIREBASE_TOKEN_INVALID: 'BAD_REQUEST',
+  FIREBASE_UNAVAILABLE: 'INTERNAL_SERVER_ERROR',
+  PROVIDER_DISABLED: 'PRECONDITION_FAILED',
 } as const satisfies Record<AuthErrorCode, string>;
 
 /** Builds the OTP dependencies from the request context. */
@@ -83,6 +92,18 @@ export const appRouter = router({
     ping: publicProcedure.query(() => ({ ok: true as const })),
   }),
   auth: router({
+    config: publicProcedure.output(phoneAuthConfigSchema).query(({ ctx }) => {
+      const firebase = ctx.firebase ?? null;
+      if (firebase === null) return { phoneAuthProvider: 'otp' as const };
+      return {
+        phoneAuthProvider: 'firebase' as const,
+        firebase: {
+          apiKey: firebase.apiKey,
+          authDomain: firebase.authDomain,
+          projectId: firebase.projectId,
+        },
+      };
+    }),
     requestOtp: publicProcedure
       .input(z.object({ phone: z.string() }))
       .mutation(async ({ ctx, input }) => {
@@ -109,6 +130,25 @@ export const appRouter = router({
             SESSION_COOKIE,
             result.token,
             sessionCookieOptions(ctx.cookieSecure ?? false),
+          );
+          return { isNew: result.isNew };
+        } catch (error) {
+          rethrowAuthError(error);
+        }
+      }),
+    verifyFirebasePhone: publicProcedure
+      .input(verifyFirebasePhoneInputSchema)
+      .output(verifyFirebasePhoneOutputSchema)
+      .mutation(async ({ ctx, input }) => {
+        const firebase = ctx.firebase ?? null;
+        if (firebase === null) rethrowAuthError(new AuthError('PROVIDER_DISABLED'));
+        if (ctx.sessions === undefined) {
+          throw new Error('auth procedures need the auth context wiring');
+        }
+        try {
+          const result = await verifyFirebasePhone(
+            { h: ctx.h, clock: ctx.clock, sessions: ctx.sessions, verifier: firebase.verifier },
+            { idToken: input.idToken, userAgent: ctx.req.headers['user-agent'] ?? null },
           );
           return { isNew: result.isNew };
         } catch (error) {

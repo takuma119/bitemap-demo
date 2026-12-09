@@ -37,7 +37,10 @@ export type AuthErrorCode =
   | 'CODE_WRONG'
   | 'TOO_MANY_ATTEMPTS'
   | 'ACCOUNT_DISABLED'
-  | 'SMS_FAILED';
+  | 'SMS_FAILED'
+  | 'FIREBASE_TOKEN_INVALID'
+  | 'FIREBASE_UNAVAILABLE'
+  | 'PROVIDER_DISABLED';
 
 /** Which send-rate window a RATE_LIMITED error came from. */
 export type RateLimitScope = 'phone_hour' | 'phone_day' | 'ip_hour';

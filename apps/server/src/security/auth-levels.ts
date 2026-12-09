@@ -10,8 +10,10 @@ export const EXPECTED_AUTH: Record<string, AuthLevel> = {
   'health.ping': 'public', // not in spec: liveness probe
 
   // auth
+  'auth.config': 'public',
   'auth.requestOtp': 'public',
   'auth.verifyOtp': 'public',
+  'auth.verifyFirebasePhone': 'public',
   'auth.session': 'public',
   'auth.logout': 'user',
 

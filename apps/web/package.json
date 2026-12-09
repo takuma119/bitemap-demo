@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@bitemap/shared": "workspace:*",
+    "@firebase/app": "0.16.7",
+    "@firebase/auth": "1.13.11",
     "@fontsource/huninn": "^5.3.1",
     "@fontsource/noto-sans-tc": "^5.3.1",
     "@tanstack/react-query": "^5.108.4",

@@ -24,6 +24,12 @@ export const OTP_SENDS_PER_IP_PER_HOUR = 20;
 export const OTP_MAX_ATTEMPTS = 5;
 /** Records the dev SMS adapter keeps in memory (it must not grow forever). */
 export const DEV_SMS_MAX_RECORDS = 200;
+/** Maximum length of a Firebase ID token accepted on the wire. */
+export const FIREBASE_ID_TOKEN_MAX_CHARS = 4_096;
+/** How old the Firebase sign-in may be (`auth_time`) when verifying a token. */
+export const FIREBASE_MAX_AUTH_AGE_MS = 5 * 60_000;
+/** Clock skew tolerated when checking Firebase token `iat`/`exp`. */
+export const FIREBASE_CLOCK_TOLERANCE_S = 10;
 /** Coarse per-IP backstop for the auth endpoints: requests per window. */
 export const AUTH_IP_BURST_MAX = 30;
 /** The auth backstop window. */
