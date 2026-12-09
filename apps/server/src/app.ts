@@ -535,7 +535,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     // Register through a plugin: the rate-limit plugin below installs its
     // per-route `onRoute` hook when it runs at ready, so routes added directly
     // on the root here would escape the auth burst limiter.
-    void app.register(async (instance) => {
+    void app.register((instance, _opts, done) => {
       registerOAuthRoutes(instance, {
         h,
         clock,
@@ -544,6 +544,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         oauth,
         cookieSecure,
       });
+      done();
     });
   }
 

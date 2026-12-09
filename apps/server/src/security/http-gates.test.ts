@@ -378,8 +378,9 @@ describe('WP6.4 HTTP endpoint gates', () => {
         { cookie: userB.cookie },
       );
       expect(res.statusCode).toBe(200);
-      expect(res.json<{ result: { data: { linkedProviders: string[] } } }>().result.data)
-        .toMatchObject({ linkedProviders: [] });
+      expect(
+        res.json<{ result: { data: { linkedProviders: string[] } } }>().result.data,
+      ).toMatchObject({ linkedProviders: [] });
 
       const remaining = rig.h.sqlite
         .prepare('SELECT user_id AS userId FROM identities WHERE provider = ? ORDER BY user_id')
