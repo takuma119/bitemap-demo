@@ -160,12 +160,23 @@ const PLACE: MapPlace = {
 const PLACES: MapPlace[] = [PLACE];
 
 // FakeMap.project maps this lat to y = 10 (25.0725 -> (25 - lat) * 4000 + 300),
-// so the lifted label starts above y = 0 at the default zoom 18.
+// so at the default zoom 18 (lift ~38.5) the lifted label bottom y - lift is
+// ~-28.5 <= 4: the pill sits completely above the viewport top edge.
 const TOP_PLACE: MapPlace = {
   ...PLACE,
   id: '01900000-0000-7000-8000-000000000004',
   lat: 25.0725,
   lng: 121.0,
+};
+
+// FakeMap.project maps this lng to x = -10 (120.8975 -> (lng - 121) * 4000 + 400).
+// The 深夜食堂 pill is 98 px wide, so its right edge x + width / 2 = 39 > 4
+// overlaps the viewport's left edge even though the anchor is off-screen.
+const EDGE_PLACE: MapPlace = {
+  ...PLACE,
+  id: '01900000-0000-7000-8000-000000000005',
+  lat: 25.0,
+  lng: 120.8975,
 };
 
 const TOWN: MapTown = {
@@ -588,18 +599,27 @@ describe('MapOverlays people markers', () => {
     expect(labelMarker?.offset?.[1]).toBeLessThan(0);
   });
 
-  it('excludes a place label whose lifted box sits above the viewport', async () => {
+  it('excludes a place label lifted completely above the viewport top', async () => {
     renderOverlays(makeEngine({ places: [TOP_PLACE, PLACE], snapshot: presence() }));
     await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
 
     // The centred place keeps its label; the top-edge place (anchor y = 10,
-    // lifted label top above y = 0) never gets one.
+    // lifted label bottom y - lift ~-28.5 <= 4) never gets one.
     expect(liveMarkers(labelOf)[0]?.element.dataset.placeId).toBe(PLACE.id);
     expect(
       createdMarkers(
         (marker) => labelOf(marker) && marker.element.dataset.placeId === TOP_PLACE.id,
       ),
     ).toHaveLength(0);
+  });
+
+  it('keeps a label whose pill overlaps the viewport edge', async () => {
+    renderOverlays(makeEngine({ places: [EDGE_PLACE], snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    // Anchor x = -10 is off-screen, but the 98 px pill's right edge
+    // x + width / 2 = 39 > 4 overlaps the viewport, so the label is kept.
+    expect(liveMarkers(labelOf)[0]?.element.dataset.placeId).toBe(EDGE_PLACE.id);
   });
 
   it('keeps the selected place label even above the viewport top', async () => {

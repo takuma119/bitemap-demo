@@ -127,6 +127,12 @@ const BUBBLE_WIDTH = 150;
 const BUBBLE_HEIGHT = 56;
 const MAX_BUBBLES = 3;
 const VIEWPORT_MARGIN = 60;
+/**
+ * A lifted label must intersect the viewport by more than this inset (px):
+ * fully-inside was too strict (it hid partly-visible edge labels), while a
+ * sliver thinner than this is not reliably clickable in Playwright.
+ */
+const LABEL_VIEWPORT_INSET = 4;
 /** Never render more than this many strangers, even on a busy view. */
 const MAX_GHOSTS = 40;
 /** v5's `strangersSay` timing: first at 1.4 s, then every 6.5 s, shown 3.2 s. */
@@ -719,18 +725,21 @@ export function MapOverlays(): null {
       }));
 
       const lift = labelLiftPx(map.getZoom());
-      // Keep only labels whose lifted box stays inside the visible viewport;
-      // the selected place is exempt (its anchor is already within
-      // VIEWPORT_MARGIN, as `projected` guarantees).
+      // Keep only labels whose lifted box actually intersects the visible
+      // viewport (by more than LABEL_VIEWPORT_INSET); the selected place is
+      // exempt (its anchor is already within VIEWPORT_MARGIN, as `projected`
+      // guarantees).
       const candidates: MapLabelCandidate[] = projected
-        .filter(
-          ({ place, x, y }) =>
-            place.id === selectedPlaceId ||
-            (x >= 0 &&
-              x <= bounds.width &&
-              y - lift - LABEL_HEIGHT >= 0 &&
-              y - lift <= bounds.height),
-        )
+        .filter(({ place, x, y }) => {
+          if (place.id === selectedPlaceId) return true;
+          const width = estimateLabelWidth(place.name);
+          return (
+            x + width / 2 > LABEL_VIEWPORT_INSET &&
+            x - width / 2 < bounds.width - LABEL_VIEWPORT_INSET &&
+            y - lift > LABEL_VIEWPORT_INSET &&
+            y - lift - LABEL_HEIGHT < bounds.height - LABEL_VIEWPORT_INSET
+          );
+        })
         .map(({ place, x, y }) => {
           const width = estimateLabelWidth(place.name);
           return {
