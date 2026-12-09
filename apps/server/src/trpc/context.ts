@@ -30,6 +30,8 @@ import type { NavRateLimiter } from './routers/nav';
 export interface Context {
   /** The signed-in user, or `null` for an anonymous request. */
   userId: string | null;
+  /** The current session row id, or `null` for anonymous/guest requests. */
+  sessionId?: string | null;
   /** The meal guest carried by the guest cookie, or `null`. */
   guest: { guestId: string; mealId: string } | null;
   /** The caller's address, used for the OTP IP rate limit. */
@@ -118,6 +120,7 @@ export function createContextFactory(deps: CreateContextDeps) {
 
     return {
       userId: session?.userId ?? null,
+      sessionId: session?.sessionId ?? null,
       guest,
       ip: req.ip,
       req,

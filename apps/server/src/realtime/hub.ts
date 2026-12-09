@@ -20,6 +20,8 @@ export interface TrackedEvent {
 export interface SubscribeOptions {
   lastEventId?: string | null;
   signal?: AbortSignal;
+  /** The session that opened this stream, if any (guests have none). */
+  sessionId?: string | null;
   /**
    * Called when `dropUser` ends this stream. The resolver uses it to destroy
    * the raw HTTP connection so the client reconnects and resumes.
@@ -37,6 +39,7 @@ export interface EventHubOptions {
 }
 
 interface StreamControl {
+  sessionId: string | null;
   push(entry: RingEntry): void;
   close(): void;
   drop(): void;
@@ -106,12 +109,26 @@ export class EventHub {
     return this.users.get(userId)?.streams.size ?? 0;
   }
 
-  /** Ends every open stream for a user without touching the replay ring. */
+  /** Ends every open stream for a user by destroying the underlying socket (dev/drop). */
   dropUser(userId: string): void {
     const state = this.users.get(userId);
     if (!state) return;
     for (const stream of [...state.streams]) {
       stream.drop();
+    }
+  }
+
+  /**
+   * Gracefully ends matching open streams for a user (the generator returns so
+   * tRPC finishes the SSE response normally without destroying the socket).
+   */
+  endUser(userId: string, opts?: { exceptSessionId?: string }): void {
+    const state = this.users.get(userId);
+    if (!state) return;
+    const except = opts?.exceptSessionId;
+    for (const stream of [...state.streams]) {
+      if (except !== undefined && stream.sessionId === except) continue;
+      stream.close();
     }
   }
 
@@ -130,6 +147,7 @@ export class EventHub {
     let wake: (() => void) | undefined;
     let closed = false;
     const control: StreamControl = {
+      sessionId: opts.sessionId ?? null,
       push(entry) {
         queue.push(entry);
         wake?.();

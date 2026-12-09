@@ -216,13 +216,13 @@ export function banUser(deps: BanUserDeps, actorId: string, input: AdminBanUserI
     return { user: updated, shareTargets: [...targets] };
   });
 
-  // Post-commit side effects: purge presence, notify share targets, drop live SSE streams.
+  // Post-commit side effects: purge presence, notify share targets, end live SSE streams.
   presence.remove(input.userId);
   forgetPreciseFix(input.userId);
   for (const target of shareTargets) {
     hub.publishToUser(target, { type: 'precise', sharerId: input.userId, ended: true });
   }
-  hub.dropUser(input.userId);
+  hub.endUser(input.userId);
 
   return user;
 }
