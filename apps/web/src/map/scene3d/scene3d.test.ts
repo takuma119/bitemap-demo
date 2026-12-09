@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { CUISINE_KEYS, destination } from '@bitemap/shared';
 import maplibregl, { type CustomRenderMethodInput } from 'maplibre-gl';
-import { InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Scene } from 'three';
+import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Scene } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAP_CENTER } from '../cameras';
 import { localFrame } from './coordinates';
-import { ToyTown3DLayer } from './layer';
+import { ToyTown3DLayer, ZOOM_TOY_FULL, ZOOM_TOY_HIDE, toyTownScaleForZoom } from './layer';
 import { buildModels } from './models';
 import { awningAccent, palette } from './palette';
 import { fallbackYaw, generateTrees, nearestRoadYaw } from './trees';
@@ -144,6 +144,38 @@ describe('cluster placement in local metres', () => {
   });
 });
 
+describe('toyTownScaleForZoom', () => {
+  it('is 0 at and below the hide zoom and 1 at and above the full zoom', () => {
+    expect(ZOOM_TOY_HIDE).toBe(16.1);
+    expect(ZOOM_TOY_FULL).toBe(16.9);
+    for (const zoom of [0, 13.5, 15.5, 16.0, ZOOM_TOY_HIDE - 0.01, ZOOM_TOY_HIDE]) {
+      expect(toyTownScaleForZoom(zoom)).toBe(0);
+    }
+    for (const zoom of [ZOOM_TOY_FULL, ZOOM_TOY_FULL + 0.01, 17, 18.2, 20]) {
+      expect(toyTownScaleForZoom(zoom)).toBe(1);
+    }
+  });
+
+  it('is a monotonic smoothstep between the hide and full zooms', () => {
+    const zooms: number[] = [];
+    for (let i = 0; i <= 16; i++)
+      zooms.push(ZOOM_TOY_HIDE + (i / 16) * (ZOOM_TOY_FULL - ZOOM_TOY_HIDE));
+    const scales = zooms.map((zoom) => toyTownScaleForZoom(zoom));
+    expect(scales[0]).toBe(0);
+    expect(scales[scales.length - 1]).toBe(1);
+    for (const [i, scale] of scales.entries()) {
+      expect(scale).toBeGreaterThanOrEqual(0);
+      expect(scale).toBeLessThanOrEqual(1);
+      if (i > 0) expect(scale).toBeGreaterThan(scales[i - 1]!);
+      const mirror = toyTownScaleForZoom(ZOOM_TOY_HIDE + ZOOM_TOY_FULL - zooms[i]!);
+      expect(scale + mirror).toBeCloseTo(1);
+    }
+    const mid = (ZOOM_TOY_HIDE + ZOOM_TOY_FULL) / 2;
+    expect(toyTownScaleForZoom(mid)).toBeCloseTo(0.5);
+    expect(toyTownScaleForZoom(16.5)).toBeCloseTo(0.5);
+  });
+});
+
 describe('custom layer', () => {
   it('batches stalls, lights only open night windows, and releases each attachment', () => {
     const triggerRepaint = vi.fn();
@@ -201,10 +233,10 @@ describe('custom layer', () => {
     renderer.render.mockClear();
     draw();
     layer.setVisible(true);
-    getZoom.mockReturnValue(13.49);
+    getZoom.mockReturnValue(15.5);
     draw();
     expect(renderer.render).not.toHaveBeenCalled();
-    getZoom.mockReturnValue(13.5);
+    getZoom.mockReturnValue(17);
     layer.setPlaces([]);
     draw();
     expect(meshes()).toHaveLength(2);
@@ -215,5 +247,63 @@ describe('custom layer', () => {
     expect(meshes()).toHaveLength(2);
     layer.onRemove();
     expect(renderer.dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips rendering in 2D zoom and scales the toy group between zooms', () => {
+    const getZoom = vi.fn(() => 15.5);
+    const map = {
+      triggerRepaint: vi.fn(),
+      getZoom,
+      getCanvas: () => ({}),
+    } as unknown as maplibregl.Map;
+    const gl = {} as WebGL2RenderingContext;
+    const options = {
+      defaultProjectionData: { mainMatrix: new Matrix4().elements },
+    } as CustomRenderMethodInput;
+    const layer = new ToyTown3DLayer();
+    const place = {
+      ...DEFAULT_MAP_CENTER,
+      id: 'a',
+      name: 'a',
+      category: 'ramen',
+      open: true,
+      closesAt: null,
+      score: 1,
+      walkMin: 1,
+    };
+    layer.setPlaces([place]);
+    layer.setTown({
+      id: 't',
+      name: 't',
+      short: 't',
+      slug: 't',
+      centerLat: place.lat,
+      centerLng: place.lng,
+      radiusM: 250,
+    });
+    layer.onAdd(map, gl);
+    renderer.render.mockClear();
+    layer.render(gl, options);
+    expect(renderer.render).not.toHaveBeenCalled();
+
+    getZoom.mockReturnValue(16.5);
+    layer.render(gl, options);
+    expect(renderer.render).toHaveBeenCalledOnce();
+    const scene = renderer.render.mock.lastCall![0];
+    let group: Group | undefined;
+    scene.traverse((obj) => {
+      if (obj instanceof Group) group = obj;
+    });
+    expect(group).toBeDefined();
+    expect(group!.scale.y).toBeCloseTo(toyTownScaleForZoom(16.5));
+    expect(group!.scale.y).toBeCloseTo(0.5);
+    expect(group!.scale.x).toBe(1);
+    expect(group!.scale.z).toBe(1);
+
+    getZoom.mockReturnValue(17);
+    layer.render(gl, options);
+    expect(group!.scale.y).toBe(1);
+
+    layer.onRemove();
   });
 });

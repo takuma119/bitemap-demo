@@ -13,6 +13,7 @@ import { activeVisit, useVisitStore } from '../screens/stamps/visitStore';
 import {
   CAMERA_PRESETS,
   DEFAULT_MAP_CENTER,
+  cubicOut,
   easeToPreset,
   pitchForBrowseZoom,
   prefersReducedMotion,
@@ -87,6 +88,11 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const demoSourceRef = useRef<DemoLocationSource | null>(null);
   const latestDemoRef = useRef<DemoLocationState | null>(null);
+  // Camera ownership: following the user until they drag/zoom/pitch the map
+  // themselves, and the first real fix centres the map only once.
+  const followingUserRef = useRef(true);
+  const hasCenteredRef = useRef(false);
+  const lastModeRef = useRef<MapViewMode | null>(null);
 
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -262,20 +268,56 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     screenId === 'home-zone' ||
     screenId === 'map-nav';
 
-  // Ease to the camera preset for the current presentation.
+  // A real drag/pinch/wheel gesture (an `originalEvent`, unlike our own
+  // programmatic eases) means the user owns the camera: later GPS fixes must
+  // not yank the map back or reset their zoom.
+  useEffect(() => {
+    if (map === null) return;
+    const onUserGesture = (event: { originalEvent?: unknown }): void => {
+      if (event.originalEvent !== undefined) followingUserRef.current = false;
+    };
+    map.on('dragstart', onUserGesture);
+    map.on('zoomstart', onUserGesture);
+    map.on('pitchstart', onUserGesture);
+    return () => {
+      map.off('dragstart', onUserGesture);
+      map.off('zoomstart', onUserGesture);
+      map.off('pitchstart', onUserGesture);
+    };
+  }, [map]);
+
+  // Ease to the camera preset for the current presentation, but only when the
+  // presentation changes. Real GPS fixes arrive every few seconds; easing on
+  // each one would constantly yank the user back and reset their zoom.
   useEffect(() => {
     if (map === null || !mapReady || screenOwnsCamera) return;
     const center = mapCenter(fix, town, mode);
-    const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
-    // A joystick walk emits fixes every frame: follow instantly, as real GPS
-    // would, instead of restarting a 650 ms ease each time.
-    const durationMs = fix?.spoofed === true ? 0 : 650;
-    easeToPreset(map, preset, center, { durationMs });
+    if (lastModeRef.current !== mode) {
+      lastModeRef.current = mode;
+      const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
+      easeToPreset(map, preset, center);
+      // The ease already landed on a real fix, so later fixes stay hands-off.
+      if (mode !== 'away' && fix !== null && fix.spoofed !== true) {
+        hasCenteredRef.current = true;
+      }
+      return;
+    }
+    if (fix?.spoofed === true) {
+      // A joystick walk emits fixes every frame: follow by centre only, so
+      // the user's zoom and pitch survive the walk.
+      map.jumpTo({ center: [fix.lng, fix.lat] });
+      return;
+    }
+    if (mode !== 'away' && fix !== null && followingUserRef.current && !hasCenteredRef.current) {
+      hasCenteredRef.current = true;
+      easeToPreset(map, CAMERA_PRESETS.browse, center);
+    }
   }, [map, mapReady, mode, fix, town, screenOwnsCamera]);
 
-  // Browse maps tilt into the street camera past zoom 19. Screens that own the
-  // camera (map-nav) must not get this: MapLibre fires `zoomend` synchronously
-  // from `_finishEase()`, so easing here re-enters and crashes the map.
+  // Browse maps pick their pitch tier from the zoom: street past 19, flat 2D
+  // below 16.6, diorama in between. Screens that own the camera (map-nav)
+  // must not get this: MapLibre fires `zoomend` synchronously from
+  // `_finishEase()`, so easing here re-enters and crashes the map.
   const tiltFrameRef = useRef<number | null>(null);
   useEffect(() => {
     if (map === null || screenOwnsCamera) return;
@@ -294,7 +336,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
         tiltFrameRef.current = null;
         map.easeTo({
           pitch: nextPitch,
-          duration: prefersReducedMotion() ? 0 : 320,
+          duration: prefersReducedMotion() ? 0 : 480,
+          easing: cubicOut,
         });
       });
     };
@@ -394,8 +437,11 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   }, [fix, userId, mutate, navState, dwellingOrNav]);
 
   const locate = useCallback(() => {
+    // Tapping 回到我的位置 hands the camera back to the user character.
+    followingUserRef.current = true;
     const current = mapRef.current;
     if (fix !== null) {
+      hasCenteredRef.current = true;
       if (current !== null) {
         easeToPreset(current, CAMERA_PRESETS.browse, { lat: fix.lat, lng: fix.lng });
       }

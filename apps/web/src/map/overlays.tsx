@@ -123,6 +123,49 @@ export function labelLiftPx(zoom: number): number {
   return 64;
 }
 
+/** Below this zoom the map is a flat 2D overview: category pins, not 3D clouds. */
+export const ZOOM_2D_PINS = 16.6;
+/** Below this zoom only the selected place and a few landmarks keep names. */
+export const ZOOM_2D_DOTS_ONLY = 15.2;
+
+export function is2DMapZoom(zoom: number): boolean {
+  return zoom < ZOOM_2D_PINS;
+}
+
+/**
+ * A place category as carried by `MapPlace.category` (a cuisine key string).
+ * Stall data may also carry `hotpot`/`latenight`/`japanese`/`korean`.
+ */
+export type PlaceCategory = string;
+
+/** Pin colour per category, matching the 3D stall awning accents. */
+export function pinColorForCategory(category: PlaceCategory): string {
+  switch (category) {
+    case 'noodles':
+    case 'ramen':
+    case 'hotpot':
+    case 'snack':
+      return '#E5583B';
+    case 'drink':
+    case 'coffee':
+    case 'dessert':
+      return '#2D9A82';
+    case 'bento':
+    case 'breakfast':
+    case 'latenight':
+      return '#E8A838';
+    default:
+      return '#3A8D5C';
+  }
+}
+
+const PIN2D_LABEL_HEIGHT = 24;
+/** Pin-only dots keep this far (px) from every already-placed pin. */
+const PIN2D_MIN_SPACING_PX = 18;
+const PIN2D_NEAR_MAX_DOTS = 40;
+const PIN2D_FAR_MAX_NAMED = 4;
+const PIN2D_FAR_MAX_DOTS = 45;
+
 const BUBBLE_WIDTH = 150;
 const BUBBLE_HEIGHT = 56;
 const MAX_BUBBLES = 3;
@@ -190,6 +233,58 @@ function makeLabel(
     dot.className = 'dot';
     element.append(dot);
   }
+  return element;
+}
+
+/**
+ * A Google-style 2D pin: a coloured category badge with a haloed name, or a
+ * compact pin-only dot when the place did not win a name slot. The entrance
+ * animation runs on the inner wrapper, not this element: MapLibre positions
+ * the marker element with an inline `transform`, which a root-level transform
+ * animation would override.
+ */
+export function make2DPin(
+  place: MapPlace,
+  opts: { selected: boolean; showName: boolean; onSelect: (id: string) => void },
+): HTMLElement {
+  const showNamed = opts.showName || opts.selected;
+  const element = document.createElement('div');
+  element.className = [
+    'bm-gpin',
+    opts.selected ? 'sel' : '',
+    place.open ? '' : 'closed',
+    showNamed ? '' : 'pin-only',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  element.dataset.placeId = place.id;
+  element.style.setProperty('--pin-c', pinColorForCategory(place.category));
+  element.addEventListener('click', () => opts.onSelect(place.id));
+
+  const inner = document.createElement('span');
+  inner.className = 'bm-gpin-in';
+  if (showNamed) {
+    const dot = document.createElement('span');
+    dot.className = 'bm-gpin-dot';
+    const icon = document.createElement('img');
+    icon.className = 'fi';
+    icon.src = foodIconUrl(place.category);
+    icon.alt = '';
+    dot.append(icon);
+    const name = document.createElement('span');
+    name.className = 'bm-gpin-name';
+    name.textContent = place.name;
+    inner.append(dot, name);
+  } else {
+    const mini = document.createElement('span');
+    mini.className = 'bm-gpin-mini';
+    mini.title = place.name;
+    mini.setAttribute('aria-label', place.name);
+    element.title = place.name;
+    element.setAttribute('aria-label', place.name);
+    inner.append(mini);
+  }
+  element.append(inner);
   return element;
 }
 
@@ -705,6 +800,97 @@ export function MapOverlays(): null {
 
       if (allPlaces) {
         for (const { place } of projected) add(makePin(place), place.lng, place.lat, 'center');
+        return;
+      }
+
+      // 2D overview zoom: Google-style pins instead of lifted 3D clouds.
+      // Decluttered top places (and the selected place) keep their name;
+      // the rest render as pin-only dots, spaced from the placed pins.
+      const zoom = map.getZoom();
+      if (is2DMapZoom(zoom)) {
+        const visible = projected.filter(
+          ({ place, x, y }) =>
+            place.id === selectedPlaceId ||
+            (x >= 0 && x <= bounds.width && y >= 0 && y <= bounds.height),
+        );
+        const namedCandidates: MapLabelCandidate[] = visible.map(({ place, x, y }) => {
+          const width = estimateLabelWidth(place.name);
+          return {
+            id: place.id,
+            x: x - width / 2,
+            y: y - PIN2D_LABEL_HEIGHT / 2,
+            width,
+            height: PIN2D_LABEL_HEIGHT,
+            selected: place.id === selectedPlaceId,
+            open: place.open,
+            score: place.score,
+          };
+        });
+        const farDotsOnly = zoom < ZOOM_2D_DOTS_ONLY;
+        let named = declutterLabels(
+          namedCandidates,
+          [],
+          farDotsOnly ? { maxLabels: PIN2D_FAR_MAX_NAMED } : {},
+        );
+        // The selected place always keeps its name, even if decluttering
+        // dropped it (selected already outranks every other candidate).
+        const selectedCandidate = namedCandidates.find((candidate) => candidate.selected === true);
+        if (
+          selectedCandidate !== undefined &&
+          !named.some((candidate) => candidate.id === selectedCandidate.id)
+        ) {
+          named = [selectedCandidate, ...named];
+        }
+        const namedIds = new Set(named.map((candidate) => candidate.id));
+        const placedPoints: { x: number; y: number }[] = [];
+        for (const candidate of named) {
+          const entry = visible.find(({ place }) => place.id === candidate.id);
+          if (entry === undefined) continue;
+          add(
+            make2DPin(entry.place, {
+              selected: entry.place.id === selectedPlaceId,
+              showName: true,
+              onSelect,
+            }),
+            entry.place.lng,
+            entry.place.lat,
+            'center',
+            [0, 0],
+          );
+          placedPoints.push({ x: entry.x, y: entry.y });
+        }
+        const maxDots = farDotsOnly ? PIN2D_FAR_MAX_DOTS : PIN2D_NEAR_MAX_DOTS;
+        const dotCandidates = visible
+          .filter(({ place }) => !namedIds.has(place.id))
+          .sort((a, b) => {
+            // Same priority as `declutterLabels`, minus the named winners.
+            if (a.place.open !== b.place.open) return a.place.open ? -1 : 1;
+            if (a.place.score !== b.place.score) return b.place.score - a.place.score;
+            if (a.place.id < b.place.id) return -1;
+            if (a.place.id > b.place.id) return 1;
+            return 0;
+          });
+        let dots = 0;
+        for (const entry of dotCandidates) {
+          if (dots >= maxDots) break;
+          const tooClose = placedPoints.some(
+            (point) => Math.hypot(point.x - entry.x, point.y - entry.y) < PIN2D_MIN_SPACING_PX,
+          );
+          if (tooClose) continue;
+          add(
+            make2DPin(entry.place, {
+              selected: false,
+              showName: false,
+              onSelect,
+            }),
+            entry.place.lng,
+            entry.place.lat,
+            'center',
+            [0, 0],
+          );
+          placedPoints.push({ x: entry.x, y: entry.y });
+          dots += 1;
+        }
         return;
       }
 

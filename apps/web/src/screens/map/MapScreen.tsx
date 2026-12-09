@@ -51,7 +51,7 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
   const navigate = useNavigate();
   return (
     <>
-      <div className="fl" style={{ top: 58, left: 16 }}>
+      <div className="fl" style={{ top: 'calc(var(--st-h) + 8px)', left: 16 }}>
         {me === null ? null : (
           <MePill
             name={me.displayName}
@@ -62,7 +62,7 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
           />
         )}
       </div>
-      <div className="fl" style={{ top: 62, right: 16 }}>
+      <div className="fl" style={{ top: 'calc(var(--st-h) + 12px)', right: 16 }}>
         <button
           type="button"
           className="rb bm-bell"
@@ -172,7 +172,10 @@ function HomeSheet({
   return (
     <>
       <MapTop signedIn={signedIn} me={me} />
-      <div className="fl" style={{ top: 122, left: 16, display: 'flex', gap: 8 }}>
+      <div
+        className="fl"
+        style={{ top: 'calc(var(--st-h) + 72px)', left: 16, display: 'flex', gap: 8 }}
+      >
         <button
           type="button"
           className={showGhosts ? 'pill' : 'pill off'}
@@ -194,7 +197,7 @@ function HomeSheet({
         </button>
       </div>
       {engine?.demo?.available === true && engine.demo.on ? (
-        <div className="fl" style={{ top: 164, left: 16 }}>
+        <div className="fl" style={{ top: 'calc(var(--st-h) + 114px)', left: 16 }}>
           <button type="button" className="pill sky" onClick={() => void navigate('/settings')}>
             <Icon name="pin" className="ic-s" />
             示範位置 · {engine.demo.spotName ?? '自訂位置'}
@@ -409,7 +412,7 @@ function AwaySheet({ signedIn }: { signedIn: boolean }) {
 
   return (
     <>
-      <div className="fl" style={{ top: 54, left: 13 }}>
+      <div className="fl" style={{ top: 'calc(var(--st-h) + 4px)', left: 13 }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
           <span className="pill aw-pill">你不在附近・先逛逛{short}</span>
           {signedIn ? (
@@ -494,7 +497,7 @@ function GenericMapSheet({ screen }: { screen: ScreenMeta }) {
   const navigate = useNavigate();
   return (
     <>
-      <div className="fl" style={{ top: 58, left: 16 }}>
+      <div className="fl" style={{ top: 'calc(var(--st-h) + 8px)', left: 16 }}>
         <span className="pill">{screen.zh}</span>
       </div>
       <LocateButton />

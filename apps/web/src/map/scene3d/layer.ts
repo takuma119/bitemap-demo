@@ -13,6 +13,24 @@ import { generateTrees, nearestRoadYaw, roadSegments } from './trees';
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
 
+/** At or below this zoom the toy stalls and trees are fully hidden. */
+export const ZOOM_TOY_HIDE = 16.1;
+
+/** At or above this zoom the toy stalls and trees are at full height. */
+export const ZOOM_TOY_FULL = 16.9;
+
+/**
+ * Smooth scale for the 3D stalls and trees as the map zooms between 2D and
+ * 3D: 0 at or below {@link ZOOM_TOY_HIDE}, 1 at or above
+ * {@link ZOOM_TOY_FULL}, and a smoothstep in between.
+ */
+export function toyTownScaleForZoom(zoom: number): number {
+  if (zoom <= ZOOM_TOY_HIDE) return 0;
+  if (zoom >= ZOOM_TOY_FULL) return 1;
+  const t = (zoom - ZOOM_TOY_HIDE) / (ZOOM_TOY_FULL - ZOOM_TOY_HIDE);
+  return t * t * (3 - 2 * t);
+}
+
 export class ToyTown3DLayer implements CustomLayerInterface {
   readonly id = 'bm-toy-town';
   readonly type = 'custom';
@@ -71,6 +89,8 @@ export class ToyTown3DLayer implements CustomLayerInterface {
 
   render(_gl: GL, options: CustomRenderMethodInput) {
     if (!this.visible || !this.renderer || !this.map || this.map.getZoom() < 13.5) return;
+    const scale = toyTownScaleForZoom(this.map.getZoom());
+    if (scale <= 0.001) return;
     if (this.dirty) {
       this.clearModels();
       const roads = roadSegments(this.frame);
@@ -90,6 +110,7 @@ export class ToyTown3DLayer implements CustomLayerInterface {
       this.scene.add(this.models.group);
       this.dirty = false;
     }
+    this.models?.group.scale.set(1, scale, 1);
     this.camera.projectionMatrix
       .fromArray(options.defaultProjectionData.mainMatrix)
       .multiply(this.frame.matrix);

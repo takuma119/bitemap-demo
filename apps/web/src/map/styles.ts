@@ -286,7 +286,15 @@ export function buildMapStyle(
         'source-layer': 'building',
         paint: {
           'fill-extrusion-color': buildingColor,
-          'fill-extrusion-height': BUILDING_HEIGHT_EXPRESSION,
+          'fill-extrusion-height': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            16.0,
+            0,
+            16.8,
+            BUILDING_HEIGHT_EXPRESSION,
+          ],
           'fill-extrusion-base': 0,
           'fill-extrusion-opacity': 0.96,
           'fill-extrusion-vertical-gradient': true,

@@ -45,6 +45,19 @@ export const HOME_ZONE_ZOOM = 15.1;
 export const STREET_ZOOM_IN = 19;
 /** Zooming back below this returns to the diorama pitch. */
 export const STREET_ZOOM_OUT = 18.8;
+/** Zooming below this on a browse map flattens into the 2D view (pitch 0). */
+export const ZOOM_2D_ENTER = 16.6;
+/**
+ * Zooming back to this restores the diorama pitch (50). The gap between
+ * `ZOOM_2D_ENTER` and this value is a hysteresis band: crossing it changes
+ * nothing, so the pitch does not flap around a single threshold.
+ */
+export const ZOOM_3D_ENTER = 16.9;
+
+/** Cubic ease-out: fast start, soft landing, for pitch transitions. */
+export function cubicOut(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
 
 export interface CameraTarget {
   lat: number;
@@ -84,14 +97,32 @@ export function easeToPreset(
 }
 
 /**
- * Browse-map zoom behaviour: cross the street threshold, tilt the camera.
- * Returns the pitch it eased to, or null when the zoom stayed in range.
+ * Browse-map zoom behaviour across three tiers: street pitch past
+ * `STREET_ZOOM_IN`, the diorama pitch in the browse band, and flat 2D below
+ * `ZOOM_2D_ENTER`. Between `ZOOM_2D_ENTER` and `ZOOM_3D_ENTER` the pitch is
+ * left alone (hysteresis), except that a pitch above the diorama pitch still
+ * settles back to it. Returns the pitch to ease to, or null when the current
+ * pitch already fits the zoom tier.
  */
 export function pitchForBrowseZoom(zoom: number, currentPitch: number): number | null {
   if (zoom > STREET_ZOOM_IN && currentPitch < CAMERA_PRESETS.street.pitch) {
     return CAMERA_PRESETS.street.pitch;
   }
-  if (zoom < STREET_ZOOM_OUT && currentPitch > CAMERA_PRESETS.browse.pitch) {
+  if (zoom < ZOOM_2D_ENTER && currentPitch > 0.5) {
+    return 0;
+  }
+  if (
+    zoom >= ZOOM_3D_ENTER &&
+    zoom <= STREET_ZOOM_OUT &&
+    Math.abs(currentPitch - CAMERA_PRESETS.browse.pitch) > 1
+  ) {
+    return CAMERA_PRESETS.browse.pitch;
+  }
+  if (
+    zoom < STREET_ZOOM_OUT &&
+    zoom >= ZOOM_2D_ENTER &&
+    currentPitch > CAMERA_PRESETS.browse.pitch + 1
+  ) {
     return CAMERA_PRESETS.browse.pitch;
   }
   return null;

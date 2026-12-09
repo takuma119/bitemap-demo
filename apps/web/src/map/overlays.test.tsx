@@ -26,7 +26,7 @@ import {
   type MapTown,
   type MapViewMode,
 } from './MapContext';
-import { labelLiftPx, MapOverlays } from './overlays';
+import { is2DMapZoom, labelLiftPx, make2DPin, MapOverlays, pinColorForCategory } from './overlays';
 
 interface FakeMarker {
   element: HTMLElement;
@@ -332,6 +332,11 @@ const preciseOf = (marker: FakeMarker): boolean =>
   marker.element.dataset.preciseSharer === FRIEND_ID;
 const meOf = (marker: FakeMarker): boolean => marker.element.classList.contains('me');
 const labelOf = (marker: FakeMarker): boolean => marker.element.classList.contains('lbl');
+const gpinOf = (marker: FakeMarker): boolean => marker.element.classList.contains('bm-gpin');
+const pinOnlyOf = (marker: FakeMarker): boolean =>
+  gpinOf(marker) && marker.element.classList.contains('pin-only');
+const namedPinOf = (marker: FakeMarker): boolean =>
+  gpinOf(marker) && !marker.element.classList.contains('pin-only');
 const zoneOf = (marker: FakeMarker): boolean => marker.element.classList.contains('aw-zone');
 const awayBubbleOf = (marker: FakeMarker): boolean =>
   marker.element.classList.contains('bm-away-bubble');
@@ -390,6 +395,65 @@ describe('labelLiftPx', () => {
       if (index === 0) continue;
       expect(lift).toBeGreaterThanOrEqual(lifts[index - 1] ?? 0);
     }
+  });
+});
+
+describe('is2DMapZoom', () => {
+  it('is true below 16.6 and false at or above it', () => {
+    expect(is2DMapZoom(15.5)).toBe(true);
+    expect(is2DMapZoom(16.59)).toBe(true);
+    expect(is2DMapZoom(16.6)).toBe(false);
+    expect(is2DMapZoom(18.2)).toBe(false);
+  });
+});
+
+describe('pinColorForCategory', () => {
+  it('matches the 3D stall awning accents per category group', () => {
+    for (const category of ['noodles', 'ramen', 'hotpot', 'snack']) {
+      expect(pinColorForCategory(category)).toBe('#E5583B');
+    }
+    for (const category of ['drink', 'coffee', 'dessert']) {
+      expect(pinColorForCategory(category)).toBe('#2D9A82');
+    }
+    for (const category of ['bento', 'breakfast', 'latenight']) {
+      expect(pinColorForCategory(category)).toBe('#E8A838');
+    }
+    for (const category of ['japanese', 'korean', 'curry', 'unknown']) {
+      expect(pinColorForCategory(category)).toBe('#3A8D5C');
+    }
+  });
+});
+
+describe('make2DPin', () => {
+  it('renders a pin-only dot with the place name for a nameless closed pin', () => {
+    const onSelect = vi.fn();
+    const element = make2DPin(
+      { ...PLACE, open: false },
+      { selected: false, showName: false, onSelect },
+    );
+    expect(element.classList.contains('bm-gpin')).toBe(true);
+    expect(element.classList.contains('pin-only')).toBe(true);
+    expect(element.classList.contains('closed')).toBe(true);
+    expect(element.dataset.placeId).toBe(PLACE.id);
+    expect(element.style.getPropertyValue('--pin-c')).toBe('#E5583B');
+    const mini = element.querySelector('.bm-gpin-mini');
+    expect(mini?.getAttribute('title')).toBe(PLACE.name);
+    expect(mini?.getAttribute('aria-label')).toBe(PLACE.name);
+    expect(element.querySelector('.bm-gpin-name')).toBeNull();
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(PLACE.id);
+  });
+
+  it('renders the named badge for the selected place even without showName', () => {
+    const element = make2DPin(PLACE, {
+      selected: true,
+      showName: false,
+      onSelect: () => undefined,
+    });
+    expect(element.classList.contains('sel')).toBe(true);
+    expect(element.classList.contains('pin-only')).toBe(false);
+    expect(element.querySelector('.bm-gpin-dot .fi')).not.toBeNull();
+    expect(element.querySelector('.bm-gpin-name')?.textContent).toBe(PLACE.name);
   });
 });
 
@@ -597,6 +661,88 @@ describe('MapOverlays people markers', () => {
     expect(labelMarker?.element.classList.contains('lbl')).toBe(true);
     expect(labelMarker?.offset).toEqual([0, -64]);
     expect(labelMarker?.offset?.[1]).toBeLessThan(0);
+  });
+
+  it('renders 2D pins at zoom 15.8: named winners plus pin-only dots, no 3D clouds', async () => {
+    fakeMap.zoom = 15.8;
+    // FakeMap.project: PLACE is (400, 300), LEFT_PLACE is (200, 300) and
+    // NEAR_PLACE is (430, 300). NEAR's 98 px name box overlaps PLACE's, so
+    // decluttering drops it to a pin-only dot (30 px away, past the spacing).
+    const strongPlace: MapPlace = { ...PLACE, score: 5 };
+    const leftPlace: MapPlace = {
+      ...PLACE,
+      id: '01900000-0000-7000-8000-000000000006',
+      name: '豆腐店',
+      score: 4,
+      lng: 120.95,
+    };
+    const nearPlace: MapPlace = {
+      ...PLACE,
+      id: '01900000-0000-7000-8000-000000000007',
+      name: '巷口咖哩',
+      score: 3,
+      lng: 121.0075,
+    };
+    renderOverlays(
+      makeEngine({ places: [strongPlace, leftPlace, nearPlace], snapshot: presence() }),
+    );
+    await waitFor(() => expect(liveMarkers(gpinOf)).toHaveLength(3));
+
+    expect(liveMarkers(labelOf)).toHaveLength(0);
+    expect(liveMarkers(namedPinOf)).toHaveLength(2);
+    expect(liveMarkers(pinOnlyOf)).toHaveLength(1);
+    expect(liveMarkers(pinOnlyOf)[0]?.element.dataset.placeId).toBe(nearPlace.id);
+    expect(
+      liveMarkers(pinOnlyOf)[0]?.element.querySelector('.bm-gpin-mini')?.getAttribute('title'),
+    ).toBe(nearPlace.name);
+    const strongPin = liveMarkers(namedPinOf).find(
+      (marker) => marker.element.dataset.placeId === strongPlace.id,
+    );
+    expect(strongPin?.element.querySelector('.bm-gpin-name')?.textContent).toBe(strongPlace.name);
+    for (const marker of liveMarkers(gpinOf)) {
+      expect(marker.anchor).toBe('center');
+      expect(marker.offset).toEqual([0, 0]);
+    }
+  });
+
+  it('keeps only four names at zoom 14.5, the selected place included', async () => {
+    fakeMap.zoom = 14.5;
+    // Six places 100 px apart on the centre row (x = 100..600, y = 300).
+    const farPlaces: MapPlace[] = Array.from({ length: 6 }, (_, index) => ({
+      ...PLACE,
+      id: `01900000-0000-7000-8000-${String(index + 10).padStart(12, '0')}`,
+      name: `麵店${index}`,
+      score: index + 1,
+      lng: 121 + (100 + index * 100 - 400) / 4000,
+    }));
+    const selected = farPlaces[0];
+    renderOverlays(
+      makeEngine({
+        places: farPlaces,
+        selectedPlaceId: selected?.id ?? null,
+        snapshot: presence(),
+      }),
+    );
+    await waitFor(() => expect(liveMarkers(gpinOf)).toHaveLength(6));
+
+    expect(liveMarkers(labelOf)).toHaveLength(0);
+    expect(liveMarkers(namedPinOf)).toHaveLength(4);
+    expect(liveMarkers(pinOnlyOf)).toHaveLength(2);
+    const selectedPin = liveMarkers(namedPinOf).find(
+      (marker) => marker.element.dataset.placeId === selected?.id,
+    );
+    expect(selectedPin).toBeDefined();
+    expect(selectedPin?.element.classList.contains('sel')).toBe(true);
+    expect(selectedPin?.element.querySelector('.bm-gpin-name')?.textContent).toBe(selected?.name);
+  });
+
+  it('renders the lifted .lbl.bm-map-lbl clouds at zoom 18.2 as before', async () => {
+    fakeMap.zoom = 18.2;
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    expect(liveMarkers(labelOf)[0]?.element.classList.contains('bm-map-lbl')).toBe(true);
+    expect(liveMarkers(gpinOf)).toHaveLength(0);
   });
 
   it('excludes a place label lifted completely above the viewport top', async () => {

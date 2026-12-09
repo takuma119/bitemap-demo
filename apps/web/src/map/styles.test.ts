@@ -2,7 +2,7 @@ import type { LayerSpecification } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 
 import { CAMERA_PRESETS } from './cameras';
-import { BUILDING_HEIGHT_FACTOR, buildMapStyle } from './styles';
+import { BUILDING_HEIGHT_EXPRESSION, BUILDING_HEIGHT_FACTOR, buildMapStyle } from './styles';
 
 function layers(style: ReturnType<typeof buildMapStyle>): LayerSpecification[] {
   return style.layers;
@@ -51,6 +51,21 @@ describe('buildMapStyle', () => {
       const height = paint(layer)['fill-extrusion-height'];
       expect(JSON.stringify(height)).toContain(String(BUILDING_HEIGHT_FACTOR));
       expect(BUILDING_HEIGHT_FACTOR).toBe(0.6);
+    }
+  });
+
+  it('flattens buildings to 0 at zoom 16.0 and reaches full toy height at zoom 16.8', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const layer = buildingLayer(buildMapStyle(mode));
+      expect(paint(layer)['fill-extrusion-height']).toEqual([
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        16.0,
+        0,
+        16.8,
+        BUILDING_HEIGHT_EXPRESSION,
+      ]);
     }
   });
 

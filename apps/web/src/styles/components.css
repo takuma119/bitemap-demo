@@ -4853,3 +4853,80 @@ button.pl-photo {
   display: block;
   flex: none;
 }
+
+/* 2D overview pins (zoom < 16.6): Google-style category badges with a
+   paper-haloed name, or a compact pin-only dot with no name. The entrance
+   animation runs on the inner wrapper: MapLibre positions the marker element
+   itself with an inline transform, which a root transform animation would
+   override. */
+@keyframes bm-pin-in {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.bm-gpin {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.bm-gpin-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  animation: bm-pin-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.bm-gpin-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c-card);
+  border: 2.5px solid var(--pin-c, #3a8d5c);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.bm-gpin-dot .fi {
+  width: 13px;
+  height: 13px;
+}
+.bm-gpin-name {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--c-ink);
+  white-space: nowrap;
+  text-shadow:
+    -1.5px -1.5px 0 var(--c-bg),
+    1.5px -1.5px 0 var(--c-bg),
+    -1.5px 1.5px 0 var(--c-bg),
+    1.5px 1.5px 0 var(--c-bg),
+    0 0 4px var(--c-bg);
+}
+.bm-gpin.pin-only .bm-gpin-mini {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--pin-c, #3a8d5c);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  display: block;
+}
+.bm-gpin.closed {
+  opacity: 0.6;
+}
+.bm-gpin.sel .bm-gpin-dot {
+  transform: scale(1.18);
+  box-shadow:
+    0 0 0 3px rgba(239, 100, 72, 0.35),
+    0 3px 8px rgba(0, 0, 0, 0.28);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-gpin-in {
+    animation: none;
+  }
+}

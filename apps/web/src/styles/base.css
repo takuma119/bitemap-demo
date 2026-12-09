@@ -2,17 +2,32 @@
    offset every screen by 8 px and shrink it below the 394 px phone width. */
 html,
 body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* App root: the v5 `.phone` surface rules without the 394x853 prototype frame. */
 .bm-app {
   position: relative;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   margin: 0 auto;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--c-bg);
   color: var(--c-ink);
   font-family: var(--f-ui);
@@ -61,6 +76,10 @@ body {
 .bm-app .ph-view {
   position: absolute;
   inset: 0;
+}
+.bm-app .pg-sc {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
 }
 /* Parity captures reproduce the prototype's phone frame. The home indicator is
    part of every reference shot but belongs to the OS on a real device, so the
