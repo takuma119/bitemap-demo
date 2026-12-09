@@ -170,6 +170,18 @@ function fakePointer(
   } as unknown as ReactPointerEvent<HTMLElement>;
 }
 
+function dispatchWindowPointer(
+  type: 'pointermove' | 'pointerup' | 'pointercancel',
+  x: number,
+  y: number,
+): void {
+  const event = new Event(type, { bubbles: true });
+  Object.assign(event, { pointerId: 7, clientX: x, clientY: y });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+}
+
 function setup(
   mode: SheetDragMode,
   extra: { downwardOnly?: boolean; canStartDrag?: () => boolean } = {},
@@ -387,6 +399,30 @@ describe('useSheetDrag hook', () => {
     expect(onPullUp).not.toHaveBeenCalled();
     expect(onPullDown).not.toHaveBeenCalled();
     expect(hook.result.current.offsetY).toBeNull();
+  });
+
+  it('tracks a fast swipe on window when the first move leaves the handle', () => {
+    const { hook, onPullUp, onPullDown } = setup('normal');
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+    // 120 px up delivered only to window, as when the first move of a fast
+    // swipe has already left the slim handle and no capture exists yet.
+    dispatchWindowPointer('pointermove', 0, 80);
+    expect(hook.result.current.isDragging).toBe(true);
+    expect(hook.result.current.offsetY).toBe(-120);
+    expect(capture.setPointerCapture).toHaveBeenCalledWith(7);
+    dispatchWindowPointer('pointerup', 0, 80);
+    expect(onPullUp).toHaveBeenCalledTimes(1);
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(capture.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(hook.result.current.offsetY).toBeNull();
+    // Window listeners are detached once the drag ends.
+    dispatchWindowPointer('pointermove', 0, 80);
+    dispatchWindowPointer('pointerup', 0, 80);
+    expect(onPullUp).toHaveBeenCalledTimes(1);
   });
 
   it('applies no transform or classes when disabled (parity)', () => {

@@ -12,6 +12,8 @@
  * pointer has moved vertically past the lock distance and the vertical axis
  * clearly dominates, so taps and horizontal swipes pass through untouched.
  * The synthetic click after a real drag is swallowed by `onClickCapture`.
+ * Move/up/cancel are also tracked on `window` from pointerdown, so a fast
+ * first swipe that leaves the slim handle before capture still locks.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
@@ -174,6 +176,23 @@ interface ActiveDrag {
   startY: number;
   locked: boolean;
   samples: PointerSample[];
+  /** Element that received pointerdown; capture target for window moves. */
+  element: HTMLElement | null;
+  /** Removes the window listeners attached on pointerdown. */
+  detachWindowListeners: (() => void) | null;
+  /** Native event last handled, so one physical event is not handled twice
+   * when it reaches both the React handler and the window listener. */
+  lastNativeEvent: unknown;
+}
+
+/** The pointer fields the drag logic needs, from React or window events. */
+interface DragPointerInput {
+  pointerId: number;
+  clientX: number;
+  clientY: number;
+  target: EventTarget | null;
+  currentTarget?: EventTarget | null;
+  nativeEvent?: unknown;
 }
 
 const NOOP = (): void => undefined;
@@ -220,6 +239,11 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
       if (suppressTimerRef.current !== undefined) {
         window.clearTimeout(suppressTimerRef.current);
       }
+      const drag = dragRef.current;
+      if (drag !== null) {
+        drag.detachWindowListeners?.();
+        dragRef.current = null;
+      }
     },
     [],
   );
@@ -234,14 +258,19 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
   }, []);
 
   const endDrag = useCallback(
-    (decide: boolean, event: ReactPointerEvent<HTMLElement>): void => {
+    (decide: boolean, event: DragPointerInput): void => {
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
+      const detachWindowListeners = drag.detachWindowListeners;
+      drag.detachWindowListeners = null;
       dragRef.current = null;
+      detachWindowListeners?.();
       setIsDragging(false);
       setOffsetY(null);
+      const captureElement =
+        drag.element ?? (event.currentTarget instanceof Element ? event.currentTarget : null);
       try {
-        event.currentTarget.releasePointerCapture?.(event.pointerId);
+        captureElement?.releasePointerCapture?.(event.pointerId);
       } catch {
         // Pointer already gone (cancelled): nothing to release.
       }
@@ -264,26 +293,15 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
     [armClickSuppression],
   );
 
-  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
-    const opts = optionsRef.current;
-    if (!(opts.enabled ?? true)) return;
-    if (event.button !== undefined && event.button > 0) return;
-    if (dragRef.current !== null) return;
-    if (opts.canStartDrag !== undefined && !opts.canStartDrag(event)) return;
-    const now = opts.now ?? defaultNow;
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      locked: false,
-      samples: [{ y: event.clientY, t: now() }],
-    };
-  }, []);
-
-  const onPointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLElement>): void => {
+  const handlePointerMove = useCallback(
+    (event: DragPointerInput): void => {
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
+      // The same physical event can reach both the React handler (on the
+      // element) and the window listener; handle it only once.
+      const nativeEvent: unknown = event.nativeEvent ?? event;
+      if (drag.lastNativeEvent !== null && drag.lastNativeEvent === nativeEvent) return;
+      drag.lastNativeEvent = nativeEvent;
       const opts = optionsRef.current;
       if (!(opts.enabled ?? true)) return;
       const now = opts.now ?? defaultNow;
@@ -294,13 +312,15 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
         if (opts.downwardOnly === true && dy <= 0) return;
         if (!isVerticalDragLock(dx, dy)) return;
         drag.locked = true;
-        measureCollapsedOffset(event.target);
+        measureCollapsedOffset(drag.element ?? event.target);
         collapsedOffsetRef.current = opts.collapsedOffsetPx ?? collapsedOffsetRef.current;
         setIsDragging(true);
         // Capture only now: capturing on pointerdown would retarget the
         // click of a plain tap away from the button under the finger.
+        const captureElement =
+          drag.element ?? (event.currentTarget instanceof Element ? event.currentTarget : null);
         try {
-          event.currentTarget.setPointerCapture?.(event.pointerId);
+          captureElement?.setPointerCapture?.(event.pointerId);
         } catch {
           // Inactive pointer: moves simply stop reaching this element.
         }
@@ -310,6 +330,60 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
       setOffsetY(dragOffset(base, dy, bounds));
     },
     [measureCollapsedOffset],
+  );
+
+  const onPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>): void => {
+      const opts = optionsRef.current;
+      if (!(opts.enabled ?? true)) return;
+      if (event.button !== undefined && event.button > 0) return;
+      if (dragRef.current !== null) return;
+      if (opts.canStartDrag !== undefined && !opts.canStartDrag(event)) return;
+      const now = opts.now ?? defaultNow;
+      dragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        locked: false,
+        samples: [{ y: event.clientY, t: now() }],
+        element: event.currentTarget,
+        detachWindowListeners: null,
+        lastNativeEvent: null,
+      };
+      // Track on window from the first move: a fast swipe can leave the
+      // slim handle (before any capture) on its very first move, so the
+      // element handlers alone would never see that move. The dragProps
+      // handlers stay for captured/targeted moves; the native-event guard
+      // in handlePointerMove and the cleared dragRef in endDrag keep one
+      // physical event from being handled twice.
+      if (typeof window !== 'undefined') {
+        const onWindowPointerMove = (windowEvent: PointerEvent): void => {
+          handlePointerMove(windowEvent);
+        };
+        const onWindowPointerUp = (windowEvent: PointerEvent): void => {
+          endDrag(true, windowEvent);
+        };
+        const onWindowPointerCancel = (windowEvent: PointerEvent): void => {
+          endDrag(false, windowEvent);
+        };
+        window.addEventListener('pointermove', onWindowPointerMove);
+        window.addEventListener('pointerup', onWindowPointerUp);
+        window.addEventListener('pointercancel', onWindowPointerCancel);
+        dragRef.current.detachWindowListeners = (): void => {
+          window.removeEventListener('pointermove', onWindowPointerMove);
+          window.removeEventListener('pointerup', onWindowPointerUp);
+          window.removeEventListener('pointercancel', onWindowPointerCancel);
+        };
+      }
+    },
+    [endDrag, handlePointerMove],
+  );
+
+  const onPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>): void => {
+      handlePointerMove(event);
+    },
+    [handlePointerMove],
   );
 
   const onPointerUp = useCallback(
