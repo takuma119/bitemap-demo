@@ -303,6 +303,17 @@ export function SettingsScreen() {
             go: 'safety',
             sky: true,
           },
+          ...(session.data?.role === 'admin'
+            ? [
+                {
+                  icon: 'gear' as const,
+                  title: '管理',
+                  subtitle: '檢舉佇列、使用者與店家管理',
+                  go: 'admin',
+                  sky: true,
+                },
+              ]
+            : []),
           {
             icon: 'phone' as const,
             title: '手機號碼',

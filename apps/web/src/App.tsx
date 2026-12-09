@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { ComponentType } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
 import type { RouteObject } from 'react-router';
@@ -6,6 +7,7 @@ import './styles';
 import { ScreenFrame } from './app/ScreenFrame';
 import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
+import { setUnauthorizedHandler } from './lib/providers';
 import { MapHost } from './map/MapHost';
 import { PendingQrAdd } from './screens/friends';
 import { LevelUpWatcher } from './screens/me';
@@ -76,6 +78,15 @@ if (import.meta.env.DEV) {
 const router = createBrowserRouter(routes);
 
 export function App() {
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (!router.state.location.pathname.startsWith('/onboard-')) {
+        void router.navigate('/onboard-phone', { replace: true });
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   return (
     <ThemeProvider>
       <OnboardingProvider>

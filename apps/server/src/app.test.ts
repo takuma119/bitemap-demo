@@ -51,6 +51,24 @@ describe('buildApp', () => {
     expect(response.statusCode).toBe(404);
   });
 
+  it('does not serve /api/dev/role or /api/dev/seed-moderation without DEV_AUTH', async () => {
+    app = buildApp({ nodeEnv: 'test' });
+
+    const roleRes = await app.inject({
+      method: 'POST',
+      url: '/api/dev/role',
+      payload: { userId: 'u1', role: 'admin' },
+    });
+    expect(roleRes.statusCode).toBe(404);
+
+    const seedRes = await app.inject({
+      method: 'POST',
+      url: '/api/dev/seed-moderation',
+      payload: { userId: 'u1', placeId: 'p1' },
+    });
+    expect(seedRes.statusCode).toBe(404);
+  });
+
   it('empties the presence store through /api/dev/presence/reset', async () => {
     const base = createFakeClock(1_800_000_000_000);
     app = buildApp({

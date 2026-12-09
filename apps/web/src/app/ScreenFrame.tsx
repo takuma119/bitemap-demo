@@ -2,6 +2,7 @@ import { Component, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { AdminScreen } from '../screens/admin';
 import { CHAT_SCREENS } from '../screens/chat';
 import { FRIENDS_SCREENS } from '../screens/friends';
 import { CommentsListScreen } from '../screens/map/CommentsListScreen';
@@ -119,6 +120,13 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
     return (
       <ScreenBoundary>
         <NotificationsScreen />
+      </ScreenBoundary>
+    );
+  }
+  if (screen.id === 'admin') {
+    return (
+      <ScreenBoundary>
+        <AdminScreen />
       </ScreenBoundary>
     );
   }

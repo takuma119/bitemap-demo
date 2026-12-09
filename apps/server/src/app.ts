@@ -458,6 +458,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       clock,
       sms,
       presence,
+      media,
       push: opts.push ?? null,
     });
   }
@@ -528,6 +529,7 @@ interface DevRouteDeps {
   clock: OffsetClock;
   sms: SmsAdapter;
   presence: PresenceStore;
+  media: MediaStore;
   push: PushTransport | null;
 }
 
@@ -729,6 +731,78 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
     return { ok: true };
   });
 
+  app.post('/api/dev/role', (req, reply) => {
+    const body = z
+      .object({
+        userId: z.string().min(1),
+        role: z.enum(['admin', 'user']),
+      })
+      .parse(req.body);
+    const result = deps.h.sqlite
+      .prepare('UPDATE users SET role = ? WHERE id = ?')
+      .run(body.role, body.userId);
+    if (result.changes === 0) {
+      return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Unknown user' });
+    }
+    return { ok: true, userId: body.userId, role: body.role };
+  });
+
+  // Minimal 1x1 lossless WebP for dev moderation seeding.
+  const TINY_WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
+
+  app.post('/api/dev/seed-moderation', async (req) => {
+    const body = z
+      .object({
+        userId: z.string().min(1),
+        placeId: z.string().min(1),
+        reporterId: z.string().min(1).optional(),
+        comment: z.string().min(1).max(200).optional(),
+      })
+      .parse(req.body);
+    const now = Math.trunc(deps.clock.now());
+    const ids = createRuntimeIds(deps.clock);
+    const visitId = ids.next();
+    const photoId = ids.next();
+    const fileName = `${photoId}.webp`;
+    const commentText = body.comment ?? '測試留言';
+
+    const day = taipeiDay(now);
+    deps.h.sqlite
+      .prepare(
+        `INSERT INTO visits (
+           id, user_id, place_id, visit_day, arrived_at, pressed_at, counted_at,
+           status, method, comment, comment_at, comment_hidden, spoofed, is_mock, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'counted', 'manual', ?, ?, 0, 0, 0, ?)`,
+      )
+      .run(visitId, body.userId, body.placeId, day, now, now, now, commentText, now, now);
+
+    deps.h.sqlite
+      .prepare(
+        `INSERT INTO place_photos (id, place_id, user_id, source, path, width, height, bytes, status, created_at)
+         VALUES (?, ?, ?, 'user', ?, 1, 1, ?, 'visible', ?)`,
+      )
+      .run(photoId, body.placeId, body.userId, fileName, TINY_WEBP.length, now);
+
+    await deps.media.put(fileName, TINY_WEBP);
+
+    if (body.reporterId !== undefined) {
+      deps.h.sqlite
+        .prepare(
+          `INSERT INTO reports (id, reporter_id, target_user_id, target_kind, target_id, reason, status, created_at)
+           VALUES (?, ?, ?, 'photo', ?, 'inappropriate', 'open', ?)`,
+        )
+        .run(ids.next(), body.reporterId, body.userId, photoId, now);
+      deps.h.sqlite
+        .prepare(
+          `INSERT INTO reports (id, reporter_id, target_user_id, target_kind, target_id, reason, status, created_at)
+           VALUES (?, ?, ?, 'comment', ?, 'inappropriate', 'open', ?)`,
+        )
+        .run(ids.next(), body.reporterId, body.userId, visitId, now + 1);
+    }
+
+    return { visitId, photoId };
+  });
+
   if (deps.push instanceof FakePushTransport) {
     const fakePush = deps.push;
     app.get('/api/dev/push-log', () => fakePush.sent);
@@ -739,7 +813,7 @@ function registerDevRoutes(app: FastifyInstance, deps: DevRouteDeps): void {
   }
 
   app.log.warn(
-    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop, /api/dev/befriend and /api/dev/grant are enabled',
+    'DEV_AUTH=1: /api/dev/session, /api/dev/clock, /api/dev/presence/reset, /api/dev/emit, /api/dev/drop, /api/dev/befriend, /api/dev/grant, /api/dev/role and /api/dev/seed-moderation are enabled',
   );
 }
 
