@@ -31,8 +31,8 @@ async function render(svg, size, filename) {
   console.log(`generated ${filename} (${size}x${size})`);
 }
 
-// Maskable: shrink only the hero group (pin + sparkle) into Android's 80%
-// adaptive safe zone; the map background stays full-bleed.
+// Maskable: shrink only the hero group (pin) into Android's 80%
+// adaptive safe zone; the coral background stays full-bleed.
 const HERO_OPEN_TAG = '<g id="bm-hero">';
 const HERO_MASKABLE_TAG =
   '<g id="bm-hero" transform="translate(256 256) scale(0.8) translate(-256 -256)">';
@@ -42,18 +42,17 @@ if (!brandSvg.includes(HERO_OPEN_TAG)) {
 const maskableSvg = brandSvg.replace(HERO_OPEN_TAG, HERO_MASKABLE_TAG);
 
 // Notification badge: monochrome white bitten-pin silhouette on a
-// transparent background, with a hollow circular centre cutout.
+// transparent background, with a hollow circular centre cutout and a
+// single clean bite (same silhouette as brand-icon.svg).
 const BADGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
     <mask id="bm-badge-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
       <rect width="512" height="512" fill="#FFFFFF" />
-      <circle cx="350" cy="104" r="29" fill="#000000" />
-      <circle cx="381" cy="143" r="37" fill="#000000" />
-      <circle cx="390" cy="190" r="26" fill="#000000" />
-      <circle cx="256" cy="218" r="38" fill="#000000" />
+      <circle cx="372" cy="142" r="62" fill="#000000" />
+      <circle cx="256" cy="218" r="50" fill="#000000" />
     </mask>
   </defs>
-  <path d="M 256 76 C 175 76 112 139 112 218 C 112 292 178 358 242 422 C 250 430 262 430 270 422 C 334 358 400 292 400 218 C 400 139 337 76 256 76 Z" fill="#FFFFFF" mask="url(#bm-badge-mask)" />
+  <path d="M 256 90 C 185.3 90 128 147.3 128 218 C 128 294 218 386 247.5 415.5 C 252.2 420.2 259.8 420.2 264.5 415.5 C 294 386 384 294 384 218 C 384 147.3 326.7 90 256 90 Z" fill="#FFFFFF" mask="url(#bm-badge-mask)" />
 </svg>`;
 
 await render(brandSvg, 192, 'icon-192.png');
