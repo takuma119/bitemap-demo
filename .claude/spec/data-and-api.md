@@ -160,12 +160,14 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 
 **notifications**
 - `list({cursor})` · `markRead({ids} | {all:true})` · `pushSubscribe({subscription})` · `pushUnsubscribe({endpoint})` U
+- As built (WP6.1): items carry `href` (deep link); `markRead` → `{unread}`; `pushSubscribe` upserts by endpoint (reassigns another user's endpoint; ≤ 10 per user, oldest dropped); `pushConfig()` P → `{publicKey | null}`. Shapes: `packages/shared/src/notifications-api.ts`. `conversations.get` is U/G (WP6.4; same membership gate as `messages`).
 
 **demo** (any signed-in user while `MOCK_WORLD=on`; `rules.md` §18)
 - `get()` → `{available, on, lat, lng, spotName, clockSpeed, spots[]}` (WP2.8) · `setLocation({on, spotId? | lat,lng})` · `setClockSpeed({x: 1|16})`. The joystick runs client-side: it moves the spoofed position and sends normal `presence.update` fixes flagged `spoofed`.
 
 **admin** (A)
 - `reports.queue/resolve` · `users.ban/unban` · `places.update/hide/restore/merge` · `photos.hide/restore` · `comments.hide/restore` · `edits.release` (held edits) · `stats.rebuild` · `mock.status` (mock vs real counts, driver state)
+- As built (WP6.7): `reports.queue` (open place and social reports grouped by target, keyset pages) · `reports.resolve({targetKind, targetId, action: dismiss|actioned})` · `users.list({q?, status?})` / `ban({userId, reason?})` / `unban` · `places.hide/restore/merge/duplicates` · `photos.hide/restore` · `comments.hide/restore({visitId})` · `mock.status`. Not built: `places.update`, `edits.release`, `stats.rebuild`. Shapes and `ADMIN_ERRORS`: `packages/shared/src/admin-api.ts`. UI: `/admin` (tabs 檢舉 / 使用者 / 店家 / 示範資料), linked from 設定 for admins only. DEV_AUTH-only helpers: `POST /api/dev/role`, `POST /api/dev/seed-moderation`, `GET/DELETE /api/dev/push-log`.
 
 ## 3. Realtime events
 

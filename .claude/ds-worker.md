@@ -166,3 +166,9 @@ You are building BiteMap, a real app made from the approved v5 prototype, **from
 - Test writers: verify a generated test input actually carries the property under test. sharp's `withExif({IFD0:{Orientation:'6'}})` produced orientation 1; use `.withMetadata({ orientation: 6 })` for an oriented fixture, and assert the fixture's own metadata first.
 - Strangers see a fix only ≥ 10 min old (`rules.md` §3.2): tests that expect ghosts must record fixes at `now − 11 min` with a mutable clock, then snapshot at `now`.
 - `nav.route` coordinates stay out of logs via `PRIVATE_TRPC_PROCEDURES` in `apps/server/src/app.ts`; add any new query that takes coordinates there.
+
+## Known pitfalls (Phase 6)
+
+- Never run a long command (the full verify, `pnpm e2e`, full vitest suites) as a background task and then wait on it. Run e2e in the FOREGROUND, one spec at a time, `--workers=1`. Two Phase 6 workers timed out while waiting on a background verify; its Playwright servers kept the e2e ports, so the launcher's own verify failed with "port already used". The launcher runs the full verify after you finish; you don't need to.
+- Frozen-test writers: read each procedure's zod input/output in `packages/shared/src/*-api.ts` before calling it (`places.search` returns `{places, cuisines, locations}`; `places.photos`/`places.comments` take `{id}`; `places.photos` returns a plain array). WP6.7's frozen tests had to be fixed by the lead for these.
+- Security headers, CSP and the Origin check live in `apps/server/src/app.ts` hooks (WP6.4). A new external host (tiles, fonts) must be added to the CSP origins, or the browser blocks it and e2e fails on console errors. `/api/dev/*` is exempt from the Origin check (DEV_AUTH only).
