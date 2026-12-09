@@ -10,7 +10,7 @@ const t = initTRPC.context<Context>().create({
     ping: { enabled: true, intervalMs: SSE_PING_MS },
     client: { reconnectAfterInactivityMs: SSE_RECONNECT_INACTIVE_MS },
   },
-  errorFormatter({ shape, error }) {
+  errorFormatter({ shape, error, ctx }) {
     const cause = error.cause;
     if (cause instanceof AuthError) {
       const auth: Record<string, string | number> = { code: cause.code };
@@ -20,6 +20,17 @@ const t = initTRPC.context<Context>().create({
       (shape.data as Record<string, unknown>).auth = auth;
     } else if (cause instanceof FriendSearchLimitError) {
       (shape.data as Record<string, unknown>).retryAt = cause.retryAt;
+    }
+    if (ctx?.nodeEnv === 'production') {
+      const data = shape.data as Record<string, unknown>;
+      delete data.stack;
+      if (error.code === 'INTERNAL_SERVER_ERROR') {
+        ctx.req.log.error({ err: error.cause ?? error, path: data.path }, 'tRPC internal error');
+        return {
+          ...shape,
+          message: '伺服器發生錯誤',
+        };
+      }
     }
     return shape;
   },

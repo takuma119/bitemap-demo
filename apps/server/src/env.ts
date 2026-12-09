@@ -1,3 +1,4 @@
+import { MAP_TILE_ORIGINS } from '@bitemap/shared';
 import { z } from 'zod';
 
 import { DEV_OTP_PEPPER } from './auth/otp';
@@ -56,6 +57,8 @@ const envSchema = z.object({
   VAPID_PRIVATE_KEY: optionalString(),
   VAPID_SUBJECT: optionalString().default('mailto:admin@bitemap.invalid'),
   PUSH_TRANSPORT: z.enum(['webpush', 'fake', 'off']).optional(),
+  /** Comma-separated tile origins allowed in CSP; defaults to `MAP_TILE_ORIGINS`. */
+  MAP_TILE_ORIGINS: optionalString(),
 });
 
 export interface Env {
@@ -80,6 +83,7 @@ export interface Env {
   VAPID_PRIVATE_KEY: string | null;
   VAPID_SUBJECT: string;
   PUSH_TRANSPORT: 'webpush' | 'fake' | 'off';
+  MAP_TILE_ORIGINS: string[];
 }
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -124,5 +128,11 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     VAPID_PRIVATE_KEY: value.VAPID_PRIVATE_KEY ?? null,
     VAPID_SUBJECT: value.VAPID_SUBJECT ?? 'mailto:admin@bitemap.invalid',
     PUSH_TRANSPORT: pushTransport,
+    MAP_TILE_ORIGINS:
+      value.MAP_TILE_ORIGINS === undefined
+        ? [...MAP_TILE_ORIGINS]
+        : value.MAP_TILE_ORIGINS.split(',')
+            .map((origin) => origin.trim())
+            .filter(Boolean),
   };
 }

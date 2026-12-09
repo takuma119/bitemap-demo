@@ -335,7 +335,14 @@ export const safetyRouter = router({
           targetId = resolved.userId;
           targetUserId = resolved.userId;
         } else if (input.targetKind === 'user') {
-          targetUserId = targetId ?? null;
+          if (targetId === undefined) throw USER_NOT_FOUND();
+          const target = ctx.h.db
+            .select({ id: users.id, status: users.status })
+            .from(users)
+            .where(eq(users.id, targetId))
+            .get();
+          if (target === undefined || target.status === 'deleted') throw USER_NOT_FOUND();
+          targetUserId = target.id;
         } else if (input.targetKind === 'message') {
           if (targetId === undefined) throw MESSAGE_NOT_FOUND();
           const message = ctx.h.db

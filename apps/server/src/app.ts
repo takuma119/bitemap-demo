@@ -6,6 +6,7 @@ import {
   AUTH_IP_BURST_WINDOW_MS,
   FRIEND_SEARCH_IP_MAX,
   FRIEND_SEARCH_IP_WINDOW_MS,
+  MAP_TILE_ORIGINS,
   MEDIA_CACHE_MAX_AGE_S,
   normalizePhone,
   PHOTO_CONTENT_TYPES,
@@ -115,6 +116,8 @@ export interface BuildAppOptions {
   push?: PushTransport | null;
   /** VAPID public key for `notifications.pushConfig`; defaults to `null`. */
   vapidPublicKey?: string | null;
+  /** Tile origins allowed in Content-Security-Policy; defaults to `MAP_TILE_ORIGINS`. */
+  mapTileOrigins?: readonly string[];
 }
 
 declare module 'fastify' {
@@ -152,7 +155,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const hub = new EventHub({ clock });
   const presence = new PresenceStore({ clock });
   const friendSearch = new FriendSearchLimiter({ clock });
-  const sms = opts.sms ?? new DevSmsAdapter({ clock });
+  const sms = opts.sms ?? new DevSmsAdapter({ clock, nodeEnv });
   const otpPepper = opts.otpPepper ?? DEV_OTP_PEPPER;
   const otpFixedCode = opts.otpFixedCode ?? null;
   const keys = deriveAppKeys(opts.appSecret ?? DEV_APP_SECRET);
@@ -295,11 +298,51 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     }),
   });
 
+  const tileOrigins = (opts.mapTileOrigins ?? MAP_TILE_ORIGINS).join(' ');
+  const cspHeader = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob:${tileOrigins ? ` ${tileOrigins}` : ''}`,
+    "font-src 'self' data:",
+    `connect-src 'self'${tileOrigins ? ` ${tileOrigins}` : ''}`,
+    "worker-src 'self' blob:",
+    'child-src blob:',
+    "manifest-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; ');
+
+  app.addHook('onSend', (_req, reply, payload, done) => {
+    void reply
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'strict-origin-when-cross-origin')
+      .header('X-Frame-Options', 'DENY')
+      .header(
+        'Permissions-Policy',
+        'geolocation=(self), camera=(self), microphone=(), payment=(), usb=()',
+      )
+      .header('Cross-Origin-Opener-Policy', 'same-origin')
+      .header('Content-Security-Policy', cspHeader);
+    if (cookieSecure) {
+      void reply.header('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    }
+    done(null, payload);
+  });
+
   app.addHook('onRequest', async (req, reply) => {
     const path = (req.url.split('?')[0] ?? '').trim();
 
-    // Mutations must carry a same-origin Origin; missing is as bad as wrong.
-    if (req.method === 'POST' && path.startsWith('/api/trpc')) {
+    // Non-GET/HEAD requests under /api/ must carry a same-origin Origin; missing
+    // is as bad as wrong. /api/dev/* is exempt (registered only with DEV_AUTH=1).
+    if (
+      req.method !== 'GET' &&
+      req.method !== 'HEAD' &&
+      (path === '/api' || path.startsWith('/api/')) &&
+      !path.startsWith('/api/dev/')
+    ) {
       const origin = req.headers.origin;
       if (origin === undefined || !sameOrigin(origin, req.headers.host)) {
         return reply
@@ -490,6 +533,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         otpPepper,
         otpFixedCode,
         cookieSecure,
+        nodeEnv,
       }),
     },
   });
@@ -507,7 +551,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     });
   }
 
-  app.setErrorHandler((error, _req, reply) => {
+  app.setErrorHandler((error, req, reply) => {
     if (error instanceof z.ZodError) {
       void reply
         .code(400)
@@ -515,6 +559,17 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       return;
     }
     const statusCode = (error as { statusCode?: number }).statusCode ?? 500;
+    if (statusCode >= 500) {
+      req.log.error({ err: error }, 'request error');
+      if (nodeEnv === 'production') {
+        void reply.code(statusCode).send({
+          statusCode,
+          error: 'Internal Server Error',
+          message: '伺服器發生錯誤',
+        });
+        return;
+      }
+    }
     void reply.code(statusCode).send(error);
   });
 
@@ -836,6 +891,8 @@ function registerSpaRoutes(app: FastifyInstance, webDist: string): void {
       req.method !== 'GET' ||
       path === '/api' ||
       path.startsWith('/api/') ||
+      path === '/media' ||
+      path.startsWith('/media/') ||
       path === '/healthz'
     ) {
       void reply.code(404).send({
@@ -850,32 +907,7 @@ function registerSpaRoutes(app: FastifyInstance, webDist: string): void {
   });
 }
 
-/** tRPC procedures whose query strings may carry a coordinate or a phone number. */
-const PRIVATE_TRPC_PROCEDURES = [
-  'presence',
-  'towns.nearest',
-  'places.forMap',
-  'places.nearby',
-  'places.get',
-  'places.picks',
-  'places.search',
-  'people',
-  'friends.search',
-  'nav.route',
-  'notifications.pushSubscribe',
-  'notifications.pushUnsubscribe',
-] as const;
-
 const TRPC_PATH_PREFIX = '/api/trpc/';
-
-/** True when a tRPC path (single call or comma-separated batch) touches a private procedure. */
-function isPrivateTrpcPath(path: string): boolean {
-  if (!path.startsWith(TRPC_PATH_PREFIX)) return false;
-  const procedures = path.slice(TRPC_PATH_PREFIX.length).split(',');
-  return procedures.some((procedure) =>
-    PRIVATE_TRPC_PROCEDURES.some((name) => procedure.startsWith(name)),
-  );
-}
 
 /** pino redaction paths for credentials and coordinate fields. */
 const REDACT_PATHS = [
@@ -895,13 +927,17 @@ interface SerializableRequest {
   headers?: Record<string, unknown>;
 }
 
-/** Strips the query string from tRPC calls that can carry PII. */
+/** Strips the `input` query parameter from every `/api/trpc/*` URL (keeping `batch=1`, etc.). */
 export function sanitizeRequestUrl(url: string | undefined): string | undefined {
   if (url === undefined) return undefined;
   const queryAt = url.indexOf('?');
   if (queryAt === -1) return url;
   const path = url.slice(0, queryAt);
-  return isPrivateTrpcPath(path) ? path : url;
+  if (!path.startsWith(TRPC_PATH_PREFIX)) return url;
+  const params = new URLSearchParams(url.slice(queryAt + 1));
+  params.delete('input');
+  const rest = params.toString();
+  return rest.length > 0 ? `${path}?${rest}` : path;
 }
 
 /** Custom `req` serializer: method/path/host only, with private queries removed. */

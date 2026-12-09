@@ -768,3 +768,7 @@ export const DELETED_HANDLE_PREFIX = 'deleted';
 export const DELETED_HANDLE_RANDOM_CHARS = 12;
 /** A demo position snaps to the nearest town spot within this distance, in metres. */
 export const DEMO_SPOT_NEAR_RADIUS_M = 50;
+
+// Map / CSP
+/** Default vector-tile origins allowed by the map style and Content-Security-Policy. */
+export const MAP_TILE_ORIGINS = ['https://tiles.openfreemap.org'] as const;

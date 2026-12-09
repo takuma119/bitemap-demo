@@ -217,11 +217,11 @@ describe('PresenceStore clear', () => {
 });
 
 describe('sanitizeRequestUrl', () => {
-  it('strips the query string from batched calls that carry coordinates', () => {
+  it('strips the input query from batched calls that carry coordinates', () => {
     const batched =
       '/api/trpc/me.whoami,places.forMap?batch=1&input=%7B%221%22%3A%7B%22lat%22%3A24.957%2C%22lng%22%3A121.240%7D%7D';
     const sanitized = sanitizeRequestUrl(batched);
-    expect(sanitized).toBe('/api/trpc/me.whoami,places.forMap');
+    expect(sanitized).toBe('/api/trpc/me.whoami,places.forMap?batch=1');
     expect(sanitized).not.toContain('lat');
     expect(sanitized).not.toContain('lng');
   });
@@ -230,16 +230,16 @@ describe('sanitizeRequestUrl', () => {
     const search =
       '/api/trpc/friends.search?batch=1&input=%7B%220%22%3A%7B%22q%22%3A%220912345678%22%7D%7D';
     const sanitized = sanitizeRequestUrl(search);
-    expect(sanitized).toBe('/api/trpc/friends.search');
+    expect(sanitized).toBe('/api/trpc/friends.search?batch=1');
     expect(sanitized).not.toContain('0912345678');
   });
 
-  it('strips the query from both people procedures', () => {
+  it('strips input= from every tRPC procedure', () => {
     expect(sanitizeRequestUrl('/api/trpc/people.ghost?input=%7B%7D')).toBe(
       '/api/trpc/people.ghost',
     );
     expect(sanitizeRequestUrl('/api/trpc/friends.list?input=%7B%7D')).toBe(
-      '/api/trpc/friends.list?input=%7B%7D',
+      '/api/trpc/friends.list',
     );
   });
 });

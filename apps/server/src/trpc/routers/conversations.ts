@@ -313,7 +313,7 @@ export const conversationsRouter = router({
       };
     }),
 
-  get: userProcedure
+  get: guestOrUserProcedure
     .input(conversationGetInput)
     .output(conversationGetOutput)
     .query(({ ctx, input }) => {
@@ -332,9 +332,10 @@ export const conversationsRouter = router({
         kind: conversation.kind,
         title: titleFor(ctx.h, visible),
         peer: peerId === null ? null : friendUserFor(ctx.h, peerId),
-        newConnection: newConnectionFor(ctx.h, conversation, userId, peerId, now),
+        newConnection:
+          userId === null ? false : newConnectionFor(ctx.h, conversation, userId, peerId, now),
         showSafetyTip,
-        plan: peerId === null ? null : findPlan(ctx.h, userId, peerId, now),
+        plan: userId === null || peerId === null ? null : findPlan(ctx.h, userId, peerId, now),
         muted: member.muted,
         lastReadMessageId: member.lastReadMessageId,
       };

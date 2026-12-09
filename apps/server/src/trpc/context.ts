@@ -72,6 +72,7 @@ export interface Context {
   otpPepper?: string;
   otpFixedCode?: string | null;
   cookieSecure?: boolean;
+  nodeEnv?: 'development' | 'test' | 'production';
 }
 
 export interface CreateContextDeps {
@@ -99,6 +100,7 @@ export interface CreateContextDeps {
   otpPepper: string;
   otpFixedCode: string | null;
   cookieSecure: boolean;
+  nodeEnv?: 'development' | 'test' | 'production';
 }
 
 /** Builds the Fastify adapter's `createContext` for a session store and hub. */
@@ -142,6 +144,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       otpPepper: deps.otpPepper,
       otpFixedCode: deps.otpFixedCode,
       cookieSecure: deps.cookieSecure,
+      nodeEnv: deps.nodeEnv,
     };
   };
 }

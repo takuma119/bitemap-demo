@@ -39,6 +39,7 @@ migrateDb(db);
 
 const sms = new DevSmsAdapter({
   clock,
+  nodeEnv: env.NODE_ENV,
   log: (line) => process.stdout.write(`${line}\n`),
 });
 
@@ -73,7 +74,14 @@ const app = buildApp({
   routing: env.ROUTING_PROVIDER === 'osrm' ? new OsrmFootProvider() : new FakeRoutingProvider(),
   push,
   vapidPublicKey: env.VAPID_PUBLIC_KEY,
+  mapTileOrigins: env.MAP_TILE_ORIGINS,
 });
+
+if (env.NODE_ENV === 'production' && env.SMS_PROVIDER === 'dev' && env.OTP_FIXED_CODE === null) {
+  app.log.warn(
+    'SMS_PROVIDER=dev without OTP_FIXED_CODE in production: sign-in cannot work without a real SMS provider or a fixed demo code',
+  );
+}
 
 let closing = false;
 

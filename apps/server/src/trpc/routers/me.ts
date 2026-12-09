@@ -568,6 +568,7 @@ export const meRouter = router({
     }
     const token = readCookie(ctx.req.headers.cookie, SESSION_COOKIE);
     if (token !== undefined) ctx.sessions?.delete(token);
+    ctx.hub.dropUser(ctx.userId);
     ctx.res.setCookie(SESSION_COOKIE, '', {
       ...sessionCookieOptions(ctx.cookieSecure ?? false),
       maxAge: 0,

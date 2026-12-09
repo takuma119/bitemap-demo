@@ -4,6 +4,7 @@
  * OpenFreeMap's OpenMapTiles vector schema; the tile URL stays configurable so
  * the app never hard-codes a vendor in a test.
  */
+import { MAP_TILE_ORIGINS } from '@bitemap/shared';
 import type { ExpressionSpecification, FilterSpecification, StyleSpecification } from 'maplibre-gl';
 
 export type MapStyleMode = 'light' | 'dark';
@@ -28,7 +29,7 @@ export const BUILDING_HEIGHT_EXPRESSION: ExpressionSpecification = [
 /** OpenFreeMap planet endpoint, overridable through Vite env. */
 export const DEFAULT_TILE_SOURCE_URL =
   (import.meta.env.VITE_TILE_SOURCE_URL as string | undefined) ??
-  'https://tiles.openfreemap.org/planet';
+  `${MAP_TILE_ORIGINS[0] ?? 'https://tiles.openfreemap.org'}/planet`;
 
 /** CJK labels are drawn from the local system font; no CJK glyph downloads. */
 export const MAP_LOCAL_IDEOGRAPH_FONT =

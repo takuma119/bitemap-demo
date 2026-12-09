@@ -22,16 +22,26 @@ export class DevSmsAdapter implements SmsAdapter {
   readonly sent: DevSmsRecord[] = [];
   private readonly clock: Clock;
   private readonly log: (line: string) => void;
+  private readonly nodeEnv: 'development' | 'test' | 'production';
 
-  constructor(opts: { clock: Clock; log?: (line: string) => void }) {
+  constructor(opts: {
+    clock: Clock;
+    log?: (line: string) => void;
+    nodeEnv?: 'development' | 'test' | 'production';
+  }) {
     this.clock = opts.clock;
     this.log = opts.log ?? (() => undefined);
+    this.nodeEnv = opts.nodeEnv ?? 'development';
   }
 
   sendOtp(toE164: string, code: string): Promise<void> {
     this.sent.push({ to: toE164, code, at: this.clock.now() });
     if (this.sent.length > DEV_SMS_MAX_RECORDS) this.sent.shift();
-    this.log(`[sms:dev] OTP for ${maskPhone(toE164)} is ${code}`);
+    if (this.nodeEnv === 'production') {
+      this.log(`[sms:dev] OTP sent to ${maskPhone(toE164)}`);
+    } else {
+      this.log(`[sms:dev] OTP for ${maskPhone(toE164)} is ${code}`);
+    }
     return Promise.resolve();
   }
 
