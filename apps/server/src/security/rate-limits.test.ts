@@ -16,6 +16,7 @@ import {
   PRESENCE_UPDATE_MIN_INTERVAL_MS,
   REPORTS_DAILY_LIMIT,
   STRANGER_DELAY_MS,
+  intentUntilOptions,
   taipeiDay,
 } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -211,6 +212,16 @@ describe('WP6.4 rate limits', () => {
 
     rig.clock.advance(STRANGER_DELAY_MS + 60_000);
     const day = taipeiDay(rig.clock.now());
+    const untilAt = intentUntilOptions(rig.clock.now())[0];
+    for (const t of targets) {
+      const intentRes = await trpcMutate(
+        rig.app,
+        'intents.upsert',
+        { foodKey: 'ramen', untilAt, seats: 2, audience: 'nearby' },
+        { cookie: t.cookie },
+      );
+      expect(intentRes.statusCode, 'setup target intent').toBe(200);
+    }
 
     for (let i = 0; i < MESSAGE_REQUEST_DAILY_LIMIT; i++) {
       const target = targets[i];
@@ -459,7 +470,13 @@ describe('WP6.4 rate limits', () => {
       expect(res.statusCode, `batched OTP #${i + 1}`).not.toBe(429);
     }
 
-    // Next call with yet another X-Forwarded-For must still be rate-limited (429).
+    const smsCountBefore = rig.sms.sent.length;
+    const otpCountBefore = (
+      rig.h.sqlite.prepare('SELECT COUNT(*) AS n FROM otp_codes').get() as { n: number }
+    ).n;
+
+    // Next call with yet another X-Forwarded-For must still be rate-limited:
+    // either HTTP 429 overall or HTTP 207 whose auth.requestOtp item carries TOO_MANY_REQUESTS.
     const over = await rig.app.inject({
       method: 'POST',
       url: '/api/trpc/auth.requestOtp,auth.verifyOtp?batch=1',
@@ -471,6 +488,17 @@ describe('WP6.4 rate limits', () => {
       },
       payload: { '0': { phone: '0913999999' }, '1': { phone: '0913999999', code: '000000' } },
     });
-    expect(over.statusCode).toBe(429);
+    if (over.statusCode === 207) {
+      const items = JSON.parse(over.body) as Array<{ error?: { data?: { code?: string } } }>;
+      expect(items[0]?.error?.data?.code).toBe('TOO_MANY_REQUESTS');
+    } else {
+      expect(over.statusCode).toBe(429);
+    }
+    expect(rig.sms.sent.length).toBe(smsCountBefore);
+    expect(rig.sms.lastCodeFor('+886913999999')).toBeNull();
+    const otpCountAfter = (
+      rig.h.sqlite.prepare('SELECT COUNT(*) AS n FROM otp_codes').get() as { n: number }
+    ).n;
+    expect(otpCountAfter).toBe(otpCountBefore);
   });
 });

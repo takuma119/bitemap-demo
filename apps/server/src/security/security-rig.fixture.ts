@@ -301,7 +301,7 @@ export function createGuestForMeal(
     id: guestId,
     meal_id: mealId,
     nickname: '測試訪客',
-    species: 'cat',
+    species: 'pig',
     colour: 'orig',
     token_hash: tokenHash,
     created_at: now,

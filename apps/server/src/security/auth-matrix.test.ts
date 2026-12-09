@@ -407,6 +407,7 @@ describe('WP6.4 authorisation matrix', () => {
       insertRow(rig.h.sqlite, 'precise_share_targets', {
         share_id: shareId,
         friend_id: userC.userId,
+        created_at: now,
       });
 
       const activeRes = await trpcQuery(rig.app, 'precise.active', undefined, {
