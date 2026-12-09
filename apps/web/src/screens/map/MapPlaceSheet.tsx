@@ -106,18 +106,32 @@ function PlacePhotos({
         className="pl-photo"
         style={{ background: 'linear-gradient(150deg,var(--c-inset) 30%,#F5D6C8)' }}
       >
-        <span style={{ color: 'var(--c-coral-hi)' }}>
+        <div
+          style={{
+            color: 'var(--c-coral-hi)',
+            display: 'grid',
+            placeItems: 'center',
+            marginBottom: 14,
+          }}
+        >
           <Icon name="pin" className="ic-l" />
-        </span>
+        </div>
         <span>店門口</span>
       </div>
       <div
         className="pl-photo"
         style={{ background: 'linear-gradient(150deg,var(--c-inset) 30%,#D5EAD9)' }}
       >
-        <span style={{ color: 'var(--c-leaf)' }}>
+        <div
+          style={{
+            color: 'var(--c-leaf)',
+            display: 'grid',
+            placeItems: 'center',
+            marginBottom: 14,
+          }}
+        >
           <Icon name="walk" className="ic-l" />
-        </span>
+        </div>
         <span>走 {place.walkMin} 分</span>
       </div>
     </div>
@@ -154,7 +168,9 @@ function CommentRow({ comment, size = 34 }: { comment: PlaceComment; size?: numb
 
 const CROWD_TAG_ZH = new Map(CROWD_TAGS.map((tag) => [tag.key, tag.zh]));
 
-export function MapPlaceSheet() {
+export function MapPlaceSheet({
+  onExpandedChange,
+}: { onExpandedChange?: (expanded: boolean) => void } = {}) {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const goBack = useBack('/');
@@ -329,6 +345,16 @@ export function MapPlaceSheet() {
     const timer = window.setTimeout(() => setToast(null), 2500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
+
+  useEffect(() => {
+    return () => {
+      onExpandedChange?.(false);
+    };
+  }, [onExpandedChange]);
 
   useEffect(() => {
     if (!reportOpen) return undefined;
@@ -563,61 +589,77 @@ export function MapPlaceSheet() {
             )}
           </div>
           <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
-          <div className="bm-contrib">
-            <div className="bm-contrib-links">
-              <span className="bm-contrib-row">
-                <button type="button" className="link u" onClick={openEdit}>
-                  編輯資訊
-                </button>
-                {place.canAddPhoto ? (
+          <div
+            style={
+              !parity && !expanded
+                ? {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                    visibility: 'hidden',
+                    pointerEvents: 'none',
+                  }
+                : { display: 'contents' }
+            }
+          >
+            <div className="bm-contrib">
+              <div className="bm-contrib-links">
+                <span className="bm-contrib-row">
+                  <button type="button" className="link u" onClick={openEdit}>
+                    編輯資訊
+                  </button>
+                  {place.canAddPhoto ? (
+                    <button
+                      type="button"
+                      className="link u bm-parity-hide"
+                      data-testid="place-add-photo"
+                      disabled={uploadingPhoto}
+                      onClick={openPhotoPicker}
+                    >
+                      新增照片
+                    </button>
+                  ) : null}
+                </span>
+                {place.source === 'user' && place.createdByName !== null ? (
+                  <span className="muted">{`由${place.createdByName}新增`}</span>
+                ) : null}
+              </div>
+              <div className="chips">
+                {place.tags.map((tag) => {
+                  const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
+                  return (
+                    <Chip
+                      key={tag.key}
+                      selected={tag.mine}
+                      disabled={place.status === 'closed'}
+                      onClick={() => toggleTag(tag.key, !tag.mine)}
+                    >
+                      {tag.shown ? `${zh} · ${tag.votes} 人` : zh}
+                    </Chip>
+                  );
+                })}
+              </div>
+              <div className="bm-comments">
+                <div className="sec-t" style={{ marginTop: 0 }}>
+                  大家說
+                </div>
+                {place.comments.length === 0 ? (
+                  <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
+                ) : (
+                  place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
+                )}
+                {place.commentCount > 0 ? (
                   <button
                     type="button"
-                    className="link u bm-parity-hide"
-                    data-testid="place-add-photo"
-                    disabled={uploadingPhoto}
-                    onClick={openPhotoPicker}
+                    className="link u bm-comment-more"
+                    onClick={() =>
+                      void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)
+                    }
                   >
-                    新增照片
+                    看全部
                   </button>
                 ) : null}
-              </span>
-              {place.source === 'user' && place.createdByName !== null ? (
-                <span className="muted">{`由${place.createdByName}新增`}</span>
-              ) : null}
-            </div>
-            <div className="chips">
-              {place.tags.map((tag) => {
-                const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
-                return (
-                  <Chip
-                    key={tag.key}
-                    selected={tag.mine}
-                    disabled={place.status === 'closed'}
-                    onClick={() => toggleTag(tag.key, !tag.mine)}
-                  >
-                    {tag.shown ? `${zh} · ${tag.votes} 人` : zh}
-                  </Chip>
-                );
-              })}
-            </div>
-            <div className="bm-comments">
-              <div className="sec-t" style={{ marginTop: 0 }}>
-                大家說
               </div>
-              {place.comments.length === 0 ? (
-                <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
-              ) : (
-                place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
-              )}
-              {place.commentCount > 0 ? (
-                <button
-                  type="button"
-                  className="link u bm-comment-more"
-                  onClick={() => void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)}
-                >
-                  看全部
-                </button>
-              ) : null}
             </div>
           </div>
         </div>

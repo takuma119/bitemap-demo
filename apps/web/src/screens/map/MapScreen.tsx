@@ -528,6 +528,25 @@ function AwaySheet({ signedIn }: { signedIn: boolean }) {
   );
 }
 
+function MapPlaceChrome({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+  const [placeExpanded, setPlaceExpanded] = useState(false);
+  const hideTop = placeExpanded && !isParity();
+  return (
+    <>
+      <div
+        style={
+          hideTop
+            ? { opacity: 0, pointerEvents: 'none', transition: 'opacity 0.2s ease' }
+            : { opacity: 1, transition: 'opacity 0.2s ease' }
+        }
+      >
+        <MapTop signedIn={signedIn} me={me} />
+      </div>
+      <MapPlaceSheet onExpandedChange={setPlaceExpanded} />
+    </>
+  );
+}
+
 function MapSheet({
   screen,
   signedIn,
@@ -541,12 +560,7 @@ function MapSheet({
     case 'map-half':
       return <MapHalfSheet />;
     case 'map-place':
-      return (
-        <>
-          <MapTop signedIn={signedIn} me={me} />
-          <MapPlaceSheet />
-        </>
-      );
+      return <MapPlaceChrome signedIn={signedIn} me={me} />;
     case 'map-search':
       return <MapSearchSheet />;
     case 'map-dice':

@@ -270,7 +270,13 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
         {base !== undefined && drawsBase ? (
           <>
             <div className="ph-base" inert>
-              <ScreenBody screen={base} hasTab={base.tab !== null} />
+              <div
+                className="ph-view"
+                data-screen={base.id}
+                data-under-overlay={parity ? undefined : '1'}
+              >
+                <ScreenBody screen={base} hasTab={base.tab !== null} />
+              </div>
               {base.tab ? (
                 <AppTabBar
                   current={base.tab}

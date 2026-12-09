@@ -131,10 +131,16 @@ export function MeScreen() {
     },
     {
       icon: (
-        <span className="faces">
-          {data.friendFaces.map((face, index) => (
+        <span className="faces bm-me-faces">
+          {data.friendFaces.slice(0, 2).map((face, index) => (
             <span className="face" key={`${face.species}-${index}`}>
-              <Creature species={face.species} colour={face.colour} hat={face.hat} acc={face.acc} />
+              <Creature
+                species={face.species}
+                colour={face.colour}
+                hat={face.hat}
+                acc={face.acc}
+                size={22}
+              />
             </span>
           ))}
         </span>

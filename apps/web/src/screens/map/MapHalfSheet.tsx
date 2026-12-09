@@ -4,7 +4,7 @@
  * the picks). Under `?parity=1` the original v5 layout renders unchanged. */
 import { CUISINES, QUICK_FILTERS, type CuisineKey, type PlaceSummary } from '@bitemap/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -87,30 +87,50 @@ export function MapHalfSheet() {
   const filters = useMapFilters();
   const parity = isParity();
   const origin = browseOrigin(engine);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const sheetElementRef = useRef<HTMLDivElement | null>(null);
-  const sheetDrag = useSheetDrag({
-    mode: 'expanded',
-    sheetRef: sheetElementRef,
-    enabled: !parity,
-    downwardOnly: true,
-    canStartDrag: (event) =>
-      event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
-    onPullDown: () => {
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      void navigate('/');
-    },
-  });
-
   const stateFocusSearch =
     typeof location.state === 'object' &&
     location.state !== null &&
     (location.state as { focusSearch?: unknown }).focusSearch === true;
   const autoFocusSearch =
     new URLSearchParams(location.search).get('focus') === 'search' || stateFocusSearch;
+  // Half is the resting list; full covers the map for search. Never full
+  // under `?parity=1`, where the v5 layout renders unchanged.
+  const [full, setFull] = useState(() => autoFocusSearch && !parity);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sheetElementRef = useRef<HTMLDivElement | null>(null);
+  const sheetDrag = useSheetDrag({
+    // `normal` decides both directions (up to full, down to `/`); `expanded`
+    // decides only pull-down (full back to half).
+    mode: full ? 'expanded' : 'normal',
+    sheetRef: sheetElementRef,
+    enabled: !parity,
+    downwardOnly: full,
+    canStartDrag: (event) =>
+      event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
+    onPullUp: () => setFull(true),
+    onPullDown: () => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (full) {
+        setFull(false);
+      } else {
+        void navigate('/');
+      }
+    },
+  });
+
   const searchState = usePlacesSearch({ enabled: !parity, autoFocus: autoFocusSearch && !parity });
   const typing = searchState.trimmed.length > 0;
   const focusedEmpty = searchState.focused && !typing;
+  // Entering search (focus or typing) expands half -> full. Collapsing by
+  // hand while search stays active does not re-expand until search is
+  // re-entered. Adjusted during render (the MapPlaceSheet pattern; an
+  // effect trips react-hooks/set-state-in-effect).
+  const searchActive = !parity && (searchState.focused || typing);
+  const [wasSearchActive, setWasSearchActive] = useState(searchActive);
+  if (searchActive !== wasSearchActive) {
+    setWasSearchActive(searchActive);
+    if (searchActive) setFull(true);
+  }
 
   const picks = useQuery(trpc.places.picks.queryOptions(origin));
 
@@ -235,7 +255,7 @@ export function MapHalfSheet() {
 
   return (
     <div
-      className={`sheet half${sheetDrag.className}`}
+      className={`sheet half${!parity && full ? ' bm-half-full' : ''}${sheetDrag.className}`}
       style={sheetDrag.style}
       ref={sheetElementRef}
       onClickCapture={sheetDrag.onClickCapture}
@@ -243,12 +263,16 @@ export function MapHalfSheet() {
       <button
         type="button"
         className="handle"
-        aria-label="收合"
+        aria-label={full ? '收合一半' : '收合'}
         aria-expanded
         style={{ touchAction: 'none' }}
         {...sheetDrag.dragProps}
         onClick={() => {
-          void navigate('/');
+          if (full) {
+            setFull(false);
+          } else {
+            void navigate('/');
+          }
         }}
       />
       {parity ? null : (

@@ -9,6 +9,7 @@ import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
 import { setUnauthorizedHandler } from './lib/providers';
 import { MapHost } from './map/MapHost';
+import { PwaInstallGate } from './pwa/PwaInstallGate';
 import { PendingQrAdd } from './screens/friends';
 import { LevelUpWatcher } from './screens/me';
 import { ChengjuWatcher } from './screens/meals';
@@ -91,7 +92,9 @@ export function App() {
     <ThemeProvider>
       <OnboardingProvider>
         <div className="bm-app">
-          <RouterProvider router={router} />
+          <PwaInstallGate>
+            <RouterProvider router={router} />
+          </PwaInstallGate>
           {PARITY_MODE ? <div className="bm-parity-home" /> : null}
         </div>
       </OnboardingProvider>

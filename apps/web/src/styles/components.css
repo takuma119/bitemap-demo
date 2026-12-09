@@ -645,6 +645,23 @@
 .faces .face + .face {
   margin-left: -8px;
 }
+.tile .bm-me-faces {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.tile .bm-me-faces .face {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.tile .bm-me-faces .face + .face {
+  margin-left: -6px;
+}
 
 /* map */
 .map {
@@ -1131,6 +1148,19 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+/* Under a map overlay the base map-home chrome (top pills, locate, bottom
+   sheet) must not bleed past the modal card edges; parity keeps the
+   prototype's chrome visible under the scrim. */
+:root:not([data-parity]) .ph-view[data-screen='map-home'][data-under-overlay='1'] .fl,
+:root:not([data-parity]) .ph-view[data-screen='map-home'][data-under-overlay='1'] .sheet,
+:root:not([data-parity]) .ph-view[data-screen='map-home'][data-under-overlay='1'] .bm-locate {
+  opacity: 0;
+  pointer-events: none;
+}
+:root:not([data-parity]) .scrim {
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 .modal {
   position: absolute;
@@ -1971,6 +2001,26 @@
   max-height: calc(100% - var(--st-h) - var(--tab-h) - 24px);
   padding-bottom: 0;
   gap: 10px;
+}
+/* Dragged-up / searching full height: animate `top` (parity jumps straight
+   there); keep the drag spring's transform transition alongside. */
+:root:not([data-parity]) .sheet.half {
+  transition:
+    top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sheet.half.bm-half-full {
+  top: max(12px, env(safe-area-inset-top, 12px));
+  max-height: none;
+}
+:root:not([data-parity]) .sheet.half.bm-sheet-dragging,
+.sheet.half.bm-sheet-dragging {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-parity]) .sheet.half {
+    transition: none;
+  }
 }
 .half-sc {
   flex: 1 1 auto;
@@ -4231,7 +4281,7 @@ button.pl-photo {
   white-space: nowrap;
 }
 .bm-form-sheet {
-  max-height: calc(100% - 96px);
+  max-height: calc(100% - var(--st-h) - 116px);
   overflow-y: auto;
   scrollbar-width: none;
 }
