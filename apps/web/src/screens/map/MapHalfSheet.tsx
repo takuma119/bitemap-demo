@@ -1,15 +1,24 @@
-/** 附近店家 (WP2.4): today's picks plus the nearby list. */
-import type { PlaceSummary } from '@bitemap/shared';
+/** 附近店家 (WP2.4): today's picks plus the nearby list, with the live
+ * search bar merged in (typing swaps the list for `places.search` results;
+ * a focused but empty query shows recent searches and quick filters above
+ * the picks). Under `?parity=1` the original v5 layout renders unchanged. */
+import { CUISINES, QUICK_FILTERS, type CuisineKey, type PlaceSummary } from '@bitemap/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
 import { toPlaceFilters, useMapFilters } from '../../map/filters';
-import { Icon, Tile, catVar, foodIconUrl } from '../../ui';
+import { Coin, Icon, Tile, catVar, foodIconUrl, type IconName } from '../../ui';
 import { isParity } from '../onboarding/parity';
+import {
+  SearchBar,
+  SearchRecentsPanel,
+  SearchResultsPanel,
+  usePlacesSearch,
+} from '../search/SearchPanel';
 import { browseOrigin, placeMeta } from './browse';
 import { useSheetDrag } from './useSheetDrag';
 
@@ -59,18 +68,31 @@ function SkeletonRows() {
   );
 }
 
+function QuickChipIcon({ icon }: { icon: string }) {
+  if (icon === 'coin') return <Coin />;
+  const names: readonly IconName[] = ['moon', 'user', 'walk', 'pin'];
+  return (
+    <Icon
+      name={names.includes(icon as IconName) ? (icon as IconName) : 'sparkle'}
+      className="ic-s"
+    />
+  );
+}
+
 export function MapHalfSheet() {
   const navigate = useNavigate();
+  const location = useLocation();
   const trpc = useTRPC();
   const engine = useMapEngine();
   const filters = useMapFilters();
+  const parity = isParity();
   const origin = browseOrigin(engine);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sheetElementRef = useRef<HTMLDivElement | null>(null);
   const sheetDrag = useSheetDrag({
     mode: 'expanded',
     sheetRef: sheetElementRef,
-    enabled: !isParity(),
+    enabled: !parity,
     downwardOnly: true,
     canStartDrag: (event) =>
       event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
@@ -78,6 +100,16 @@ export function MapHalfSheet() {
       void navigate('/');
     },
   });
+
+  const stateFocusSearch =
+    typeof location.state === 'object' &&
+    location.state !== null &&
+    (location.state as { focusSearch?: unknown }).focusSearch === true;
+  const autoFocusSearch =
+    new URLSearchParams(location.search).get('focus') === 'search' || stateFocusSearch;
+  const searchState = usePlacesSearch({ enabled: !parity, autoFocus: autoFocusSearch && !parity });
+  const typing = searchState.trimmed.length > 0;
+  const focusedEmpty = searchState.focused && !typing;
 
   const picks = useQuery(trpc.places.picks.queryOptions(origin));
 
@@ -108,11 +140,97 @@ export function MapHalfSheet() {
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, typing]);
 
   const openPlace = (id: string) => {
     void navigate(`/map-place?id=${encodeURIComponent(id)}`);
   };
+
+  const quick =
+    filters.quick === null ? null : (QUICK_FILTERS.find((f) => f.key === filters.quick) ?? null);
+
+  const picksAndList = (
+    <>
+      <div className="sec-t" style={{ marginTop: 0 }}>
+        今日精選
+        <span>{picks.data === undefined ? '' : `${picks.data.slotZh} · ${picks.data.header}`}</span>
+      </div>
+      <div className="picks">
+        {(picks.data?.items ?? []).map((item) => (
+          <button
+            key={item.place.id}
+            type="button"
+            className="pick"
+            style={{ '--cat': catVar(item.place.category) } as CSSProperties}
+            onClick={() => openPlace(item.place.id)}
+          >
+            <span className="pk-ic">
+              <img
+                className="fi"
+                src={foodIconUrl(item.place.category)}
+                alt=""
+                draggable={false}
+                style={{ width: 22, height: 22 }}
+              />
+            </span>
+            <b>{item.place.name}</b>
+            <small>
+              {item.hint} · 步行 {item.place.walkMin} 分
+            </small>
+          </button>
+        ))}
+      </div>
+
+      {nearby.isPending && nearby.data === undefined ? (
+        <SkeletonRows />
+      ) : nearby.isError ? (
+        <div className="bm-empty">
+          <span className="muted">載入失敗</span>
+          <button
+            type="button"
+            className="b line sm"
+            onClick={() => {
+              void nearby.refetch();
+            }}
+          >
+            重試
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="bm-empty">
+          <span className="muted">附近沒有符合的店</span>
+          <button type="button" className="link u" onClick={filters.reset}>
+            清除篩選
+          </button>
+        </div>
+      ) : (
+        <div className="rows flat">
+          {rows.map((place) => (
+            <button
+              key={place.id}
+              type="button"
+              className="row"
+              onClick={() => openPlace(place.id)}
+            >
+              <Tile cuisine={place.category} size="l" iconSize={40} />
+              <span className="tx">
+                <b>{place.name}</b>
+                <small>{statusLine(place)}</small>
+                <small>{metaLine(place)}</small>
+                {place.social === null ? null : (
+                  <small className="social">
+                    <Icon name="users" className="ic-s" /> {place.social}
+                  </small>
+                )}
+              </span>
+              <Icon name="chev" className="faint" />
+            </button>
+          ))}
+        </div>
+      )}
+      <div ref={sentinelRef} className="bm-sentinel" aria-hidden="true" />
+    </>
+  );
 
   return (
     <div
@@ -131,87 +249,79 @@ export function MapHalfSheet() {
           void navigate('/');
         }}
       />
-      <div className="half-sc" ref={scrollRef} {...sheetDrag.dragProps}>
-        <div className="sec-t" style={{ marginTop: 0 }}>
-          今日精選
-          <span>
-            {picks.data === undefined ? '' : `${picks.data.slotZh} · ${picks.data.header}`}
-          </span>
-        </div>
-        <div className="picks">
-          {(picks.data?.items ?? []).map((item) => (
-            <button
-              key={item.place.id}
-              type="button"
-              className="pick"
-              style={{ '--cat': catVar(item.place.category) } as CSSProperties}
-              onClick={() => openPlace(item.place.id)}
-            >
-              <span className="pk-ic">
-                <img
-                  className="fi"
-                  src={foodIconUrl(item.place.category)}
-                  alt=""
-                  draggable={false}
-                  style={{ width: 22, height: 22 }}
-                />
-              </span>
-              <b>{item.place.name}</b>
-              <small>
-                {item.hint} · 步行 {item.place.walkMin} 分
-              </small>
-            </button>
-          ))}
-        </div>
-
-        {nearby.isPending && nearby.data === undefined ? (
-          <SkeletonRows />
-        ) : nearby.isError ? (
-          <div className="bm-empty">
-            <span className="muted">載入失敗</span>
+      {parity ? null : (
+        <>
+          <div className="srow">
+            <SearchBar
+              value={searchState.text}
+              placeholder="想吃什麼？搜尋店名、料理、地點"
+              inputRef={searchState.inputRef}
+              onChange={searchState.setText}
+              onSubmit={searchState.submit}
+              onFocus={searchState.focusInput}
+              showCancel={searchState.focused || typing}
+              onCancel={searchState.cancelSearch}
+              cancelLabel="清除搜尋"
+            />
             <button
               type="button"
-              className="b line sm"
+              className="dice-btn"
+              aria-label="今天吃什麼"
               onClick={() => {
-                void nearby.refetch();
+                void navigate('/map-dice');
               }}
             >
-              重試
+              <Icon name="dice" className="ic-l" />
             </button>
           </div>
-        ) : rows.length === 0 ? (
-          <div className="bm-empty">
-            <span className="muted">附近沒有符合的店</span>
-            <button type="button" className="link u" onClick={filters.reset}>
-              清除篩選
-            </button>
-          </div>
-        ) : (
-          <div className="rows flat">
-            {rows.map((place) => (
+          <div className="chips scroll">
+            {quick === null ? null : (
               <button
-                key={place.id}
                 type="button"
-                className="row"
-                onClick={() => openPlace(place.id)}
+                className="chip on"
+                aria-pressed
+                onClick={() => filters.setQuick(null)}
               >
-                <Tile cuisine={place.category} size="l" iconSize={40} />
-                <span className="tx">
-                  <b>{place.name}</b>
-                  <small>{statusLine(place)}</small>
-                  <small>{metaLine(place)}</small>
-                  {place.social === null ? null : (
-                    <small className="social">
-                      <Icon name="users" className="ic-s" /> {place.social}
-                    </small>
-                  )}
+                <QuickChipIcon icon={quick.icon} />
+                {quick.zh}
+                <span className="bm-chip-x">
+                  <Icon name="x" className="ic-s" />
                 </span>
-                <Icon name="chev" className="faint" />
+              </button>
+            )}
+            <button
+              type="button"
+              className={filters.openNow ? 'chip open on' : 'chip open'}
+              aria-pressed={filters.openNow}
+              onClick={() => filters.setOpenNow(!filters.openNow)}
+            >
+              <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
+              營業中
+            </button>
+            {CUISINES.map((entry: { key: CuisineKey; zh: string }) => (
+              <button
+                key={entry.key}
+                type="button"
+                className={filters.cuisines.includes(entry.key) ? 'chip on' : 'chip'}
+                aria-pressed={filters.cuisines.includes(entry.key)}
+                onClick={() => filters.toggleCuisine(entry.key)}
+              >
+                <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+                {entry.zh}
               </button>
             ))}
           </div>
+        </>
+      )}
+      <div className="half-sc" ref={scrollRef} {...sheetDrag.dragProps}>
+        {!parity && typing ? (
+          <SearchResultsPanel state={searchState} />
+        ) : (
+          <>
+            {!parity && focusedEmpty ? <SearchRecentsPanel state={searchState} /> : null}
+            {picksAndList}
+          </>
         )}
-        <div ref={sentinelRef} className="bm-sentinel" aria-hidden="true" />
       </div>
     </div>
   );

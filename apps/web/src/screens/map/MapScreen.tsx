@@ -221,15 +221,17 @@ function HomeSheet({
           <Icon name="users" className="ic-s" />
           附近 {people} 人
         </button>
-        <button
-          type="button"
-          className="pill sky"
-          aria-busy={signedIn ? (meLoaded ? 'false' : 'true') : undefined}
-          onClick={() => void navigate('/visibility')}
-        >
-          <Icon name="eye" className="ic-s" />
-          誰看得到我 · {visibilityText(me)}
-        </button>
+        {isParity() ? (
+          <button
+            type="button"
+            className="pill sky"
+            aria-busy={signedIn ? (meLoaded ? 'false' : 'true') : undefined}
+            onClick={() => void navigate('/visibility')}
+          >
+            <Icon name="eye" className="ic-s" />
+            誰看得到我 · {visibilityText(me)}
+          </button>
+        ) : null}
       </div>
       {engine?.demo?.available === true && engine.demo.on ? (
         <div
@@ -286,7 +288,7 @@ function HomeSheet({
             className="search"
             aria-label="搜尋"
             onClick={() => {
-              void navigate('/map-search');
+              void navigate('/map-half?focus=search');
             }}
           >
             <Icon name="search" />
