@@ -3959,9 +3959,9 @@ button.pl-photo {
   border: 1px solid rgb(222 197 149 / 0.65);
   box-shadow: 0 3px 10px rgb(42 34 24 / 0.12);
   cursor: pointer;
-  transition:
-    opacity 0.15s ease,
-    transform 0.15s ease;
+  /* Never transition `transform` here: this element is a MapLibre marker
+     root, whose transform MapLibre rewrites on every pan/zoom frame. */
+  transition: opacity 0.15s ease;
 }
 .lbl.bm-map-lbl .fi {
   width: 17px;

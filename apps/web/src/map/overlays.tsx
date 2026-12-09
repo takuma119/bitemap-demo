@@ -2,9 +2,11 @@
  * DOM overlay system (`architecture.md` §6): place labels, stall bubbles and
  * creature markers are `maplibregl.Marker`s positioned by lng/lat. Labels are
  * decluttered on `moveend` only (`rules.md` §16); creatures never participate
- * in the declutter and are never hidden by a label. The two layers have
- * separate lifecycles: people markers persist across camera moves (MapLibre
- * repositions them itself), while labels re-render on `moveend`/`resize`.
+ * in the declutter and are never hidden by a label. Both layers persist
+ * across camera moves (MapLibre repositions markers itself): people markers
+ * reconcile on data change, place markers reconcile their decluttered
+ * desired set on `moveend`/`resize`/`pitchend` without recreating markers
+ * whose key and signature are unchanged.
  */
 import {
   CUISINES,
@@ -110,6 +112,96 @@ function reconcilePeopleMarkers(
   }
 }
 
+/** One live place marker kept across renders, keyed by place id (or `bubble:<id>`). */
+interface PlaceMarkerEntry {
+  marker: maplibregl.Marker;
+  /** Everything that decides the marker's look; position and lift are not part of it. */
+  sig: string;
+  lng: number;
+  lat: number;
+  offset: [number, number] | undefined;
+}
+
+/** What one place marker should show after the next reconciliation. */
+interface PlaceMarkerWant {
+  sig: string;
+  lng: number;
+  lat: number;
+  anchor: MarkerAnchor;
+  offset?: [number, number];
+  create: () => HTMLElement;
+}
+
+/** The place markers currently on one map instance. */
+interface PlaceMarkerStore {
+  map: maplibregl.Map | null;
+  entries: Map<string, PlaceMarkerEntry>;
+}
+
+function clearPlaceMarkers(store: PlaceMarkerStore): void {
+  for (const entry of store.entries.values()) entry.marker.remove();
+  store.entries.clear();
+  store.map = null;
+}
+
+function sameOffset(a: [number, number] | undefined, b: [number, number] | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+/**
+ * Reconciles the live place markers against `desired`: markers whose key
+ * vanished are removed, and markers whose signature is unchanged keep their
+ * marker and DOM node untouched (no teardown, no entrance animation replay)
+ * — only `setLngLat`/`setOffset` when the position or lift actually changed.
+ * Only a new key or a changed signature creates a new marker.
+ */
+function reconcilePlaceMarkers(
+  store: PlaceMarkerStore,
+  map: maplibregl.Map,
+  desired: ReadonlyMap<string, PlaceMarkerWant>,
+): void {
+  if (store.map !== map) clearPlaceMarkers(store);
+  store.map = map;
+  for (const [key, entry] of store.entries) {
+    if (!desired.has(key)) {
+      entry.marker.remove();
+      store.entries.delete(key);
+    }
+  }
+  for (const [key, want] of desired) {
+    const existing = store.entries.get(key);
+    if (existing !== undefined && existing.sig === want.sig) {
+      if (existing.lng !== want.lng || existing.lat !== want.lat) {
+        existing.marker.setLngLat([want.lng, want.lat]);
+        existing.lng = want.lng;
+        existing.lat = want.lat;
+      }
+      if (!sameOffset(existing.offset, want.offset)) {
+        existing.marker.setOffset(want.offset ?? [0, 0]);
+        existing.offset = want.offset !== undefined ? [...want.offset] : undefined;
+      }
+      continue;
+    }
+    existing?.marker.remove();
+    const element = want.create();
+    const marker = new maplibregl.Marker({
+      element,
+      anchor: want.anchor,
+      ...(want.offset !== undefined ? { offset: want.offset } : {}),
+    })
+      .setLngLat([want.lng, want.lat])
+      .addTo(map);
+    store.entries.set(key, {
+      marker,
+      sig: want.sig,
+      lng: want.lng,
+      lat: want.lat,
+      offset: want.offset !== undefined ? [...want.offset] : undefined,
+    });
+  }
+}
+
 const LABEL_HEIGHT = 26;
 
 /**
@@ -130,6 +222,16 @@ export const ZOOM_2D_DOTS_ONLY = 15.2;
 
 export function is2DMapZoom(zoom: number): boolean {
   return zoom < ZOOM_2D_PINS;
+}
+
+/**
+ * Whether the map currently shows the flat 2D pin view. Zoom uses the
+ * camera's hysteresis band (2D below 16.6, 3D again from 16.9), so pitch is
+ * the tie-breaker inside the band: a flat map (pitch ~0) still renders 2D
+ * pins at zoom 16.7, and only a tilted map renders the 3D stall clouds.
+ */
+export function is2DMapView(zoom: number, pitch: number): boolean {
+  return pitch < 15 || zoom < ZOOM_2D_PINS;
 }
 
 /**
@@ -752,38 +854,34 @@ export function MapOverlays(): null {
   );
 
   // Place labels, pins and stall bubbles need screen-space decluttering, so
-  // this layer alone re-renders on `moveend`/`resize`, in its own marker list.
-  useEffect(() => {
-    if (map === null || !mapReady) return undefined;
-    let labelMarkers: maplibregl.Marker[] = [];
-    let disposed = false;
+  // this layer alone re-renders on `moveend`/`resize`/`pitchend`. The markers
+  // persist in this store across camera moves: each render reconciles the
+  // desired set (by place id + signature) against the live markers, so a pan
+  // that keeps the same visible places touches no DOM at all.
+  const placeMarkers = useRef<PlaceMarkerStore>({ map: null, entries: new Map() });
 
-    const clear = (): void => {
-      for (const marker of labelMarkers) marker.remove();
-      labelMarkers = [];
-    };
-    const add = (
-      element: HTMLElement,
-      lng: number,
-      lat: number,
-      anchor: MarkerAnchor = 'bottom',
-      offset?: [number, number],
-    ): void => {
-      labelMarkers.push(
-        new maplibregl.Marker({ element, anchor, ...(offset ? { offset } : {}) })
-          .setLngLat([lng, lat])
-          .addTo(map),
-      );
-    };
+  useEffect(() => {
+    const store = placeMarkers.current;
+    if (map === null || !mapReady) {
+      clearPlaceMarkers(store);
+      return undefined;
+    }
+    let disposed = false;
 
     const render = (): void => {
       if (disposed) return;
-      clear();
+      const desired = new Map<string, PlaceMarkerWant>();
+      const finish = (): void => {
+        reconcilePlaceMarkers(store, map, desired);
+      };
 
       // Markers live in MapLibre's zero-height canvas container; measure the
       // map element itself for screen-space decluttering.
       const bounds = map.getContainer().getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0) return;
+      if (bounds.width <= 0 || bounds.height <= 0) {
+        finish();
+        return;
+      }
 
       const projected = places
         .map((place) => {
@@ -799,15 +897,27 @@ export function MapOverlays(): null {
         );
 
       if (allPlaces) {
-        for (const { place } of projected) add(makePin(place), place.lng, place.lat, 'center');
+        for (const { place } of projected) {
+          desired.set(place.id, {
+            sig: ['allpin', place.name].join('|'),
+            lng: place.lng,
+            lat: place.lat,
+            anchor: 'center',
+            create: () => makePin(place),
+          });
+        }
+        finish();
         return;
       }
 
       // 2D overview zoom: Google-style pins instead of lifted 3D clouds.
       // Decluttered top places (and the selected place) keep their name;
-      // the rest render as pin-only dots, spaced from the placed pins.
+      // the rest render as pin-only dots, spaced from the placed pins. The
+      // pitch check keeps the hysteresis band in sync with the camera: at
+      // zoom 16.7 with pitch still 0 the map is flat, so pins stay 2D.
       const zoom = map.getZoom();
-      if (is2DMapZoom(zoom)) {
+      const pitch = typeof map.getPitch === 'function' ? map.getPitch() : 50;
+      if (is2DMapView(zoom, pitch)) {
         const visible = projected.filter(
           ({ place, x, y }) =>
             place.id === selectedPlaceId ||
@@ -846,17 +956,21 @@ export function MapOverlays(): null {
         for (const candidate of named) {
           const entry = visible.find(({ place }) => place.id === candidate.id);
           if (entry === undefined) continue;
-          add(
-            make2DPin(entry.place, {
-              selected: entry.place.id === selectedPlaceId,
-              showName: true,
-              onSelect,
-            }),
-            entry.place.lng,
-            entry.place.lat,
-            'center',
-            [0, 0],
-          );
+          const selected = entry.place.id === selectedPlaceId;
+          desired.set(entry.place.id, {
+            sig: [
+              '2d-named',
+              entry.place.name,
+              entry.place.category,
+              String(entry.place.open),
+              String(selected),
+            ].join('|'),
+            lng: entry.place.lng,
+            lat: entry.place.lat,
+            anchor: 'center',
+            offset: [0, 0],
+            create: () => make2DPin(entry.place, { selected, showName: true, onSelect }),
+          });
           placedPoints.push({ x: entry.x, y: entry.y });
         }
         const maxDots = farDotsOnly ? PIN2D_FAR_MAX_DOTS : PIN2D_NEAR_MAX_DOTS;
@@ -877,20 +991,20 @@ export function MapOverlays(): null {
             (point) => Math.hypot(point.x - entry.x, point.y - entry.y) < PIN2D_MIN_SPACING_PX,
           );
           if (tooClose) continue;
-          add(
-            make2DPin(entry.place, {
-              selected: false,
-              showName: false,
-              onSelect,
-            }),
-            entry.place.lng,
-            entry.place.lat,
-            'center',
-            [0, 0],
-          );
+          desired.set(entry.place.id, {
+            sig: ['2d-dot', entry.place.name, entry.place.category, String(entry.place.open)].join(
+              '|',
+            ),
+            lng: entry.place.lng,
+            lat: entry.place.lat,
+            anchor: 'center',
+            offset: [0, 0],
+            create: () => make2DPin(entry.place, { selected: false, showName: false, onSelect }),
+          });
           placedPoints.push({ x: entry.x, y: entry.y });
           dots += 1;
         }
+        finish();
         return;
       }
 
@@ -910,7 +1024,7 @@ export function MapOverlays(): null {
         height: BUBBLE_HEIGHT,
       }));
 
-      const lift = labelLiftPx(map.getZoom());
+      const lift = labelLiftPx(zoom);
       // Keep only labels whose lifted box actually intersects the visible
       // viewport (by more than LABEL_VIEWPORT_INSET); the selected place is
       // exempt (its anchor is already within VIEWPORT_MARGIN, as `projected`
@@ -950,32 +1064,52 @@ export function MapOverlays(): null {
       for (const candidate of placed) {
         const entry = projected.find(({ place }) => place.id === candidate.id);
         if (entry === undefined) continue;
-        add(
-          makeLabel(entry.place, {
-            selected: entry.place.id === selectedPlaceId,
-            onSelect,
-          }),
-          entry.place.lng,
-          entry.place.lat,
-          'bottom',
-          [0, -lift],
-        );
+        const selected = entry.place.id === selectedPlaceId;
+        desired.set(entry.place.id, {
+          sig: [
+            '3d',
+            entry.place.name,
+            entry.place.category,
+            String(entry.place.open),
+            String(selected),
+          ].join('|'),
+          lng: entry.place.lng,
+          lat: entry.place.lat,
+          anchor: 'bottom',
+          offset: [0, -lift],
+          create: () => makeLabel(entry.place, { selected, onSelect }),
+        });
       }
       for (const { place } of bubblePlaces) {
-        add(makeBubble(place), place.lng, place.lat, 'bottom');
+        desired.set(`bubble:${place.id}`, {
+          sig: ['bubble', place.name, String(place.score)].join('|'),
+          lng: place.lng,
+          lat: place.lat,
+          anchor: 'bottom',
+          create: () => makeBubble(place),
+        });
       }
+      finish();
     };
 
     map.on('moveend', render);
     map.on('resize', render);
+    map.on('pitchend', render);
     render();
     return () => {
       disposed = true;
       map.off('moveend', render);
       map.off('resize', render);
-      clear();
+      map.off('pitchend', render);
     };
   }, [map, mapReady, places, mode, allPlaces, selectedPlaceId, onSelect]);
+
+  useEffect(
+    () => () => {
+      clearPlaceMarkers(placeMarkers.current);
+    },
+    [],
+  );
 
   return null;
 }

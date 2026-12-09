@@ -26,7 +26,14 @@ import {
   type MapTown,
   type MapViewMode,
 } from './MapContext';
-import { is2DMapZoom, labelLiftPx, make2DPin, MapOverlays, pinColorForCategory } from './overlays';
+import {
+  is2DMapView,
+  is2DMapZoom,
+  labelLiftPx,
+  make2DPin,
+  MapOverlays,
+  pinColorForCategory,
+} from './overlays';
 
 interface FakeMarker {
   element: HTMLElement;
@@ -58,6 +65,11 @@ vi.mock('maplibre-gl', () => {
     setLngLat(lngLat: [number, number]): this {
       this.lngLat = lngLat;
       this.setLngLatCalls.push(lngLat);
+      return this;
+    }
+
+    setOffset(offset: [number, number]): this {
+      this.offset = offset;
       return this;
     }
 
@@ -95,9 +107,14 @@ type Listener = () => void;
 class FakeMap {
   listeners = new Map<string, Set<Listener>>();
   zoom = 18;
+  pitch = 50;
 
   getZoom(): number {
     return this.zoom;
+  }
+
+  getPitch(): number {
+    return this.pitch;
   }
 
   on(event: string, listener: Listener): this {
@@ -407,6 +424,27 @@ describe('is2DMapZoom', () => {
   });
 });
 
+describe('is2DMapView', () => {
+  it('stays 2D inside the hysteresis band while the pitch is flat', () => {
+    // Zooming back in from 2D keeps pitch 0 until 16.9, so 16.75 is still 2D.
+    expect(is2DMapView(16.75, 0)).toBe(true);
+    expect(is2DMapView(17.0, 0)).toBe(true);
+    expect(is2DMapView(18.2, 0)).toBe(true);
+  });
+
+  it('is 3D once the map is tilted at or above the pitch threshold', () => {
+    expect(is2DMapView(17.0, 50)).toBe(false);
+    expect(is2DMapView(16.6, 50)).toBe(false);
+    expect(is2DMapView(18.2, 15)).toBe(false);
+    expect(is2DMapView(18.2, 14.9)).toBe(true);
+  });
+
+  it('is 2D below the 2D zoom even when tilted', () => {
+    expect(is2DMapView(16.59, 72)).toBe(true);
+    expect(is2DMapView(15.2, 50)).toBe(true);
+  });
+});
+
 describe('pinColorForCategory', () => {
   it('matches the 3D stall awning accents per category group', () => {
     for (const category of ['noodles', 'ramen', 'hotpot', 'snack']) {
@@ -458,7 +496,7 @@ describe('make2DPin', () => {
 });
 
 describe('MapOverlays people markers', () => {
-  it('keeps people markers across moveend/resize while labels re-render', async () => {
+  it('keeps people and place markers across moveend/resize', async () => {
     renderOverlays(makeEngine({ snapshot: presence({ ghosts: [ghost()], friends: [friend()] }) }));
     await waitFor(() => expect(liveMarkers(ghostOf)).toHaveLength(1));
     await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
@@ -484,10 +522,85 @@ describe('MapOverlays people markers', () => {
     expect(createdMarkers(ghostOf)).toHaveLength(1);
     expect(createdMarkers(friendOf)).toHaveLength(1);
     expect(createdMarkers(meOf)).toHaveLength(1);
-    // Labels: decluttered again, so the old label marker was replaced.
+    // Labels: decluttered again, but the same place still wins its slot, so
+    // the marker and its DOM node are reused untouched (no flicker/reload).
+    expect(labelMarker?.removed).toBe(0);
+    expect(liveMarkers(labelOf)).toEqual([labelMarker]);
+    expect(createdMarkers(labelOf)).toEqual([labelMarker]);
+  });
+
+  it('reuses the 3D stall label on pan, adjusts lift on zoom, removes on leave', async () => {
+    fakeMap.zoom = 18.2;
+    const { rerenderEngine } = renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    const labelMarker = liveMarkers(labelOf)[0];
+    const element = labelMarker?.element;
+    const liftBefore = labelMarker?.offset?.[1] ?? 0;
+
+    // Pan/resize with the same visible place: same marker, same DOM node.
+    act(() => {
+      fakeMap.emit('moveend');
+      fakeMap.emit('resize');
+    });
+    expect(createdMarkers(labelOf)).toEqual([labelMarker]);
+    expect(labelMarker?.removed).toBe(0);
+    expect(liveMarkers(labelOf)[0]?.element).toBe(element);
+
+    // Zoom changes only the lift: still the same marker, offset updated.
+    fakeMap.zoom = 19.6;
+    act(() => {
+      fakeMap.emit('moveend');
+    });
+    expect(createdMarkers(labelOf)).toEqual([labelMarker]);
+    expect(labelMarker?.removed).toBe(0);
+    expect(labelMarker?.offset?.[0]).toBe(0);
+    expect(labelMarker?.offset?.[1]).toBeCloseTo(-60);
+    expect(labelMarker?.offset?.[1]).not.toBe(liftBefore);
+
+    // The place leaves the desired set: only its marker is removed.
+    rerenderEngine(makeEngine({ places: [], snapshot: presence() }));
     expect(labelMarker?.removed).toBe(1);
-    expect(liveMarkers(labelOf)).toHaveLength(1);
-    expect(liveMarkers(labelOf)[0]).not.toBe(labelMarker);
+    expect(liveMarkers(labelOf)).toHaveLength(0);
+  });
+
+  it('reuses 2D pins on pan without recreating DOM', async () => {
+    fakeMap.zoom = 15.8;
+    fakeMap.pitch = 0;
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(gpinOf)).toHaveLength(1));
+
+    const pin = liveMarkers(gpinOf)[0];
+    act(() => {
+      fakeMap.emit('moveend');
+      fakeMap.emit('resize');
+      fakeMap.emit('pitchend');
+    });
+
+    expect(createdMarkers(gpinOf)).toEqual([pin]);
+    expect(pin?.removed).toBe(0);
+    expect(liveMarkers(gpinOf)).toEqual([pin]);
+    expect(liveMarkers(labelOf)).toHaveLength(0);
+  });
+
+  it('renders 2D pins at zoom 16.75 while pitch is 0 and switches on pitchend', async () => {
+    fakeMap.zoom = 16.75;
+    fakeMap.pitch = 0;
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(gpinOf)).toHaveLength(1));
+
+    // Inside the hysteresis band with a flat map: pins, not 3D clouds.
+    expect(liveMarkers(labelOf)).toHaveLength(0);
+    const pin = liveMarkers(gpinOf)[0];
+
+    // The pitch animation settles tilted: pitchend switches to 3D labels.
+    fakeMap.pitch = 50;
+    act(() => {
+      fakeMap.emit('pitchend');
+    });
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+    expect(liveMarkers(gpinOf)).toHaveLength(0);
+    expect(pin?.removed).toBe(1);
   });
 
   it('only moves (setLngLat) a people marker when just its position changed', async () => {
@@ -788,11 +901,14 @@ describe('MapOverlays people markers', () => {
     await waitFor(() => expect(liveMarkers(ghostOf)).toHaveLength(1));
 
     const people = [liveMarkers(ghostOf)[0], liveMarkers(friendOf)[0], liveMarkers(meOf)[0]];
+    const labelMarker = liveMarkers(labelOf)[0];
     unmount();
 
     for (const marker of people) {
       expect(marker).toBeDefined();
       expect(marker?.removed).toBeGreaterThanOrEqual(1);
     }
+    expect(labelMarker).toBeDefined();
+    expect(labelMarker?.removed).toBeGreaterThanOrEqual(1);
   });
 });
