@@ -719,20 +719,32 @@ export function MapOverlays(): null {
       }));
 
       const lift = labelLiftPx(map.getZoom());
-      const candidates: MapLabelCandidate[] = projected.map(({ place, x, y }) => {
-        const width = estimateLabelWidth(place.name);
-        return {
-          id: place.id,
-          x: x - width / 2,
-          y: y - lift - LABEL_HEIGHT,
-          width,
-          height: LABEL_HEIGHT,
-          selected: place.id === selectedPlaceId,
-          open: place.open,
-          score: place.score,
-          hasBubble: bubbleIds.has(place.id),
-        };
-      });
+      // Keep only labels whose lifted box stays inside the visible viewport;
+      // the selected place is exempt (its anchor is already within
+      // VIEWPORT_MARGIN, as `projected` guarantees).
+      const candidates: MapLabelCandidate[] = projected
+        .filter(
+          ({ place, x, y }) =>
+            place.id === selectedPlaceId ||
+            (x >= 0 &&
+              x <= bounds.width &&
+              y - lift - LABEL_HEIGHT >= 0 &&
+              y - lift <= bounds.height),
+        )
+        .map(({ place, x, y }) => {
+          const width = estimateLabelWidth(place.name);
+          return {
+            id: place.id,
+            x: x - width / 2,
+            y: y - lift - LABEL_HEIGHT,
+            width,
+            height: LABEL_HEIGHT,
+            selected: place.id === selectedPlaceId,
+            open: place.open,
+            score: place.score,
+            hasBubble: bubbleIds.has(place.id),
+          };
+        });
 
       let placed = declutterLabels(candidates, bubbles);
       // The selected label is never dropped, even when a bubble covers it.

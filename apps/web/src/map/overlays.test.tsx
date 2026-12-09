@@ -159,6 +159,15 @@ const PLACE: MapPlace = {
 // One stable array so rerenders in a test only change what the test changes.
 const PLACES: MapPlace[] = [PLACE];
 
+// FakeMap.project maps this lat to y = 10 (25.0725 -> (25 - lat) * 4000 + 300),
+// so the lifted label starts above y = 0 at the default zoom 18.
+const TOP_PLACE: MapPlace = {
+  ...PLACE,
+  id: '01900000-0000-7000-8000-000000000004',
+  lat: 25.0725,
+  lng: 121.0,
+};
+
 const TOWN: MapTown = {
   id: 'town-1',
   slug: 'zhongli',
@@ -237,11 +246,15 @@ function makeEngine({
   mode = 'home',
   fix = FIX_A,
   town = null,
+  places = PLACES,
+  selectedPlaceId = null,
   snapshot,
 }: {
   mode?: MapViewMode;
   fix?: GeoFix | null;
   town?: MapTown | null;
+  places?: MapPlace[];
+  selectedPlaceId?: string | null;
   snapshot: PresenceSnapshotOutput;
 }): MapEngine {
   return {
@@ -249,7 +262,7 @@ function makeEngine({
     mapReady: true,
     mode,
     styleMode: 'light',
-    places: PLACES,
+    places,
     town,
     inTown: true,
     fix,
@@ -258,7 +271,7 @@ function makeEngine({
     openCount: 1,
     locate: () => undefined,
     flyTo: () => undefined,
-    selectedPlaceId: null,
+    selectedPlaceId,
     selectPlace: () => undefined,
     presence: snapshot,
   };
@@ -573,6 +586,33 @@ describe('MapOverlays people markers', () => {
     expect(labelMarker?.element.classList.contains('lbl')).toBe(true);
     expect(labelMarker?.offset).toEqual([0, -64]);
     expect(labelMarker?.offset?.[1]).toBeLessThan(0);
+  });
+
+  it('excludes a place label whose lifted box sits above the viewport', async () => {
+    renderOverlays(makeEngine({ places: [TOP_PLACE, PLACE], snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    // The centred place keeps its label; the top-edge place (anchor y = 10,
+    // lifted label top above y = 0) never gets one.
+    expect(liveMarkers(labelOf)[0]?.element.dataset.placeId).toBe(PLACE.id);
+    expect(
+      createdMarkers(
+        (marker) => labelOf(marker) && marker.element.dataset.placeId === TOP_PLACE.id,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('keeps the selected place label even above the viewport top', async () => {
+    renderOverlays(
+      makeEngine({
+        places: [TOP_PLACE],
+        selectedPlaceId: TOP_PLACE.id,
+        snapshot: presence(),
+      }),
+    );
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    expect(liveMarkers(labelOf)[0]?.element.dataset.placeId).toBe(TOP_PLACE.id);
   });
 
   it('removes every people marker on unmount', async () => {
