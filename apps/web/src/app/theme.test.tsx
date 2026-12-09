@@ -189,8 +189,10 @@ describe('Safari 26 status bar tint', () => {
     const strip = tintStrip();
     expect(strip.style.position).toBe('fixed');
     expect(strip.style.top).toBe('0px');
-    expect(strip.style.width).toBe('100%');
-    expect(strip.style.height).toBe('11px');
+    expect(strip.style.left).toBe('0px');
+    expect(strip.style.right).toBe('0px');
+    expect(strip.style.height).toBe('max(env(safe-area-inset-top), 6px)');
+    expect(strip.getAttribute('style')).toContain('height: max(env(safe-area-inset-top), 6px)');
     expect(strip.style.visibility).not.toBe('hidden');
     expect(strip.style.pointerEvents).toBe('none');
     expect(strip.style.zIndex).toBe('2147483647');
