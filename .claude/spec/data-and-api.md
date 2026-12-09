@@ -77,7 +77,7 @@ The contract that Phase 0 implements as schemas, migrations and procedure stubs.
 Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. "→" is the result. All lists are cursor-paginated (`{ cursor?, limit≤50 } → { items, nextCursor }`).
 
 **auth**
-- `requestOtp({phone})` P → `{resendAt, expiresAt}` · `verifyOtp({phone, code})` P → `{isNew}` and sets the session cookie · `logout()` U → `{ok}` · `session()` P → `{userId, role, onboardingDone} | null` (WP1.2/1.3 extend it to the full `Me`). Auth errors carry `data.auth` (`rules.md` §1). Dev only (`DEV_AUTH=1`): `GET /api/dev/otp?phone=` returns the last code the dev SMS adapter sent.
+- `config()` P → `{phoneAuthProvider:'otp'} | {phoneAuthProvider:'firebase', firebase:{apiKey, authDomain, projectId}}` · `requestOtp({phone})` P → `{resendAt, expiresAt}` · `verifyOtp({phone, code})` P → `{isNew}` and sets the session cookie · `verifyFirebasePhone({idToken ≤ 4096})` P → `{isNew}` and sets the session cookie (`rules.md` §1; whichever provider is off answers 412 `PROVIDER_DISABLED`) · `logout()` U → `{ok}` · `session()` P → `{userId, role, onboardingDone} | null` (WP1.2/1.3 extend it to the full `Me`). Auth errors carry `data.auth` (`rules.md` §1). Dev only (`DEV_AUTH=1`): `GET /api/dev/otp?phone=` returns the last code the dev SMS adapter sent.
 - REST: `GET /api/auth/{line|google}/start?mode=login|link`, `GET /api/auth/{provider}/callback`
 
 **me**

@@ -67,6 +67,7 @@ Why: one language and shared types end to end keeps parallel workers from drifti
 ## 5. Auth
 
 - **Phone + SMS OTP** is the only way to create an account. The SMS provider sits behind an interface with adapters: `dev` (logs the code to the server console; fixed code in dev/demo builds) and a real provider **(D4)**. Code rules in `rules.md` §1.
+- **Production phone sign-in = Firebase Phone Auth (D4, user 2026-12-09).** Firebase sends the SMS (invisible reCAPTCHA); the server verifies the Firebase ID token and signs the phone in exactly like OTP (`rules.md` §1). Server env `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN` (default `<project>.firebaseapp.com`); the web gets the public config at runtime from `auth.config` (no build-time `VITE_*` vars, so one env file configures both and a build can't disagree with the server). Web: `@firebase/app` + `@firebase/auth` only (not the `firebase` meta-package), imported only by `apps/web/src/auth/firebasePhone.ts` through a dynamic `import()` (own chunk); `initializeAuth` with in-memory persistence and no popup/redirect resolver; the Firebase session is signed out right after the ID token is read. With Firebase on, the CSP adds `script-src https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`, `frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/` and `connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com/recaptcha/` (`FIREBASE_CSP_SOURCES`); without it the CSP is unchanged. Local dev and every e2e run stay on OTP.
 - **Session:** an opaque random token in an httpOnly, Secure, SameSite=Lax cookie, stored hashed server-side; 30-day rolling; logout deletes it. Mutations also require same-origin `Origin`.
 - **LINE/Google:** OIDC login works only for identities already linked in settings **(D13)**. The tables are ready in Phase 1; the flows come in Phase 6.
 - **Guests (LINE invite links):** `/j/:token` → nickname → a guest cookie scoped to one meal (swipe, chat, see that meal only). It expires when the meal closes.
@@ -91,7 +92,7 @@ Why: one language and shared types end to end keeps parallel workers from drifti
 | Overpass API | Street lines for the one-off mock placement script | WP2.1, once | none (fair use) |
 | FOSSGIS OSRM foot | Walking routes | Phase 5 | none (fair use) |
 | Google Places API (New) | Not used **(D5)**; only if real data replaces the mock places later | — | user's Google Cloud key |
-| SMS provider | OTP codes | before outside testers | user's account **(D4)** |
+| Firebase Auth (Phone) | Production phone sign-in: SMS + invisible reCAPTCHA; JWKS for token checks | Phase 6 | user's Firebase project (Blaze plan; SMS billed per message) **(D4)** |
 | LINE Login | Linked login, invite share | Phase 6 | user's LINE Developers channel **(D13)** |
 | Google OAuth | Linked login | Phase 6 | user's OAuth client **(D13)** |
 | Web Push (VAPID) | Notifications | Phase 6 | keys generated locally |

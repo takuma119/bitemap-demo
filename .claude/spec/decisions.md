@@ -52,5 +52,13 @@ Claude chose these defaults inside the user's direction; the user can change any
 ## Still needed from the user (not blocking Phase 0)
 
 - ~~Local git commits~~: allowed (user, 2026-12-05). Working branch `dev`; nothing pushed.
-- Before outside testers: an SMS provider account (D4).
+- ~~Before outside testers: an SMS provider account (D4)~~: Firebase Phone Auth (user, 2026-12-09); the user creates the Firebase project and sets its server env vars (WP6.3).
 - Phase 6: the tunnel hostname (D2), and LINE/Google OAuth credentials (D13).
+
+## Resolved (user, 2026-12-09 — Phase 6 launch)
+
+| # | Question | Decision |
+|---|---|---|
+| D4 | Production phone sign-in | **Firebase Phone Auth** (client authenticates via Firebase Phone Auth and sends the Firebase ID token to BiteMap's server for verification; dev/test OTP mode remains for local tests). |
+| D2 | Public URL & VM service | Hosted at **`https://bitemap.balford.app`** (user configures Cloudflare Tunnel Public Hostname themselves). Runs as a **`systemd --user`** service on this VM with **5-day compressed nightly SQLite backup retention** (sized to stay safe on ~3.4 GiB free disk). |
+| WP6.8 | Optional 3D toy stalls & trees | **Skipped / deferred for now** — revisit post-launch if wanted. |
