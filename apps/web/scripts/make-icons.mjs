@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * PWA icon generator. Renders the BiteMap brand icon
- * (`apps/web/public/icons/brand-icon.svg`, "The Bitten Coral Map Pin") to
- * PNGs under `apps/web/public/icons/`. Run with
+ * (`apps/web/public/icons/brand-icon.svg`, the full-bleed winking pig
+ * with a butter-gold map-pin crest) to PNGs under
+ * `apps/web/public/icons/`. Run with
  * `node apps/web/scripts/make-icons.mjs`.
  */
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -31,11 +32,13 @@ async function render(svg, size, filename) {
   console.log(`generated ${filename} (${size}x${size})`);
 }
 
-// Maskable: shrink only the hero group (pin) into Android's 80%
-// adaptive safe zone; the coral background stays full-bleed.
+// Maskable: shrink only the hero group (pin crest, winking face and
+// snout) by 0.82 around the centre so it sits comfortably inside
+// Android's circular adaptive mask; the rosy background and corner
+// ears stay full-bleed.
 const HERO_OPEN_TAG = '<g id="bm-hero">';
 const HERO_MASKABLE_TAG =
-  '<g id="bm-hero" transform="translate(256 256) scale(0.8) translate(-256 -256)">';
+  '<g id="bm-hero" transform="translate(256 256) scale(0.82) translate(-256 -256)">';
 if (!brandSvg.includes(HERO_OPEN_TAG)) {
   throw new Error(`brand-icon.svg is missing ${HERO_OPEN_TAG}`);
 }
@@ -43,7 +46,8 @@ const maskableSvg = brandSvg.replace(HERO_OPEN_TAG, HERO_MASKABLE_TAG);
 
 // Notification badge: monochrome white bitten-pin silhouette on a
 // transparent background, with a hollow circular centre cutout and a
-// single clean bite (same silhouette as brand-icon.svg).
+// single clean bite. Kept unchanged: it stays crisp and legible at
+// 24dp Android status-bar size.
 const BADGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
     <mask id="bm-badge-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">

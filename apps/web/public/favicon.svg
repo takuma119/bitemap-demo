@@ -1,32 +1,62 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bm-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#E6573A" />
-      <stop offset="100%" stop-color="#CF4025" />
-    </linearGradient>
-
-    <mask id="bm-pin-mask">
-      <rect width="512" height="512" fill="#FFFFFF" />
-      <circle cx="256" cy="218" r="50" fill="#000000" />
-      <circle cx="372" cy="142" r="62" fill="#000000" />
-    </mask>
-
-    <clipPath id="bm-fav-clip"><rect width="512" height="512" rx="112" /></clipPath>
+    <radialGradient id="bm-pig-bg" cx="42%" cy="28%" r="78%">
+      <stop offset="0%" stop-color="#FBA496" />
+      <stop offset="62%" stop-color="#EE7B6A" />
+      <stop offset="100%" stop-color="#DC6150" />
+    </radialGradient>
+    <clipPath id="bm-fav-clip"><rect width="512" height="512" rx="114" /></clipPath>
   </defs>
 
   <g clip-path="url(#bm-fav-clip)">
-    <rect width="512" height="512" fill="url(#bm-bg)" />
+    <rect width="512" height="512" fill="url(#bm-pig-bg)" />
+
+    <path
+      d="M -12 -12 L 154 -12 C 166 54 142 108 92 126 C 36 146 -12 102 -12 42 Z"
+      fill="#C94E3E"
+    />
+    <path
+      d="M 524 -12 L 358 -12 C 346 54 370 108 420 126 C 476 146 524 102 524 42 Z"
+      fill="#C94E3E"
+    />
 
     <g id="bm-hero">
+      <ellipse cx="256" cy="172" rx="44" ry="11" fill="none" stroke="#FFFDF9" stroke-width="5" opacity="0.34" />
+      <ellipse cx="256" cy="172" rx="26" ry="7" fill="#B53E2F" opacity="0.28" />
       <path
-        d="M 256 90
-           C 185.3 90 128 147.3 128 218
-           C 128 294 218 386 247.5 415.5
-           C 252.2 420.2 259.8 420.2 264.5 415.5
-           C 294 386 384 294 384 218
-           C 384 147.3 326.7 90 256 90 Z"
-        fill="#FFFDF9"
-        mask="url(#bm-pin-mask)"
+        d="M 256 48
+           C 223.4 48 197 74.4 197 107
+           C 197 139 239 167 252 175.5
+           C 254.4 177.1 257.6 177.1 260 175.5
+           C 273 167 315 139 315 107
+           C 315 74.4 288.6 48 256 48 Z"
+        fill="#F8CC4D"
+      />
+      <circle cx="256" cy="105" r="21" fill="#EE7B6A" />
+
+      <circle cx="154" cy="264" r="29" fill="#152B32" />
+      <circle cx="144" cy="253" r="8.5" fill="#FFFDF9" />
+
+      <path
+        d="M 322 268 C 334 238 380 238 392 268"
+        fill="none"
+        stroke="#152B32"
+        stroke-width="24"
+        stroke-linecap="round"
+      />
+
+      <ellipse cx="94" cy="332" rx="44" ry="23" fill="#FFB8AC" opacity="0.45" />
+      <ellipse cx="418" cy="332" rx="44" ry="23" fill="#FFB8AC" opacity="0.45" />
+
+      <ellipse cx="256" cy="364" rx="100" ry="68" fill="#CF5746" opacity="0.58" />
+      <ellipse cx="222" cy="348" rx="14" ry="18" fill="#8C2E20" />
+      <ellipse cx="290" cy="348" rx="14" ry="18" fill="#8C2E20" />
+      <path
+        d="M 220 388 Q 256 416 292 388"
+        fill="none"
+        stroke="#152B32"
+        stroke-width="14"
+        stroke-linecap="round"
       />
     </g>
   </g>
