@@ -80,6 +80,8 @@ beforeEach(() => {
   window.localStorage.clear();
   document.documentElement.className = '';
   delete document.documentElement.dataset.parity;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.remove());
+  document.body.style.backgroundColor = '';
 });
 
 afterEach(() => {
@@ -153,5 +155,143 @@ describe('ThemeProvider', () => {
     expect(mql.removeEventListener).not.toHaveBeenCalled();
     unmount();
     expect(mql.removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
+  });
+});
+
+function tintStrip(): HTMLElement {
+  const strip = document.querySelector<HTMLElement>('[data-safari-tint-strip="1"]');
+  if (strip === null) throw new Error('missing [data-safari-tint-strip="1"] element');
+  return strip;
+}
+
+function tintMeta(): HTMLMetaElement {
+  const meta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"][data-bm-theme-tint="1"]',
+  );
+  if (meta === null) throw new Error('missing runtime theme-color meta');
+  return meta;
+}
+
+const LIGHT_RGB = 'rgb(242, 236, 226)';
+const DARK_RGB = 'rgb(25, 33, 37)';
+const LIGHT_HEX = '#f2ece2';
+const DARK_HEX = '#192125';
+
+describe('Safari 26 status bar tint', () => {
+  it('renders the invisible fixed tint strip with the light color', () => {
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    const strip = tintStrip();
+    expect(strip.style.position).toBe('fixed');
+    expect(strip.style.top).toBe('0px');
+    expect(strip.style.width).toBe('100%');
+    expect(strip.style.height).toBe('11px');
+    expect(strip.style.visibility).toBe('hidden');
+    expect(strip.style.pointerEvents).toBe('none');
+    expect(strip.style.backgroundColor).toBe(LIGHT_RGB);
+  });
+
+  it('updates the strip, body background and meta on light ↔ dark', () => {
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(tintStrip().style.backgroundColor).toBe(LIGHT_RGB);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+
+    fireEvent.click(screen.getByRole('button', { name: 'dark' }));
+
+    expect(tintStrip().style.backgroundColor).toBe(DARK_RGB);
+    expect(document.body.style.backgroundColor).toBe(DARK_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(DARK_HEX);
+
+    fireEvent.click(screen.getByRole('button', { name: 'light' }));
+
+    expect(tintStrip().style.backgroundColor).toBe(LIGHT_RGB);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+  });
+
+  it('follows useForceDark(true) and its release', () => {
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <ForcedHarness />
+      </ThemeProvider>,
+    );
+
+    expect(tintStrip().style.backgroundColor).toBe(DARK_RGB);
+    expect(document.body.style.backgroundColor).toBe(DARK_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(DARK_HEX);
+
+    fireEvent.click(screen.getByRole('button', { name: 'release' }));
+
+    expect(tintStrip().style.backgroundColor).toBe(LIGHT_RGB);
+    expect(document.body.style.backgroundColor).toBe(LIGHT_RGB);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+  });
+
+  it('keeps a single runtime meta and removes static theme-color tags', () => {
+    const staticMeta = document.createElement('meta');
+    staticMeta.setAttribute('name', 'theme-color');
+    staticMeta.setAttribute('content', '#000000');
+    staticMeta.setAttribute('media', '(prefers-color-scheme: light)');
+    document.head.appendChild(staticMeta);
+
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    expect(metas).toHaveLength(1);
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+  });
+
+  it('nudges the meta content with the +fe dance over two frames', () => {
+    const callbacks: Array<FrameRequestCallback> = [];
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((callback: FrameRequestCallback) => {
+        callbacks.push(callback);
+        return callbacks.length;
+      }),
+    );
+    vi.stubGlobal(
+      'cancelAnimationFrame',
+      vi.fn(() => undefined),
+    );
+
+    installMatchMedia(false);
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
+    expect(callbacks).toHaveLength(1);
+
+    act(() => {
+      callbacks.shift()?.(0);
+    });
+    expect(tintMeta().getAttribute('content')).toBe(`${LIGHT_HEX}fe`);
+    expect(callbacks).toHaveLength(1);
+
+    act(() => {
+      callbacks.shift()?.(0);
+    });
+    expect(tintMeta().getAttribute('content')).toBe(LIGHT_HEX);
   });
 });

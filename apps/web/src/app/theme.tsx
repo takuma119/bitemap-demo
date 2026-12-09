@@ -4,6 +4,9 @@ import type { ReactNode } from 'react';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
+/** Status bar tint per resolved theme; must match `--c-bg` in tokens.css. */
+const THEME_TINT_COLORS = { light: '#f2ece2', dark: '#192125' } as const;
+
 export interface ThemeContextValue {
   mode: ThemeMode;
   setMode: (mode: ThemeMode) => void;
@@ -88,6 +91,46 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     applyDark(resolved);
   }, [resolved]);
 
+  const tintColor = resolved === 'dark' ? THEME_TINT_COLORS.dark : THEME_TINT_COLORS.light;
+
+  // Safari 26 samples a fixed top element's inline background-color for the
+  // status bar tint (even when hidden), and watches theme-color changes
+  // live. Keep body, the single runtime meta and the "+fe" nudge in sync
+  // with the resolved theme so overrides and forced dark always win.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    if (document.body !== null) document.body.style.backgroundColor = tintColor;
+
+    let meta: HTMLMetaElement | null = null;
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((candidate) => {
+      if (candidate.hasAttribute('data-bm-theme-tint') && meta === null) {
+        meta = candidate;
+      } else {
+        candidate.remove();
+      }
+    });
+    if (meta === null) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      meta.setAttribute('data-bm-theme-tint', '1');
+      document.head.appendChild(meta);
+    }
+    const tintMeta: HTMLMetaElement = meta;
+    tintMeta.setAttribute('content', tintColor);
+
+    let innerFrame = 0;
+    const outerFrame = window.requestAnimationFrame(() => {
+      tintMeta.setAttribute('content', `${tintColor}fe`);
+      innerFrame = window.requestAnimationFrame(() => {
+        tintMeta.setAttribute('content', tintColor);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outerFrame);
+      if (innerFrame !== 0) window.cancelAnimationFrame(innerFrame);
+    };
+  }, [tintColor]);
+
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
     try {
@@ -107,7 +150,26 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     [mode, setMode, resolved, pushDark],
   );
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>
+      <div
+        aria-hidden="true"
+        data-safari-tint-strip="1"
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: 11,
+          backgroundColor: tintColor,
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          zIndex: 200,
+        }}
+      />
+      {children}
+    </ThemeContext.Provider>
+  );
 }
 
 export function useTheme(): ThemeContextValue {
