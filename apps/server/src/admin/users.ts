@@ -166,7 +166,7 @@ export function banUser(deps: BanUserDeps, actorId: string, input: AdminBanUserI
     const existing = h.sqlite
       .prepare('SELECT id, role, status FROM users WHERE id = ?')
       .get(input.userId) as { id: string; role: string; status: string } | undefined;
-    if (existing === undefined) {
+    if (existing === undefined || existing.status === 'deleted') {
       throw new TRPCError({ code: 'NOT_FOUND', message: ADMIN_ERRORS['not-found'] });
     }
     if (existing.role === 'admin') {
@@ -176,10 +176,7 @@ export function banUser(deps: BanUserDeps, actorId: string, input: AdminBanUserI
     h.sqlite.prepare("UPDATE users SET status = 'banned' WHERE id = ?").run(input.userId);
     h.sqlite.prepare('DELETE FROM sessions WHERE user_id = ?').run(input.userId);
 
-    // goHidden-equivalent: hide profile, end active intents, stop active precise shares.
-    h.sqlite
-      .prepare("UPDATE profiles SET visibility = 'hidden', updated_at = ? WHERE user_id = ?")
-      .run(now, input.userId);
+    // End active intents and stop active precise shares (keep profiles.visibility intact for unban).
     h.sqlite
       .prepare('UPDATE intents SET ended_at = ? WHERE user_id = ? AND ended_at IS NULL')
       .run(now, input.userId);
@@ -236,6 +233,9 @@ export function unbanUser(h: DbHandle, clock: Clock, actorId: string, userId: st
       { id: string; status: string } | undefined;
     if (existing === undefined) {
       throw new TRPCError({ code: 'NOT_FOUND', message: ADMIN_ERRORS['not-found'] });
+    }
+    if (existing.status !== 'banned') {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: ADMIN_ERRORS['not-banned'] });
     }
 
     h.sqlite.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(userId);

@@ -165,6 +165,7 @@ export const ADMIN_ERRORS = {
   'not-found': 'not-found',
   'cannot-ban-admin': 'cannot-ban-admin',
   'cannot-ban-self': 'cannot-ban-self',
+  'not-banned': 'not-banned',
   'same-place': 'same-place',
   'place-not-active': 'place-not-active',
   'not-hidden': 'not-hidden',

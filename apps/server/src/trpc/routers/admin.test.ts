@@ -727,10 +727,10 @@ describe('WP6.7 admin API acceptance tests', () => {
       );
       expect(nearbyHidden.items.some((p) => p.id === placeId)).toBe(false);
 
-      const searchHidden = readData<{ items: Array<{ id: string }> }>(
+      const searchHidden = readData<{ places: Array<{ id: string }> }>(
         await queryRaw(rig, c1, 'places.search', { q: placeName }),
       );
-      expect(searchHidden.items.some((p) => p.id === placeId)).toBe(false);
+      expect(searchHidden.places.some((p) => p.id === placeId)).toBe(false);
 
       // Restore
       const restored = adminPlaceStatusOutput.parse(
@@ -750,10 +750,10 @@ describe('WP6.7 admin API acceptance tests', () => {
         }),
       );
       expect(nearbyRestored.items.some((p) => p.id === placeId)).toBe(true);
-      const searchRestored = readData<{ items: Array<{ id: string }> }>(
+      const searchRestored = readData<{ places: Array<{ id: string }> }>(
         await queryRaw(rig, c1, 'places.search', { q: placeName }),
       );
-      expect(searchRestored.items.some((p) => p.id === placeId)).toBe(true);
+      expect(searchRestored.places.some((p) => p.id === placeId)).toBe(true);
 
       // Restoring a non-hidden place -> not-hidden
       expectTrpcError(
@@ -801,10 +801,10 @@ describe('WP6.7 admin API acceptance tests', () => {
       const mediaHidden = await rig.app.inject({ method: 'GET', url: `/media/${photoId}.webp` });
       expect(mediaHidden.statusCode).toBe(404);
 
-      const photosHidden = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, c1, 'places.photos', { placeId }),
+      const photosHidden = readData<Array<{ id: string }>>(
+        await queryRaw(rig, c1, 'places.photos', { id: placeId }),
       );
-      expect(photosHidden.items.some((p) => p.id === photoId)).toBe(false);
+      expect(photosHidden.some((p) => p.id === photoId)).toBe(false);
 
       // Restore
       adminOkOutput.parse(
@@ -814,10 +814,10 @@ describe('WP6.7 admin API acceptance tests', () => {
       expect(mediaRestored.statusCode).toBe(200);
       expect(mediaRestored.headers['content-type']).toContain('image/webp');
 
-      const photosRestored = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, c1, 'places.photos', { placeId }),
+      const photosRestored = readData<Array<{ id: string }>>(
+        await queryRaw(rig, c1, 'places.photos', { id: placeId }),
       );
-      expect(photosRestored.items.some((p) => p.id === photoId)).toBe(true);
+      expect(photosRestored.some((p) => p.id === photoId)).toBe(true);
 
       const openPhotoReports = (
         rig.h.sqlite
@@ -862,7 +862,7 @@ describe('WP6.7 admin API acceptance tests', () => {
       expect(hiddenFlag.comment_hidden).toBe(1);
 
       const commentsHidden = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, authorCookie, 'places.comments', { placeId }),
+        await queryRaw(rig, authorCookie, 'places.comments', { id: placeId }),
       );
       expect(commentsHidden.items.some((c) => c.id === visitId)).toBe(false);
 
@@ -870,7 +870,7 @@ describe('WP6.7 admin API acceptance tests', () => {
         readData(await mutateRaw(rig, adminCookie, 'admin.comments.restore', { visitId })),
       );
       const commentsRestored = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, authorCookie, 'places.comments', { placeId }),
+        await queryRaw(rig, authorCookie, 'places.comments', { id: placeId }),
       );
       expect(commentsRestored.items.some((c) => c.id === visitId)).toBe(true);
 

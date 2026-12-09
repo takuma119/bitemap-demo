@@ -14,6 +14,39 @@ function quoteIdent(ident: string): string {
   return `"${ident.replace(/"/gu, '""')}"`;
 }
 
+function extractPartialWhere(sql: string | null | undefined): string | null {
+  if (sql === null || sql === undefined) return null;
+  const match = /\)\s+WHERE\s+([\s\S]+)$/iu.exec(sql.trim());
+  return match?.[1]?.trim() ?? null;
+}
+
+/**
+ * Qualifies column references in a SQLite partial-index WHERE predicate with `alias.`
+ * while leaving single-quoted string literals untouched.
+ */
+function qualifyPredicate(predicate: string, columnNames: Set<string>, alias: string): string {
+  // Match single-quoted strings, double-quoted idents, backtick idents, or bare words.
+  return predicate.replace(
+    /'(?:''|[^'])*'|"((?:""|[^"])*)"|`([^`]*)`|\b([A-Za-z_][A-Za-z0-9_]*)\b/gu,
+    (
+      full,
+      dq: string | undefined,
+      bt: string | undefined,
+      bare: string | undefined,
+      offset: number,
+    ) => {
+      if (dq === undefined && bt === undefined && bare === undefined) {
+        return full; // single-quoted string literal
+      }
+      const prevChar = offset > 0 ? predicate[offset - 1] : '';
+      if (prevChar === '.') return full;
+      const ident = dq !== undefined ? dq.replace(/""/gu, '"') : bt !== undefined ? bt : bare!;
+      if (!columnNames.has(ident)) return full;
+      return `${alias}.${quoteIdent(ident)}`;
+    },
+  );
+}
+
 /**
  * Deletes drop-side rows that would violate any UNIQUE index (or PRIMARY KEY)
  * containing `column` once `column` is rewritten from `dropId` to `keepId`,
@@ -29,13 +62,21 @@ export function resolveUniqueConflictsAndMove(
   const qTable = quoteIdent(table);
   const qCol = quoteIdent(column);
 
-  // Collect every unique key column-set that includes `column`.
-  const uniqueColumnSets: string[][] = [];
+  // Read table columns up front (for PRIMARY KEY and qualifying partial-index predicates).
+  const tableInfo = sqlite.prepare(`PRAGMA table_info(${qTable})`).all() as Array<{
+    name: string;
+    pk: number;
+  }>;
+  const tableColSet = new Set(tableInfo.map((c) => c.name));
+
+  // Collect every unique key column-set (and optional partial WHERE predicate) that includes `column`.
+  const uniqueConstraints: Array<{ cols: string[]; where: string | null }> = [];
   const seenKeys = new Set<string>();
 
   const indexes = sqlite.prepare(`PRAGMA index_list(${qTable})`).all() as Array<{
     name: string;
     unique: number;
+    partial: number;
   }>;
 
   for (const idx of indexes) {
@@ -48,39 +89,50 @@ export function resolveUniqueConflictsAndMove(
       .map((c) => c.name)
       .filter((name): name is string => name !== null);
     if (!cols.includes(column)) continue;
-    const key = [...cols].sort().join('\0');
+
+    let where: string | null = null;
+    if (idx.partial === 1) {
+      const master = sqlite
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get(idx.name) as { sql: string | null } | undefined;
+      where = extractPartialWhere(master?.sql);
+    }
+
+    const key = `${[...cols].sort().join('\0')}\x01${where ?? ''}`;
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
-      uniqueColumnSets.push(cols);
+      uniqueConstraints.push({ cols, where });
     }
   }
 
   // Also check PRIMARY KEY columns (e.g. INTEGER PRIMARY KEY or composite PK).
-  const tableInfo = sqlite.prepare(`PRAGMA table_info(${qTable})`).all() as Array<{
-    name: string;
-    pk: number;
-  }>;
   const pkCols = tableInfo
     .filter((c) => c.pk > 0)
     .sort((a, b) => a.pk - b.pk)
     .map((c) => c.name);
   if (pkCols.includes(column)) {
-    const key = [...pkCols].sort().join('\0');
+    const key = `${[...pkCols].sort().join('\0')}\x01`;
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
-      uniqueColumnSets.push(pkCols);
+      uniqueConstraints.push({ cols: pkCols, where: null });
     }
   }
 
   let mergedAway = 0;
-  for (const cols of uniqueColumnSets) {
+  for (const { cols, where } of uniqueConstraints) {
     const otherCols = cols.filter((c) => c !== column);
+    const dropPredSql =
+      where !== null ? ` AND (${qualifyPredicate(where, tableColSet, qTable)})` : '';
+    const keepPredSql = where !== null ? ` AND (${qualifyPredicate(where, tableColSet, 'k')})` : '';
+
     if (otherCols.length === 0) {
       const keepExists = sqlite
-        .prepare(`SELECT 1 FROM ${qTable} WHERE ${qCol} = ? LIMIT 1`)
+        .prepare(`SELECT 1 FROM ${qTable} AS k WHERE k.${qCol} = ?${keepPredSql} LIMIT 1`)
         .get(keepId);
       if (keepExists !== undefined) {
-        const del = sqlite.prepare(`DELETE FROM ${qTable} WHERE ${qCol} = ?`).run(dropId);
+        const del = sqlite
+          .prepare(`DELETE FROM ${qTable} WHERE ${qCol} = ?${dropPredSql}`)
+          .run(dropId);
         mergedAway += del.changes;
       }
     } else {
@@ -90,10 +142,10 @@ export function resolveUniqueConflictsAndMove(
       const del = sqlite
         .prepare(
           `DELETE FROM ${qTable}
-            WHERE ${qCol} = ?
+            WHERE ${qCol} = ?${dropPredSql}
               AND EXISTS (
                 SELECT 1 FROM ${qTable} AS k
-                 WHERE k.${qCol} = ?
+                 WHERE k.${qCol} = ?${keepPredSql}
                    AND ${matchClauses}
               )`,
         )

@@ -78,10 +78,10 @@ describe('WP6.7 auto-hide acceptance tests (§21.4, §21.5, §21.6)', () => {
         }),
       );
       expect(nearby.items.some((p) => p.id === placeId)).toBe(false);
-      const search = readData<{ items: Array<{ id: string }> }>(
+      const search = readData<{ places: Array<{ id: string }> }>(
         await queryRaw(rig, c1Later, 'places.search', { q: name }),
       );
-      expect(search.items.some((p) => p.id === placeId)).toBe(false);
+      expect(search.places.some((p) => p.id === placeId)).toBe(false);
     });
 
     it('hides in the reverse arrival order (inappropriate first, then not_exist)', async () => {
@@ -204,7 +204,7 @@ describe('WP6.7 auto-hide acceptance tests (§21.4, §21.5, §21.6)', () => {
         .get(visitWithComment) as { comment_hidden: number };
       expect(at2.comment_hidden).toBe(0);
       const listAt2 = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, cAuthor, 'places.comments', { placeId }),
+        await queryRaw(rig, cAuthor, 'places.comments', { id: placeId }),
       );
       expect(listAt2.items.some((c) => c.id === visitWithComment)).toBe(true);
 
@@ -223,7 +223,7 @@ describe('WP6.7 auto-hide acceptance tests (§21.4, §21.5, §21.6)', () => {
         .get(visitWithComment) as { comment_hidden: number };
       expect(at3.comment_hidden).toBe(1);
       const listAt3 = readData<{ items: Array<{ id: string }> }>(
-        await queryRaw(rig, cAuthor, 'places.comments', { placeId }),
+        await queryRaw(rig, cAuthor, 'places.comments', { id: placeId }),
       );
       expect(listAt3.items.some((c) => c.id === visitWithComment)).toBe(false);
     });
