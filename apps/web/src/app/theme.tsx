@@ -4,9 +4,6 @@ import type { ReactNode } from 'react';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
-/** Status bar tint per resolved theme; must match `--c-bg` in tokens.css. */
-const THEME_TINT_COLORS = { light: '#f2ece2', dark: '#192125' } as const;
-
 export interface ThemeContextValue {
   mode: ThemeMode;
   setMode: (mode: ThemeMode) => void;
@@ -90,37 +87,6 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   useEffect(() => {
     applyDark(resolved);
   }, [resolved]);
-
-  const tintColor = resolved === 'dark' ? THEME_TINT_COLORS.dark : THEME_TINT_COLORS.light;
-
-  // Safari 26 samples a fixed top element's inline background-color for the
-  // status bar tint and watches theme-color changes live. Keep body, the
-  // single runtime meta and the #bm-status-bar-strip element (which lives
-  // directly under <body> in index.html) in sync with the resolved theme
-  // so overrides and forced dark always win.
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (document.body !== null) document.body.style.backgroundColor = tintColor;
-    document
-      .getElementById('bm-status-bar-strip')
-      ?.style.setProperty('background-color', tintColor);
-
-    let meta: HTMLMetaElement | null = null;
-    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((candidate) => {
-      if (candidate.hasAttribute('data-bm-theme-tint') && meta === null) {
-        meta = candidate;
-      } else {
-        candidate.remove();
-      }
-    });
-    if (meta === null) {
-      meta = document.createElement('meta');
-      meta.setAttribute('name', 'theme-color');
-      meta.setAttribute('data-bm-theme-tint', '1');
-      document.head.appendChild(meta);
-    }
-    meta.setAttribute('content', tintColor);
-  }, [tintColor]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);

@@ -25,7 +25,6 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: manipulation;
-  background-color: var(--c-bg);
 }
 
 #root {
@@ -35,22 +34,6 @@ body {
   overscroll-behavior: none;
   display: flex;
   justify-content: center;
-}
-
-#bm-status-bar-strip {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--st-h);
-  background-color: var(--c-bg);
-  pointer-events: none;
-  z-index: 2147483647;
-}
-/* Map views stay full-bleed: no solid strip over the translucent bar. */
-:root[data-parity] #bm-status-bar-strip,
-:root[data-map-active='1'] #bm-status-bar-strip {
-  display: none;
 }
 
 /* iOS Add-to-Home-Screen PWAs (viewport-fit=cover, black-translucent)
@@ -63,21 +46,6 @@ body {
     height: 100vh;
     height: 100lvh;
   }
-}
-
-/* Under apple-mobile-web-app-status-bar-style="default" with
-   viewport-fit=cover, iOS can report env(safe-area-inset-top) as 0px even
-   on Dynamic Island devices. Floor the top band at the island/notch height
-   so headers, map pills and sheets never slide under it. */
-@media (display-mode: standalone) and (pointer: coarse) {
-  :root:not([data-parity]) {
-    --st-h: max(env(safe-area-inset-top), 54px);
-  }
-}
-/* The expanded half-sheet tops at the floored band, not the raw inset
-   (components.css reads env() directly; this higher-specificity rule wins). */
-:root:not([data-parity]) .sheet.half.bm-half-full {
-  top: var(--st-h);
 }
 
 /* Dynamic bottom safe area (real devices only; parity keeps the exact
@@ -94,12 +62,6 @@ body {
 }
 :root:not([data-parity]) .sheet.notab {
   padding-bottom: calc(16px + max(var(--bm-sab), 14px));
-}
-:root:not([data-parity]) .hd {
-  position: sticky;
-  top: 0;
-  background-color: var(--c-bg);
-  z-index: 30;
 }
 
 /* App root: the v5 `.phone` surface rules without the 394x853 prototype frame. */
