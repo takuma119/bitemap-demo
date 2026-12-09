@@ -5,10 +5,15 @@ import type { CuisineKey } from '@bitemap/shared';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import type { MapEngine } from '../../map/MapContext';
 
-/** The point a browse query asks about: my fix, else the town centre. */
+/**
+ * The point a browse query asks about: the settled fix, else my latest fix,
+ * else the town centre. Preferring the settled fix keeps browse queries off
+ * the raw GPS jitter that arrives every few seconds.
+ */
 export function browseOrigin(engine: MapEngine | null): { lat: number; lng: number } {
-  if (engine?.fix !== null && engine?.fix !== undefined) {
-    return { lat: engine.fix.lat, lng: engine.fix.lng };
+  const point = engine?.settledFix ?? engine?.fix;
+  if (point !== null && point !== undefined) {
+    return { lat: point.lat, lng: point.lng };
   }
   if (engine?.town !== null && engine?.town !== undefined) {
     return { lat: engine.town.centerLat, lng: engine.town.centerLng };

@@ -307,3 +307,142 @@ describe('custom layer', () => {
     layer.onRemove();
   });
 });
+
+describe('custom layer content reuse', () => {
+  it('skips rebuild when town and places content is unchanged after a refetch', () => {
+    const triggerRepaint = vi.fn();
+    const map = {
+      triggerRepaint,
+      getZoom: () => 18,
+      getCanvas: () => ({}),
+    } as unknown as maplibregl.Map;
+    const gl = {} as WebGL2RenderingContext;
+    const options = {
+      defaultProjectionData: { mainMatrix: new Matrix4().elements },
+    } as CustomRenderMethodInput;
+    const layer = new ToyTown3DLayer();
+    const place = {
+      ...DEFAULT_MAP_CENTER,
+      id: 'a',
+      name: 'a',
+      category: 'ramen',
+      open: true,
+      closesAt: null,
+      score: 1,
+      walkMin: 1,
+    };
+    const second = { ...place, id: 'b', open: false };
+    const town = {
+      id: 't',
+      name: 't',
+      short: 't',
+      slug: 't',
+      centerLat: place.lat,
+      centerLng: place.lng,
+      radiusM: 250,
+    };
+    layer.setPlaces([place, second]);
+    layer.setTown(town);
+    layer.onAdd(map, gl);
+    const draw = () => layer.render(gl, options);
+    const meshes = () => {
+      const result: InstancedMesh[] = [];
+      renderer.render.mock.lastCall?.[0].traverse((obj) => {
+        if (obj instanceof InstancedMesh) result.push(obj as InstancedMesh);
+      });
+      return result;
+    };
+    renderer.render.mockClear();
+    draw();
+    const built = meshes();
+    expect(built).toHaveLength(3);
+
+    // A refetch returns fresh objects with the same model-relevant content
+    // (and changed display-only fields): no invalidate, no rebuild.
+    triggerRepaint.mockClear();
+    layer.setPlaces([
+      { ...place, name: 'renamed', score: 99 },
+      { ...second, name: 'also renamed' },
+    ]);
+    layer.setTown({ ...town, name: 'renamed town', short: 'renamed' });
+    draw();
+    expect(triggerRepaint).not.toHaveBeenCalled();
+    expect(meshes()[0]).toBe(built[0]);
+
+    // A model-relevant change (open flips) rebuilds the scene.
+    layer.setPlaces([{ ...place, open: false }, second]);
+    draw();
+    expect(meshes()[0]).not.toBe(built[0]);
+    const rebuilt = meshes();
+
+    // A town centre move also rebuilds.
+    triggerRepaint.mockClear();
+    layer.setTown({ ...town, centerLat: town.centerLat + 0.001 });
+    expect(triggerRepaint).toHaveBeenCalledOnce();
+    draw();
+    expect(meshes()[0]).not.toBe(rebuilt[0]);
+
+    layer.onRemove();
+  });
+
+  it('rebuilds when a place moves or leaves the list', () => {
+    const triggerRepaint = vi.fn();
+    const map = {
+      triggerRepaint,
+      getZoom: () => 18,
+      getCanvas: () => ({}),
+    } as unknown as maplibregl.Map;
+    const gl = {} as WebGL2RenderingContext;
+    const options = {
+      defaultProjectionData: { mainMatrix: new Matrix4().elements },
+    } as CustomRenderMethodInput;
+    const layer = new ToyTown3DLayer();
+    const place = {
+      ...DEFAULT_MAP_CENTER,
+      id: 'a',
+      name: 'a',
+      category: 'ramen',
+      open: true,
+      closesAt: null,
+      score: 1,
+      walkMin: 1,
+    };
+    layer.setPlaces([place]);
+    layer.onAdd(map, gl);
+    const draw = () => layer.render(gl, options);
+    const firstMesh = () => {
+      let found: InstancedMesh | undefined;
+      renderer.render.mock.lastCall?.[0].traverse((obj) => {
+        if (found === undefined && obj instanceof InstancedMesh) found = obj;
+      });
+      return found;
+    };
+    renderer.render.mockClear();
+    draw();
+    const built = firstMesh()!;
+    expect(built).toBeDefined();
+
+    triggerRepaint.mockClear();
+    layer.setPlaces([{ ...place }]);
+    draw();
+    expect(triggerRepaint).not.toHaveBeenCalled();
+    expect(firstMesh()).toBe(built);
+
+    layer.setPlaces([{ ...place, lat: place.lat + 0.0005 }]);
+    draw();
+    expect(firstMesh()).not.toBe(built);
+    const moved = firstMesh()!;
+
+    layer.setPlaces([]);
+    draw();
+    expect(firstMesh()).not.toBe(moved);
+
+    // An engine that never had places sees no rebuild for an empty refetch.
+    const empty = new ToyTown3DLayer();
+    triggerRepaint.mockClear();
+    empty.setPlaces([]);
+    expect(triggerRepaint).not.toHaveBeenCalled();
+
+    layer.onRemove();
+  });
+});

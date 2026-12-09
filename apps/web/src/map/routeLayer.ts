@@ -33,10 +33,14 @@ export function upsertRouteLayer(
   fallback: boolean,
 ): void {
   if (coords.length < 2) return;
+  if (!map.isStyleLoaded()) return;
   const data = routeGeoJson(coords);
   const existing = map.getSource<GeoJSONSource>(NAV_ROUTE_SOURCE_ID);
   if (existing !== undefined) {
     existing.setData(data);
+    if (map.getLayer(NAV_ROUTE_LAYER_ID) !== undefined) {
+      map.setPaintProperty(NAV_ROUTE_LAYER_ID, 'line-dasharray', fallback ? [2, 2] : undefined);
+    }
     return;
   }
 
@@ -75,13 +79,18 @@ export function upsertRouteLayer(
 
 /** Removes the route layers and source from `map` if present. */
 export function removeRouteLayer(map: MapLibreMap): void {
-  if (map.getLayer(NAV_ROUTE_LAYER_ID) !== undefined) {
-    map.removeLayer(NAV_ROUTE_LAYER_ID);
-  }
-  if (map.getLayer(NAV_ROUTE_CASING_LAYER_ID) !== undefined) {
-    map.removeLayer(NAV_ROUTE_CASING_LAYER_ID);
-  }
-  if (map.getSource(NAV_ROUTE_SOURCE_ID) !== undefined) {
-    map.removeSource(NAV_ROUTE_SOURCE_ID);
+  try {
+    if (map.getStyle() === undefined) return;
+    if (map.getLayer(NAV_ROUTE_LAYER_ID) !== undefined) {
+      map.removeLayer(NAV_ROUTE_LAYER_ID);
+    }
+    if (map.getLayer(NAV_ROUTE_CASING_LAYER_ID) !== undefined) {
+      map.removeLayer(NAV_ROUTE_CASING_LAYER_ID);
+    }
+    if (map.getSource(NAV_ROUTE_SOURCE_ID) !== undefined) {
+      map.removeSource(NAV_ROUTE_SOURCE_ID);
+    }
+  } catch {
+    // Style already torn down (map removed); nothing left to clean up.
   }
 }

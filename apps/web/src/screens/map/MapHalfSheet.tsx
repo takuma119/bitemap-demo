@@ -3,7 +3,7 @@
  * a focused but empty query shows recent searches and quick filters above
  * the picks). Under `?parity=1` the original v5 layout renders unchanged. */
 import { CUISINES, QUICK_FILTERS, type CuisineKey, type PlaceSummary } from '@bitemap/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -132,12 +132,18 @@ export function MapHalfSheet() {
     if (searchActive) setFull(true);
   }
 
-  const picks = useQuery(trpc.places.picks.queryOptions(origin));
+  // A new origin (or filter) changes each query key; keep the previous
+  // picks/list on screen until the new data lands instead of blanking.
+  const picks = useQuery({
+    ...trpc.places.picks.queryOptions(origin),
+    placeholderData: keepPreviousData,
+  });
 
   const nearbyInput = { ...origin, ...toPlaceFilters(filters) };
   const nearby = useInfiniteQuery(
     trpc.places.nearby.infiniteQueryOptions(nearbyInput, {
       getNextPageParam: (last) => last.nextCursor ?? undefined,
+      placeholderData: keepPreviousData,
     }),
   );
 

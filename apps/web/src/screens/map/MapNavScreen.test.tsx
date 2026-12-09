@@ -1,8 +1,21 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { routeProgress, stepTextZh, type NavRouteOutput } from '@bitemap/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTRPCClient, type TRPCLink } from '@trpc/client';
+import { observable } from '@trpc/server/observable';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useEffect } from 'react';
+import { MemoryRouter, useNavigate } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shouldSendPresence, type GeoFix } from '../../map/geolocation';
+import type { AppRouter } from '@bitemap/server';
+
+import { resetSessionCacheForTest, setSessionState } from '../../app/useSession';
+import { TRPCProvider } from '../../lib/trpc';
+import { DEFAULT_MAP_CENTER } from '../../map/cameras';
+import { shouldSendPresence, type GeoFix, type GeoPermission } from '../../map/geolocation';
+import { MapContext, type MapEngine, type MapPlace, type MapTown } from '../../map/MapContext';
 import { clearNavState, getNavState, setNavState } from '../../map/navState';
+import { MapNavScreen } from './MapNavScreen';
 import {
   ETA_SEND_MIN_INTERVAL_MS,
   createEtaThrottle,
@@ -166,5 +179,297 @@ describe('navState and presence cadence', () => {
 
     clearNavState();
     expect(getNavState()).toBeNull();
+  });
+});
+
+const PLACE_ID = '01900000-0000-7000-8000-000000000001';
+const PLACE_ID_2 = '01900000-0000-7000-8000-000000000002';
+const USER_ID = '01900000-0000-7000-8000-0000000000aa';
+
+const FIX_A: GeoFix = {
+  lat: 24.957,
+  lng: 121.24,
+  accuracy: 10,
+  heading: null,
+  speed: null,
+  at: 1_700_000_000_000,
+};
+const FIX_B: GeoFix = { ...FIX_A, lat: 24.958, lng: 121.241 };
+
+interface NavCall {
+  input: {
+    from: { lat: number; lng: number };
+    to: { lat: number; lng: number };
+    placeId?: string;
+    placeName?: string;
+  };
+  respond: (data: NavRouteOutput) => void;
+}
+
+let navCalls: NavCall[];
+let placesById: Record<string, { id: string; name: string; lat: number; lng: number }>;
+let queryClient: QueryClient;
+let trpcClient: ReturnType<typeof createTRPCClient<AppRouter>>;
+let navigateFn: ReturnType<typeof useNavigate> | null = null;
+
+function NavProbe() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    navigateFn = navigate;
+  }, [navigate]);
+  return null;
+}
+
+function makeLink(): TRPCLink<AppRouter> {
+  return () => (opts) =>
+    observable<{ result: { data: unknown } }>((observer) => {
+      if (opts.op.path === 'places.get') {
+        const input = opts.op.input as { id?: string };
+        observer.next({ result: { data: placesById[input.id ?? ''] } });
+        observer.complete();
+        return;
+      }
+      if (opts.op.path === 'nav.route') {
+        navCalls.push({
+          input: opts.op.input as NavCall['input'],
+          respond: (data) => {
+            observer.next({ result: { data } });
+            observer.complete();
+          },
+        });
+        return;
+      }
+      observer.next({ result: { data: undefined } });
+      observer.complete();
+    });
+}
+
+function makeEngine(opts: {
+  fix: GeoFix | null;
+  town?: MapTown | null;
+  permission?: GeoPermission;
+  locate?: () => void;
+  places?: MapPlace[];
+}): MapEngine {
+  return {
+    map: null,
+    mapReady: false,
+    mode: 'home',
+    styleMode: 'light',
+    places: opts.places ?? [],
+    town: opts.town ?? null,
+    inTown: true,
+    fix: opts.fix,
+    settledFix: opts.fix,
+    permission: opts.permission ?? 'granted',
+    allPlaces: false,
+    openCount: 0,
+    locate: opts.locate ?? (() => undefined),
+    flyTo: () => undefined,
+    selectedPlaceId: null,
+    selectPlace: () => undefined,
+  };
+}
+
+function Harness({ engine, strict = false }: { engine: MapEngine; strict?: boolean }) {
+  const tree = (
+    <QueryClientProvider client={queryClient}>
+      <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
+        <MapContext.Provider value={engine}>
+          <MemoryRouter initialEntries={[`/map-nav?id=${PLACE_ID}`]}>
+            <NavProbe />
+            <MapNavScreen />
+          </MemoryRouter>
+        </MapContext.Provider>
+      </TRPCProvider>
+    </QueryClientProvider>
+  );
+  return strict ? <StrictMode>{tree}</StrictMode> : tree;
+}
+
+function stubSession(userId: string | null): void {
+  resetSessionCacheForTest();
+  const data = userId === null ? null : { userId, role: 'user', onboardingDone: true };
+  if (data !== null) setSessionState(data);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ result: { data } }),
+      }),
+    ),
+  );
+}
+
+function routeFor(placeName: string): NavRouteOutput {
+  return {
+    ...FIXTURE_ROUTE,
+    steps: [
+      FIXTURE_ROUTE.steps[0]!,
+      {
+        ...FIXTURE_ROUTE.steps[1]!,
+        textZh: stepTextZh({ maneuver: 'turn', modifier: 'left', street: '中北路' }, placeName),
+      },
+      {
+        ...FIXTURE_ROUTE.steps[2]!,
+        textZh: stepTextZh({ maneuver: 'arrive', modifier: null, street: null }, placeName),
+      },
+    ],
+  };
+}
+
+async function resolveNav(index: number, data: NavRouteOutput): Promise<void> {
+  await act(async () => {
+    navCalls[index]?.respond(data);
+    // Flush the tRPC client promise handlers queued by the response.
+    await Promise.resolve();
+  });
+}
+
+function turnTitle(): string | null {
+  return screen.getByTestId('nav-turn-title').textContent;
+}
+
+async function waitRendered(): Promise<void> {
+  await waitFor(() => expect(turnTitle()).not.toBe('規劃路線中…'), { timeout: 5000 });
+  expect(screen.getByTestId('nav-sheet-summary').textContent).not.toContain('計算中');
+}
+
+describe('MapNavScreen route fetch', () => {
+  beforeEach(() => {
+    navCalls = [];
+    placesById = {
+      [PLACE_ID]: { id: PLACE_ID, name: '拉麵職人', lat: 24.959, lng: 121.242 },
+    };
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    trpcClient = createTRPCClient<AppRouter>({ links: [makeLink()] });
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+    clearNavState();
+    vi.unstubAllGlobals();
+    resetSessionCacheForTest();
+  });
+
+  it('resolves the route in StrictMode with a delayed nav.route response', async () => {
+    stubSession(USER_ID);
+    render(<Harness engine={makeEngine({ fix: FIX_A })} strict />);
+
+    await waitFor(() => expect(navCalls.length).toBeGreaterThanOrEqual(1), {
+      timeout: 5000,
+    });
+    expect(turnTitle()).toBe('規劃路線中…');
+
+    for (let i = 0; i < navCalls.length; i += 1) {
+      await resolveNav(i, routeFor('拉麵職人'));
+    }
+    await waitRendered();
+  });
+
+  it('still resolves when the fix updates while nav.route is in flight', async () => {
+    stubSession(USER_ID);
+    const { rerender } = render(<Harness engine={makeEngine({ fix: FIX_A })} />);
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    rerender(<Harness engine={makeEngine({ fix: FIX_B })} />);
+
+    await resolveNav(0, routeFor('拉麵職人'));
+    await waitRendered();
+  });
+
+  it('still resolves when the target changes while nav.route is in flight', async () => {
+    stubSession(USER_ID);
+    placesById[PLACE_ID_2] = { id: PLACE_ID_2, name: '第二家', lat: 24.96, lng: 121.243 };
+    render(<Harness engine={makeEngine({ fix: FIX_A })} />);
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    expect(navCalls[0]?.input.placeId).toBe(PLACE_ID);
+
+    await act(async () => {
+      await navigateFn?.(`/map-nav?id=${PLACE_ID_2}`);
+    });
+    await waitFor(
+      () => expect(navCalls.some((call) => call.input.placeId === PLACE_ID_2)).toBe(true),
+      { timeout: 5000 },
+    );
+    const indexB = navCalls.findIndex((call) => call.input.placeId === PLACE_ID_2);
+    await resolveNav(indexB, routeFor('第二家'));
+    await waitRendered();
+
+    const settledSummary = screen.getByTestId('nav-sheet-summary').textContent;
+    await resolveNav(0, routeFor('拉麵職人'));
+    expect(screen.getByTestId('nav-sheet-summary').textContent).toBe(settledSummary);
+  });
+
+  it('renders from the town fallback origin with no fix, then re-routes on a real fix', async () => {
+    stubSession(USER_ID);
+    const locate = vi.fn<() => void>();
+    const town: MapTown = {
+      id: '01900000-0000-7000-8000-000000000101',
+      slug: 'cycu',
+      name: '中原大學',
+      short: '中原',
+      centerLat: 24.9572279,
+      centerLng: 121.2404276,
+      radiusM: 1500,
+    };
+    const { rerender } = render(
+      <Harness engine={makeEngine({ fix: null, town, locate, permission: 'prompt' })} />,
+    );
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    expect(navCalls[0]?.input.from).toEqual({ lat: town.centerLat, lng: town.centerLng });
+    expect(locate).toHaveBeenCalledTimes(1);
+
+    // A real fix arrives while the fallback-origin request is still in flight.
+    rerender(<Harness engine={makeEngine({ fix: FIX_A, town, locate, permission: 'granted' })} />);
+    await waitFor(() => expect(navCalls.length).toBe(2), { timeout: 5000 });
+    expect(navCalls[1]?.input.from).toEqual({ lat: FIX_A.lat, lng: FIX_A.lng });
+
+    await resolveNav(0, routeFor('拉麵職人'));
+    await resolveNav(1, routeFor('拉麵職人'));
+    await waitRendered();
+    expect(locate).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses DEFAULT_MAP_CENTER when there is no town and no fix', async () => {
+    stubSession(USER_ID);
+    render(<Harness engine={makeEngine({ fix: null, permission: 'denied' })} />);
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    expect(navCalls[0]?.input.from).toEqual({
+      lat: DEFAULT_MAP_CENTER.lat,
+      lng: DEFAULT_MAP_CENTER.lng,
+    });
+
+    await resolveNav(0, routeFor('拉麵職人'));
+    await waitRendered();
+  });
+
+  it('renders a fallback route without a fix or a session, without calling nav.route', async () => {
+    stubSession(null);
+    render(<Harness engine={makeEngine({ fix: null })} />);
+
+    await waitRendered();
+    expect(navCalls).toHaveLength(0);
+    expect(turnTitle()).toContain('拉麵職人');
+  });
+
+  it('truncates place names over 60 chars in the nav.route input', async () => {
+    stubSession(USER_ID);
+    const longName = '拉麵職人'.repeat(20);
+    placesById[PLACE_ID] = { id: PLACE_ID, name: longName, lat: 24.959, lng: 121.242 };
+    render(<Harness engine={makeEngine({ fix: FIX_A })} />);
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    expect(navCalls[0]?.input.placeName).toBe(longName.slice(0, 60));
+    expect(navCalls[0]?.input.placeName).toHaveLength(60);
+
+    await resolveNav(0, routeFor(longName));
+    await waitRendered();
   });
 });

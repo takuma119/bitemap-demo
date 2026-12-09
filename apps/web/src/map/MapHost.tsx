@@ -1,7 +1,12 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MAP_PLACES_FIX_DEBOUNCE_MS, isNight, type JoystickKnob } from '@bitemap/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  MAP_PLACES_FIX_DEBOUNCE_MS,
+  haversineM,
+  isNight,
+  type JoystickKnob,
+} from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
@@ -52,6 +57,24 @@ interface WindowWithMap {
 
 const EMPTY_PLACES: MapPlace[] = [];
 const MAP_WINDOW = typeof window === 'undefined' ? undefined : (window as WindowWithMap);
+
+/** Minimum move from the settled places fix before `places.forMap` refetches. */
+export const MAP_PLACES_FIX_MIN_MOVE_M = 50;
+
+/**
+ * Whether a debounced fix should replace the settled places fix. GPS jitter
+ * (a few metres every few seconds) must not change the `places.forMap` query
+ * key; only the first fix, a real/demo source switch, or a move of at least
+ * {@link MAP_PLACES_FIX_MIN_MOVE_M} from the settled fix does.
+ */
+export function shouldUpdatePlacesFix(prev: GeoFix | null, next: GeoFix): boolean {
+  if (prev === null) return true;
+  if ((prev.spoofed === true) !== (next.spoofed === true)) return true;
+  return (
+    haversineM({ lat: prev.lat, lng: prev.lng }, { lat: next.lat, lng: next.lng }) >=
+    MAP_PLACES_FIX_MIN_MOVE_M
+  );
+}
 
 /** Detects WebGL without creating a map; any failure means "no WebGL". */
 export function webglSupported(): boolean {
@@ -127,7 +150,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const [placesFix, setPlacesFix] = useState<GeoFix | null>(null);
   useEffect(() => {
     if (fix === null) return undefined;
-    const timer = window.setTimeout(() => setPlacesFix(fix), MAP_PLACES_FIX_DEBOUNCE_MS);
+    const timer = window.setTimeout(
+      () => setPlacesFix((prev) => (shouldUpdatePlacesFix(prev, fix) ? fix : prev)),
+      MAP_PLACES_FIX_DEBOUNCE_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [fix]);
 
@@ -146,6 +172,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const placesQuery = useQuery({
     ...trpc.places.forMap.queryOptions(placesInput),
     enabled: visible,
+    // Keep the previous town/places while a refetch is in flight so labels,
+    // 3D stalls and the away/home mode never blank out on a new query key.
+    placeholderData: keepPreviousData,
   });
 
   const nightWindow = isNight(now);

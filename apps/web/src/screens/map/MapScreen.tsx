@@ -10,7 +10,13 @@ import {
   taipeiMinute,
 } from '@bitemap/shared';
 import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
-import { QueryClientContext, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryClientContext,
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -419,14 +425,17 @@ function NightSheet() {
   const minute = taipeiMinute(now);
   const origin = browseOrigin(engine);
 
-  const nearby = useQuery(
-    trpc.places.nearby.queryOptions({
+  const nearby = useQuery({
+    ...trpc.places.nearby.queryOptions({
       ...origin,
       radiusM: NIGHT_LIST_RADIUS_M,
       openNow: true,
       limit: 50,
     }),
-  );
+    // A new origin changes the query key; keep the previous list on screen
+    // until the new one lands instead of blanking the night sheet.
+    placeholderData: keepPreviousData,
+  });
 
   const places = [...(nearby.data?.items ?? [])];
   places.sort((a, b) => {

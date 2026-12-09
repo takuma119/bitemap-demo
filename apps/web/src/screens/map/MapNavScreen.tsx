@@ -26,10 +26,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { useSession } from '../../app/useSession';
 import { serverNow } from '../../lib/clock-samples';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { onVisitUpdate } from '../../lib/visit-events';
-import { CAMERA_PRESETS, easeToPreset, prefersReducedMotion } from '../../map/cameras';
+import {
+  CAMERA_PRESETS,
+  DEFAULT_MAP_CENTER,
+  easeToPreset,
+  prefersReducedMotion,
+} from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { clearNavState, setNavState } from '../../map/navState';
 import { removeRouteLayer, upsertRouteLayer } from '../../map/routeLayer';
@@ -160,6 +166,7 @@ export function MapNavScreen() {
   const client = useTRPCClient();
   const queryClient = useQueryClient();
   const engine = useMapEngine();
+  const { ready: sessionReady, session } = useSession();
 
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const placeIdParam = params.get('id');
@@ -207,42 +214,104 @@ export function MapNavScreen() {
   }, [targetId, targetName, targetLat, targetLng]);
 
   const activeFix = engine?.settledFix ?? engine?.fix ?? null;
+  const townCenterLat = engine?.town?.centerLat ?? null;
+  const townCenterLng = engine?.town?.centerLng ?? null;
+  const fallbackOrigin = useMemo(
+    () =>
+      townCenterLat !== null && townCenterLng !== null
+        ? { lat: townCenterLat, lng: townCenterLng }
+        : { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng },
+    [townCenterLat, townCenterLng],
+  );
+  const routeOrigin = useMemo(
+    () => (activeFix !== null ? { lat: activeFix.lat, lng: activeFix.lng } : fallbackOrigin),
+    [activeFix, fallbackOrigin],
+  );
+  const originKind = activeFix !== null ? 'fix' : 'fallback';
+
+  // Ask once for a real fix when navigation starts without one (never when
+  // permission is already denied/unavailable, so no prompt loop).
+  const locateRequestedRef = useRef(false);
+  useEffect(() => {
+    if (locateRequestedRef.current || engine === null) return;
+    if (
+      engine.fix === null &&
+      engine.permission !== 'denied' &&
+      engine.permission !== 'unavailable'
+    ) {
+      locateRequestedRef.current = true;
+      engine.locate();
+    }
+  }, [engine]);
+
   const [startedAt] = useState(() => Date.now());
   const arrivingRef = useRef(false);
   const offRouteRef = useRef<OffRouteState>(INITIAL_OFF_ROUTE_STATE);
 
   const [route, setRoute] = useState<NavRouteOutput | null>(null);
   const [rerouteNonce, setRerouteNonce] = useState(0);
-  const routedTargetRef = useRef<string | null>(null);
-  const lastRerouteNonceRef = useRef<number>(-1);
+  const completedKeyRef = useRef<string | null>(null);
+  const prevTargetIdRef = useRef<string | null>(null);
+  const latestOriginRef = useRef(routeOrigin);
+  const latestTargetRef = useRef<NavTarget | null>(target);
 
-  // Fetch route from settled fix to target (initially and on off-route reroute).
-  const activeFixLat = activeFix?.lat ?? null;
-  const activeFixLng = activeFix?.lng ?? null;
+  // Keep the refs the fetch effect reads current without re-running it on
+  // every fix/target identity change (the request key drives refetches).
   useEffect(() => {
-    if (target === null || activeFixLat === null || activeFixLng === null) return;
-    const sameTarget = routedTargetRef.current === target.id;
-    const sameNonce = lastRerouteNonceRef.current === rerouteNonce;
-    if (sameTarget && sameNonce) return;
+    latestOriginRef.current = routeOrigin;
+    latestTargetRef.current = target;
+  }, [routeOrigin, target]);
 
-    routedTargetRef.current = target.id;
-    lastRerouteNonceRef.current = rerouteNonce;
+  // A new destination invalidates the previous route and its completed key.
+  useEffect(() => {
+    if (targetId === null || prevTargetIdRef.current === targetId) return;
+    const hadPrevious = prevTargetIdRef.current !== null;
+    prevTargetIdRef.current = targetId;
+    completedKeyRef.current = null;
+    if (hadPrevious) setRoute(null);
+  }, [targetId]);
 
+  // Fetch the route for `targetId|rerouteNonce|originKind`. The key is marked
+  // completed only after a route (or its fallback) actually lands, so a
+  // cleanup mid-flight (StrictMode remount, dep change) always refetches
+  // instead of leaving `route` null forever.
+  useEffect(() => {
+    if (targetId === null || !sessionReady) return;
+    const requestKey = `${targetId}|${rerouteNonce}|${originKind}`;
+    if (completedKeyRef.current === requestKey) return;
+    const from = { ...latestOriginRef.current };
+    const currentTarget = latestTargetRef.current;
+    if (currentTarget === null || currentTarget.id !== targetId) return;
+    const to = { lat: currentTarget.lat, lng: currentTarget.lng };
+    if (session === null) {
+      completedKeyRef.current = requestKey;
+      setRoute(fallbackRoute(from, to, currentTarget.name));
+      return;
+    }
     let cancelled = false;
-    const from = { lat: activeFixLat, lng: activeFixLng };
-    const to = { lat: target.lat, lng: target.lng };
     void client.nav.route
-      .query({ from, to, placeId: target.id, placeName: target.name })
+      .query({
+        from,
+        to,
+        placeId: currentTarget.id,
+        placeName: currentTarget.name.slice(0, 60),
+      })
       .then((next) => {
-        if (!cancelled) setRoute(next);
+        if (!cancelled) {
+          completedKeyRef.current = requestKey;
+          setRoute(next);
+        }
       })
       .catch(() => {
-        if (!cancelled) setRoute(fallbackRoute(from, to, target.name));
+        if (!cancelled) {
+          completedKeyRef.current = requestKey;
+          setRoute(fallbackRoute(from, to, currentTarget.name));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [client, target, activeFixLat, activeFixLng, rerouteNonce]);
+  }, [client, targetId, rerouteNonce, originKind, session, sessionReady]);
 
   // Publish active navigation state to MapHost; clear on exit unless arriving.
   useEffect(() => {
@@ -268,12 +337,15 @@ export function MapNavScreen() {
   useEffect(() => {
     if (map === null || !mapReady || route === null) return;
     const draw = (): void => {
+      if (!map.isStyleLoaded()) return;
       upsertRouteLayer(map, route.coords, route.fallback);
     };
-    draw();
     map.on('style.load', draw);
+    map.on('load', draw);
+    draw();
     return () => {
       map.off('style.load', draw);
+      map.off('load', draw);
       removeRouteLayer(map);
     };
   }, [map, mapReady, route]);
@@ -300,22 +372,46 @@ export function MapNavScreen() {
     };
   }, [map, mapReady]);
 
-  // Follow my position and heading with the pitched navigation camera.
+  // Follow my position and heading with the pitched navigation camera. Before
+  // the first fix, ease once to the fallback origin facing the target so the
+  // route is visible immediately.
   const rawFix = engine?.fix ?? null;
+  const fallbackCamKeyRef = useRef<string | null>(null);
+  const routeOriginLat = routeOrigin.lat;
+  const routeOriginLng = routeOrigin.lng;
   useEffect(() => {
-    if (map === null || !mapReady || rawFix === null) return;
-    const heading =
-      rawFix.heading ??
-      (target !== null
-        ? bearingDeg({ lat: rawFix.lat, lng: rawFix.lng }, { lat: target.lat, lng: target.lng })
-        : 0);
+    if (map === null || !mapReady) return;
+    if (rawFix !== null) {
+      const heading =
+        rawFix.heading ??
+        (target !== null
+          ? bearingDeg({ lat: rawFix.lat, lng: rawFix.lng }, { lat: target.lat, lng: target.lng })
+          : 0);
+      easeToPreset(
+        map,
+        CAMERA_PRESETS.nav,
+        { lat: rawFix.lat, lng: rawFix.lng },
+        { bearing: heading, durationMs: rawFix.spoofed === true ? 0 : 450 },
+      );
+      return;
+    }
+    if (target === null) return;
+    const key = `${target.id}|${routeOriginLat},${routeOriginLng}`;
+    if (fallbackCamKeyRef.current === key) return;
+    fallbackCamKeyRef.current = key;
     easeToPreset(
       map,
       CAMERA_PRESETS.nav,
-      { lat: rawFix.lat, lng: rawFix.lng },
-      { bearing: heading, durationMs: rawFix.spoofed === true ? 0 : 450 },
+      { lat: routeOriginLat, lng: routeOriginLng },
+      {
+        bearing: bearingDeg(
+          { lat: routeOriginLat, lng: routeOriginLng },
+          { lat: target.lat, lng: target.lng },
+        ),
+        durationMs: 450,
+      },
     );
-  }, [map, mapReady, rawFix, target]);
+  }, [map, mapReady, rawFix, target, routeOriginLat, routeOriginLng]);
 
   // Compute progress on every settled fix (or initial fix).
   const [nowMs, setNowMs] = useState(() => serverNow());
@@ -324,10 +420,15 @@ export function MapNavScreen() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Progress always renders: before a fix it measures from the fallback
+  // origin, then follows the live fix once one arrives.
+  const progressPos = activeFix ?? routeOrigin;
+  const progressLat = progressPos.lat;
+  const progressLng = progressPos.lng;
   const progress = useMemo(() => {
-    if (route === null || activeFix === null) return null;
-    return routeProgress(route, { lat: activeFix.lat, lng: activeFix.lng }, nowMs);
-  }, [route, activeFix, nowMs]);
+    if (route === null) return null;
+    return routeProgress(route, { lat: progressLat, lng: progressLng }, nowMs);
+  }, [route, progressLat, progressLng, nowMs]);
 
   const turnCard = useMemo(() => {
     if (route === null || progress === null || target === null) return null;

@@ -31,6 +31,18 @@ export function toyTownScaleForZoom(zoom: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/**
+ * Content signature of the places the 3D stalls are built from. A refetch
+ * returns fresh objects, so reference equality alone would rebuild the whole
+ * scene even when nothing the models use has changed.
+ */
+function placesSignatureOf(places: readonly MapPlace[]): string {
+  const parts = places.map(
+    (place) => `${place.id},${place.lat},${place.lng},${place.category},${place.open ? 1 : 0}`,
+  );
+  return `${places.length}|${parts.join(';')}`;
+}
+
 export class ToyTown3DLayer implements CustomLayerInterface {
   readonly id = 'bm-toy-town';
   readonly type = 'custom';
@@ -43,6 +55,7 @@ export class ToyTown3DLayer implements CustomLayerInterface {
   private frame = localFrame(DEFAULT_MAP_CENTER);
   private town: MapTown | null = null;
   private places: readonly MapPlace[] = [];
+  private placesSignature = placesSignatureOf([]);
   private mode: MapStyleMode = 'light';
   private visible = true;
   private dirty = true;
@@ -62,6 +75,18 @@ export class ToyTown3DLayer implements CustomLayerInterface {
 
   setTown(town: MapTown | null) {
     if (town === this.town) return;
+    // A refetch returns a fresh town object; identical content needs no
+    // new local frame and no rebuild.
+    if (
+      town !== null &&
+      this.town !== null &&
+      town.id === this.town.id &&
+      town.centerLat === this.town.centerLat &&
+      town.centerLng === this.town.centerLng &&
+      town.radiusM === this.town.radiusM
+    ) {
+      return;
+    }
     this.town = town;
     this.frame = localFrame(
       town ? { lat: town.centerLat, lng: town.centerLng } : DEFAULT_MAP_CENTER,
@@ -71,6 +96,9 @@ export class ToyTown3DLayer implements CustomLayerInterface {
 
   setPlaces(places: readonly MapPlace[]) {
     if (places === this.places) return;
+    const signature = placesSignatureOf(places);
+    if (signature === this.placesSignature) return;
+    this.placesSignature = signature;
     this.places = places;
     this.invalidate();
   }
