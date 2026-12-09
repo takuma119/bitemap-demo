@@ -9,12 +9,14 @@ import { useLocation, useNavigate } from 'react-router';
 import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
+import { cubicOut, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { isParity } from '../onboarding/parity';
 import { Chip, Creature, Icon, Skeleton, foodIconUrl } from '../../ui';
 import { PhotoViewerModal } from '../places/PhotoViewerModal';
 import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
 import { browseOrigin, formatRatingCount } from './browse';
+import { useSheetDrag } from './useSheetDrag';
 
 const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
   { key: 'hours_wrong', zh: '時間不對' },
@@ -180,6 +182,47 @@ export function MapPlaceSheet() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
+  // Google Maps-style two-state sheet: fixed-height preview that expands to
+  // full info on pull-up (handle tap toggles). Every newly tapped place
+  // opens cleanly in preview.
+  const [expanded, setExpanded] = useState(false);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const parity = isParity();
+  // Reset to preview when the tapped place changes (adjust state during
+  // render; an effect doing this trips react-hooks/set-state-in-effect).
+  const [expandedForId, setExpandedForId] = useState(id);
+  if (id !== expandedForId) {
+    setExpandedForId(id);
+    setExpanded(false);
+  }
+
+  const close = () => {
+    engine?.selectPlace(null);
+    goBack();
+  };
+
+  const sheetDrag = useSheetDrag({
+    mode: expanded ? 'expanded' : 'normal',
+    sheetRef,
+    enabled: !parity,
+    // In expanded mode the scroll area only starts a sheet drag at its top,
+    // so content scrolling wins everywhere else (the map-half pattern).
+    canStartDrag: (event) => {
+      if (!expanded || event.currentTarget !== scrollRef.current) return true;
+      return (scrollRef.current?.scrollTop ?? 0) <= 0;
+    },
+    onPullUp: () => setExpanded(true),
+    onPullDown: () => {
+      if (expanded) {
+        setExpanded(false);
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      } else {
+        close();
+      }
+    },
+  });
+
   const favorite = useMutation(
     trpc.places.favorite.mutationOptions({
       onSuccess: () => {
@@ -248,15 +291,38 @@ export function MapPlaceSheet() {
     return () => selectPlaceRef.current?.(null);
   }, [id]);
 
-  // When the place sits outside the current viewport, bring it into view.
+  // Centre the opened place in the visible map area above the sheet: the
+  // bottom padding reserves the sheet (plus the tab bar below it), so the
+  // place lands dead-center of what the user can actually see. Keyed on the
+  // place primitives so refetches (votes, favourites) do not re-centre.
+  const map = engine?.map ?? null;
+  const centredPlaceId = detail.data?.id;
+  const centredLat = detail.data?.lat;
+  const centredLng = detail.data?.lng;
   useEffect(() => {
-    const map = engine?.map ?? null;
-    const place = detail.data;
-    if (map === null || place === undefined) return;
-    const bounds = map.getBounds();
-    if (bounds.contains([place.lng, place.lat])) return;
-    engine?.flyTo(place.lat, place.lng);
-  }, [detail.data, engine]);
+    if (parity || map === null || centredLat === undefined || centredLng === undefined) {
+      return undefined;
+    }
+    const sheetHeight = sheetRef.current?.getBoundingClientRect().height;
+    const tabHeight = document.querySelector('.ph-tabs')?.getBoundingClientRect().height ?? 82;
+    const bottomPadding =
+      sheetHeight === undefined || sheetHeight <= 0
+        ? Math.round(window.innerHeight * 0.48)
+        : Math.round(sheetHeight + tabHeight);
+    map.easeTo({
+      center: [centredLng, centredLat],
+      padding: { top: 0, left: 0, right: 0, bottom: bottomPadding },
+      duration: prefersReducedMotion() ? 0 : 450,
+      easing: cubicOut,
+    });
+    return () => {
+      map.easeTo({
+        padding: { top: 0, left: 0, right: 0, bottom: 0 },
+        duration: prefersReducedMotion() ? 0 : 320,
+        easing: cubicOut,
+      });
+    };
+  }, [parity, map, centredPlaceId, centredLat, centredLng]);
 
   useEffect(() => {
     if (toast === null) return undefined;
@@ -272,11 +338,6 @@ export function MapPlaceSheet() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [reportOpen]);
-
-  const close = () => {
-    engine?.selectPlace(null);
-    goBack();
-  };
 
   const openReport = () => {
     if (!signedIn) {
@@ -404,7 +465,7 @@ export function MapPlaceSheet() {
     return (
       <div className="sheet place">
         <div className="handle" />
-        {detail.data === undefined && !isParity() ? (
+        {detail.data === undefined && !parity ? (
           <Skeleton lines={3} height={40} radius={12} />
         ) : (
           <p className="muted">載入中…</p>
@@ -439,109 +500,125 @@ export function MapPlaceSheet() {
 
   return (
     <>
-      <div className="sheet place">
-        <div className="handle" />
-        <div className="pl-hd">
+      <div
+        className={`sheet place${
+          parity ? '' : expanded ? ' bm-place-expanded' : ' bm-place-preview'
+        }${sheetDrag.className}`}
+        style={sheetDrag.style}
+        ref={sheetRef}
+        onClickCapture={sheetDrag.onClickCapture}
+      >
+        <button
+          type="button"
+          className="handle"
+          aria-label={expanded ? '收合店家資訊' : '展開完整資訊'}
+          aria-expanded={expanded}
+          {...sheetDrag.dragProps}
+          onClick={() => setExpanded((prev) => !prev)}
+        />
+        <div className="pl-hd" {...sheetDrag.dragProps}>
           <h2 className="big-t">{place.name}</h2>
           <button type="button" className="rb" aria-label="關閉" onClick={close}>
             <Icon name="x" />
           </button>
         </div>
-        <div className="pl-info">
-          {statusLine(place)}
-          <span className="muted pl-l">
-            <span className="tag">
-              <Icon name="walk" className="ic-s" />
-              步行 {place.walkMin} 分
+        <div className="bm-place-sc" ref={scrollRef} {...sheetDrag.dragProps}>
+          <div className="pl-info">
+            {statusLine(place)}
+            <span className="muted pl-l">
+              <span className="tag">
+                <Icon name="walk" className="ic-s" />
+                步行 {place.walkMin} 分
+              </span>
+              {ratings === null ? null : ratings}
             </span>
-            {ratings === null ? null : ratings}
-          </span>
-          <span className="muted pl-l pl-sp">
-            <span>
-              <Icon name="clock" className="ic-s" /> {hoursText(place)}
-            </span>
-            <span className="bm-hours-links">
-              <button
-                type="button"
-                className="link u bm-parity-hide"
-                style={{ fontSize: 13.5 }}
-                onClick={confirmHours}
-              >
-                營業時間正確
-              </button>
-              <button
-                type="button"
-                className="link u"
-                style={{ fontSize: 13.5 }}
-                onClick={openReport}
-              >
-                時間不對
-              </button>
-            </span>
-          </span>
-          {place.latestFriendStamp === null ? null : (
-            <span className="social pl-l">
-              <Icon name="users" className="ic-s" />{' '}
-              {`${place.latestFriendStamp.name} ${place.latestFriendStamp.minutesAgo} 分前在這裡蓋章`}
-            </span>
-          )}
-        </div>
-        <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
-        <div className="bm-contrib">
-          <div className="bm-contrib-links">
-            <span className="bm-contrib-row">
-              <button type="button" className="link u" onClick={openEdit}>
-                編輯資訊
-              </button>
-              {place.canAddPhoto ? (
+            <span className="muted pl-l pl-sp">
+              <span>
+                <Icon name="clock" className="ic-s" /> {hoursText(place)}
+              </span>
+              <span className="bm-hours-links">
                 <button
                   type="button"
                   className="link u bm-parity-hide"
-                  data-testid="place-add-photo"
-                  disabled={uploadingPhoto}
-                  onClick={openPhotoPicker}
+                  style={{ fontSize: 13.5 }}
+                  onClick={confirmHours}
                 >
-                  新增照片
+                  營業時間正確
+                </button>
+                <button
+                  type="button"
+                  className="link u"
+                  style={{ fontSize: 13.5 }}
+                  onClick={openReport}
+                >
+                  時間不對
+                </button>
+              </span>
+            </span>
+            {place.latestFriendStamp === null ? null : (
+              <span className="social pl-l">
+                <Icon name="users" className="ic-s" />{' '}
+                {`${place.latestFriendStamp.name} ${place.latestFriendStamp.minutesAgo} 分前在這裡蓋章`}
+              </span>
+            )}
+          </div>
+          <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
+          <div className="bm-contrib">
+            <div className="bm-contrib-links">
+              <span className="bm-contrib-row">
+                <button type="button" className="link u" onClick={openEdit}>
+                  編輯資訊
+                </button>
+                {place.canAddPhoto ? (
+                  <button
+                    type="button"
+                    className="link u bm-parity-hide"
+                    data-testid="place-add-photo"
+                    disabled={uploadingPhoto}
+                    onClick={openPhotoPicker}
+                  >
+                    新增照片
+                  </button>
+                ) : null}
+              </span>
+              {place.source === 'user' && place.createdByName !== null ? (
+                <span className="muted">{`由${place.createdByName}新增`}</span>
+              ) : null}
+            </div>
+            <div className="chips">
+              {place.tags.map((tag) => {
+                const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
+                return (
+                  <Chip
+                    key={tag.key}
+                    selected={tag.mine}
+                    disabled={place.status === 'closed'}
+                    onClick={() => toggleTag(tag.key, !tag.mine)}
+                  >
+                    {tag.shown ? `${zh} · ${tag.votes} 人` : zh}
+                  </Chip>
+                );
+              })}
+            </div>
+            <div className="bm-comments">
+              <div className="sec-t" style={{ marginTop: 0 }}>
+                大家說
+              </div>
+              {place.comments.length === 0 ? (
+                <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
+              ) : (
+                place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
+              )}
+              {place.commentCount > 0 ? (
+                <button
+                  type="button"
+                  className="link u bm-comment-more"
+                  onClick={() => void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)}
+                >
+                  看全部
                 </button>
               ) : null}
-            </span>
-            {place.source === 'user' && place.createdByName !== null ? (
-              <span className="muted">{`由${place.createdByName}新增`}</span>
-            ) : null}
-          </div>
-          <div className="chips">
-            {place.tags.map((tag) => {
-              const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
-              return (
-                <Chip
-                  key={tag.key}
-                  selected={tag.mine}
-                  disabled={place.status === 'closed'}
-                  onClick={() => toggleTag(tag.key, !tag.mine)}
-                >
-                  {tag.shown ? `${zh} · ${tag.votes} 人` : zh}
-                </Chip>
-              );
-            })}
-          </div>
-          <div className="bm-comments">
-            <div className="sec-t" style={{ marginTop: 0 }}>
-              大家說
             </div>
-            {place.comments.length === 0 ? (
-              <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
-            ) : (
-              place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
-            )}
-            {place.commentCount > 0 ? (
-              <button
-                type="button"
-                className="link u bm-comment-more"
-                onClick={() => void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)}
-              >
-                看全部
-              </button>
-            ) : null}
           </div>
         </div>
         <div className="pl-act">

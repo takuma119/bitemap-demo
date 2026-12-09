@@ -97,6 +97,7 @@ export function MapHalfSheet() {
     canStartDrag: (event) =>
       event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
     onPullDown: () => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
       void navigate('/');
     },
   });
@@ -244,6 +245,7 @@ export function MapHalfSheet() {
         className="handle"
         aria-label="收合"
         aria-expanded
+        style={{ touchAction: 'none' }}
         {...sheetDrag.dragProps}
         onClick={() => {
           void navigate('/');
@@ -251,7 +253,7 @@ export function MapHalfSheet() {
       />
       {parity ? null : (
         <>
-          <div className="srow">
+          <div className="srow" {...sheetDrag.dragProps}>
             <SearchBar
               value={searchState.text}
               placeholder="想吃什麼？搜尋店名、料理、地點"
