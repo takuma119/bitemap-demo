@@ -1,6 +1,5 @@
 /** 隱私權政策 / 服務條款 (WP1.3): one policy page component. */
-import { useNavigate } from 'react-router';
-
+import { useBack } from '../../app/useBack';
 import { Icon, Page } from '../../ui';
 import { PRIVACY_SECTIONS } from './legal/privacy';
 import { TERMS_SECTIONS } from './legal/terms';
@@ -21,10 +20,10 @@ const SECTIONS: Record<LegalPageProps['doc'], LegalSection[]> = {
 };
 
 export function LegalPage({ doc }: LegalPageProps) {
-  const navigate = useNavigate();
+  const back = useBack('/');
 
   return (
-    <Page title={TITLES[doc]} hasTab onBack={() => void navigate(-1)}>
+    <Page title={TITLES[doc]} hasTab onBack={back}>
       <div className="tip top" role="note">
         <Icon name="shield" />
         <span>草稿 DRAFT · 尚未經法律審閱</span>

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { setSessionState } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Card, Field, Page } from '../../ui';
@@ -11,6 +12,7 @@ export function DeleteAccountScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/settings');
   const [value, setValue] = useState('');
   const [message, setMessage] = useState<string | null>(null);
 
@@ -30,7 +32,7 @@ export function DeleteAccountScreen() {
   const confirmed = value === '刪除';
 
   return (
-    <Page title="刪除帳號" hasTab onBack={() => void navigate('/settings')}>
+    <Page title="刪除帳號" hasTab onBack={back}>
       <Card>
         <b>刪除後會消失</b>
         <span className="muted" style={{ fontSize: 14 }}>

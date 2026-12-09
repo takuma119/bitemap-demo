@@ -98,36 +98,24 @@ describe('OnboardPhoneScreen', () => {
     mockConfig = { phoneAuthProvider: 'otp', lineEnabled: false, googleEnabled: false };
   });
 
-  it('shows the OAuth sign-in links when the providers are enabled', async () => {
+  it('shows no LINE/Google login buttons even when auth.config enables them', async () => {
     mockConfig = { phoneAuthProvider: 'otp', lineEnabled: true, googleEnabled: true };
     setup(vi.fn());
 
-    expect(await screen.findByRole('link', { name: '使用 LINE 登入' })).toHaveAttribute(
-      'href',
-      '/api/auth/line/start?mode=login',
-    );
-    expect(screen.getByRole('link', { name: '使用 Google 登入' })).toHaveAttribute(
-      'href',
-      '/api/auth/google/start?mode=login',
-    );
-  });
+    // Submit so the config really is fetched (on submit, for the phone
+    // provider) while both third-party providers report enabled.
+    submitPhone('0912 345 678');
+    await waitFor(() => expect(mockRequestOtp).toHaveBeenCalledWith({ phone: '0912345678' }));
+    expect(mockFetchConfig).toHaveBeenCalled();
 
-  it('hides the OAuth links when no provider is enabled', async () => {
-    setup(vi.fn());
-
-    await waitFor(() => expect(mockFetchConfig).toHaveBeenCalled());
-    expect(screen.queryByRole('link', { name: /使用 .* 登入/ })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ['not_linked', '這個帳號還沒綁定 BiteMap，請先用手機號碼登入後到設定連結'],
-    ['cancelled', '已取消登入'],
-    ['account_disabled', '這個帳號目前無法使用'],
-    ['invalid_state', '第三方登入失敗，請再試一次'],
-  ])('shows the oauthError copy for %s', async (code, copy) => {
-    setup(vi.fn(), `/onboard-phone?oauthError=${code}`);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(copy);
+    expect(screen.queryByRole('link', { name: '使用 LINE 登入' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '使用 Google 登入' })).not.toBeInTheDocument();
+    expect(screen.queryByText('已綁定 LINE 或 Google？')).not.toBeInTheDocument();
+    // The phone-only page has no back destination outside parity captures.
+    expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument();
+    expect(screen.getByText(/僅限 18 歲以上/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '服務條款' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '隱私權政策' })).toBeInTheDocument();
   });
 
   it('signs in through Firebase with the E.164 number and never calls requestOtp', async () => {

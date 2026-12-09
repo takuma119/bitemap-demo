@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Badge, Button, Creature, Icon, Page, RoundButton, Seg } from '../../ui';
 import { foodZh, relativeTime } from '../people/labels';
@@ -82,6 +83,7 @@ export function FriendsScreen() {
   const trpcClient = useTRPCClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/me');
   const location = useLocation();
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
@@ -342,6 +344,7 @@ export function FriendsScreen() {
     <Page
       title="好友"
       tab
+      onBack={back}
       right={<RoundButton icon="qr" label="我的 QR" onClick={() => void navigate('/my-qr')} />}
     >
       <Seg options={tabs} value={tab} onChange={setTab} />

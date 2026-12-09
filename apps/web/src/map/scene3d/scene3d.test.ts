@@ -1,0 +1,161 @@
+// @vitest-environment node
+import { CUISINE_KEYS, destination } from '@bitemap/shared';
+import maplibregl, { type CustomRenderMethodInput } from 'maplibre-gl';
+import { InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Scene } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_MAP_CENTER } from '../cameras';
+import { localFrame } from './coordinates';
+import { ToyTown3DLayer } from './layer';
+import { awningAccent, palette } from './palette';
+import { generateTrees } from './trees';
+
+const renderer = vi.hoisted(() => ({
+  render: vi.fn<(scene: Scene) => void>(),
+  resetState: vi.fn(),
+  dispose: vi.fn(),
+}));
+vi.mock('three', async (original) => ({
+  ...(await original<typeof import('three')>()),
+  WebGLRenderer: vi.fn(
+    class {
+      render = renderer.render;
+      resetState = renderer.resetState;
+      dispose = renderer.dispose;
+    },
+  ),
+}));
+
+describe('toy town palette', () => {
+  it('assigns each catalog and extended cuisine its awning color', () => {
+    const families = [
+      ['#E5583B', ['noodles', 'ramen', 'hotpot', 'snack']],
+      ['#2D9A82', ['drink', 'coffee', 'dessert']],
+      ['#E8A838', ['bento', 'breakfast', 'latenight']],
+      ['#3A8D5C', ['curry', 'japanese', 'korean', 'unknown']],
+    ] as const;
+    const tested = new Set<string>();
+    for (const [color, keys] of families)
+      for (const key of keys) {
+        expect(awningAccent(key)).toBe(color);
+        tested.add(key);
+      }
+    expect(CUISINE_KEYS.every((key) => tested.has(key))).toBe(true);
+    expect(palette('dark').window).toBe('#FFB95A');
+    expect(palette('light').body).toBe('#FDF6E7');
+  });
+});
+
+describe('cluster placement in local metres', () => {
+  it('respects bounds, stalls, road ends and other crowns independent of query order', () => {
+    const stalls = [
+      { x: 10, z: 40 },
+      { x: -15, z: 70 },
+      { x: 120, z: -55 },
+    ];
+    const road = { start: { x: -80, z: 0 }, end: { x: 150, z: 0 }, clearance: 12 };
+    const trees = generateTrees('campus', 250, stalls, [road]);
+    expect(trees).toEqual(generateTrees('campus', 250, [...stalls].reverse(), [road]));
+    expect(trees.length).toBeGreaterThanOrEqual(80);
+    expect(trees.length).toBeLessThanOrEqual(140);
+    for (const [i, tree] of trees.entries()) {
+      expect(Math.hypot(tree.x, tree.z)).toBeLessThanOrEqual(250);
+      for (const s of stalls)
+        expect(Math.hypot(s.x - tree.x, s.z - tree.z)).toBeGreaterThanOrEqual(8);
+      const dx = Math.max(-80 - tree.x, tree.x - 150, 0);
+      expect(Math.hypot(dx, tree.z)).toBeGreaterThanOrEqual(road.clearance);
+      for (const t of trees.slice(0, i))
+        expect(Math.hypot(tree.x - t.x, tree.z - t.z)).toBeGreaterThanOrEqual(5);
+    }
+    expect(generateTrees('tiny', 2, [{ x: 0, z: 0 }], [])).toEqual([]);
+  });
+
+  it('round trips local positions through Mercator and preserves metre scale on every heading', () => {
+    const frame = localFrame(DEFAULT_MAP_CENTER);
+    expect(frame.project(DEFAULT_MAP_CENTER)).toEqual({ x: 0, z: 0 });
+    for (let heading = 0; heading < 360; heading += 45) {
+      const target = destination(DEFAULT_MAP_CENTER, heading, 100);
+      const { x, z } = frame.project(target);
+      expect(x).toBeCloseTo(100 * Math.sin((heading * Math.PI) / 180), 1);
+      expect(z).toBeCloseTo(-100 * Math.cos((heading * Math.PI) / 180), 1);
+      const p = new Vector3(x, 4, z).applyMatrix4(frame.matrix);
+      const mercator = maplibregl.MercatorCoordinate.fromLngLat(target, 4);
+      expect(p.x).toBeCloseTo(mercator.x, 14);
+      expect(p.y).toBeCloseTo(mercator.y, 14);
+      expect(p.z).toBeCloseTo(mercator.z, 11);
+    }
+  });
+});
+
+describe('custom layer', () => {
+  it('batches stalls, lights only open night windows, and releases each attachment', () => {
+    const triggerRepaint = vi.fn();
+    const getZoom = vi.fn(() => 18);
+    const map = { triggerRepaint, getZoom, getCanvas: () => ({}) } as unknown as maplibregl.Map;
+    const gl = {} as WebGL2RenderingContext;
+    const options = {
+      defaultProjectionData: { mainMatrix: new Matrix4().elements },
+    } as CustomRenderMethodInput;
+    const layer = new ToyTown3DLayer();
+    const place = {
+      ...DEFAULT_MAP_CENTER,
+      id: 'a',
+      name: 'a',
+      category: 'ramen',
+      open: true,
+      closesAt: null,
+      score: 1,
+      walkMin: 1,
+    };
+    layer.setPlaces([place, { ...place, id: 'b', open: false }]);
+    layer.setTown({
+      id: 't',
+      name: 't',
+      short: 't',
+      slug: 't',
+      centerLat: place.lat,
+      centerLng: place.lng,
+      radiusM: 250,
+    });
+    layer.onAdd(map, gl);
+    const draw = () => layer.render(gl, options);
+    const meshes = () => {
+      const result: InstancedMesh[] = [];
+      renderer.render.mock.lastCall?.[0].traverse((obj) => {
+        if (obj instanceof InstancedMesh) result.push(obj as InstancedMesh);
+      });
+      return result;
+    };
+    draw();
+    expect(meshes()).toHaveLength(3);
+    const oldMesh = meshes()[0]!;
+    const disposed = vi.spyOn(oldMesh.geometry, 'dispose');
+    layer.setStyleMode('dark');
+    draw();
+    expect(disposed).toHaveBeenCalledOnce();
+    expect(meshes()).toHaveLength(4);
+    expect(meshes().find((m) => m.material instanceof MeshBasicMaterial)?.count).toBe(1);
+    const darkMeshes = meshes();
+    triggerRepaint.mockClear();
+    draw();
+    expect(meshes()[0]).toBe(darkMeshes[0]);
+    expect(triggerRepaint).not.toHaveBeenCalled();
+    layer.setVisible(false);
+    renderer.render.mockClear();
+    draw();
+    layer.setVisible(true);
+    getZoom.mockReturnValue(13.49);
+    draw();
+    expect(renderer.render).not.toHaveBeenCalled();
+    getZoom.mockReturnValue(13.5);
+    layer.setPlaces([]);
+    draw();
+    expect(meshes()).toHaveLength(2);
+    layer.onRemove();
+    expect(renderer.dispose).toHaveBeenCalledOnce();
+    layer.onAdd(map, gl);
+    draw();
+    expect(meshes()).toHaveLength(2);
+    layer.onRemove();
+    expect(renderer.dispose).toHaveBeenCalledTimes(2);
+  });
+});

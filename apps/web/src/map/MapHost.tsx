@@ -29,6 +29,7 @@ import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
 import { useNavState } from './navState';
 import { Joystick } from './Joystick';
+import { useToyTown } from './scene3d/useToyTown';
 import { MapOverlays } from './overlays';
 import { usePresenceSnapshot } from './usePresenceSnapshot';
 import { MAP_LOCAL_IDEOGRAPH_FONT, buildMapStyle, type MapStyleMode } from './styles';
@@ -48,6 +49,7 @@ interface WindowWithMap {
   __bmMapCreateCount?: number;
 }
 
+const EMPTY_PLACES: MapPlace[] = [];
 const MAP_WINDOW = typeof window === 'undefined' ? undefined : (window as WindowWithMap);
 
 /** Detects WebGL without creating a map; any failure means "no WebGL". */
@@ -143,7 +145,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const nightWindow = isNight(now);
   const inTown = placesQuery.data?.inTown ?? null;
   const town = placesQuery.data?.town ?? null;
-  const places = (placesQuery.data?.items ?? []) as MapPlace[];
+  const places = (placesQuery.data?.items ?? EMPTY_PLACES) as MapPlace[];
 
   const mode: MapViewMode =
     screenId === 'map-night'
@@ -227,6 +229,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     mapRef.current = instance;
     setMap(instance);
   }, [webgl, visible]);
+
+  useToyTown(map, town, places, styleMode, visible && mode !== 'away');
 
   // Tear the shared instance down only when the shell unmounts.
   useEffect(

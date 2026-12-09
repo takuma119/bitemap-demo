@@ -5,7 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
-import { Creature, Icon, Page, Tile } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Creature, Icon, Page, Skeleton, Tile } from '../../ui';
 
 export type RankBoard = 'place' | 'people';
 export type RankChipFilter = 'hot' | 'solo' | 'under150' | 'late';
@@ -194,7 +195,11 @@ export function RankScreen() {
           {session.data === null ? (
             <p className="cap">請先登入</p>
           ) : placesQuery.isPending || me.isPending ? (
-            <p className="cap">載入中…</p>
+            placesQuery.data === undefined && !isParity() ? (
+              <Skeleton lines={4} height={52} radius={14} />
+            ) : (
+              <p className="cap">載入中…</p>
+            )
           ) : placesQuery.isError || placesQuery.data === undefined ? (
             <p className="cap">載入失敗，請再試一次</p>
           ) : (
@@ -238,7 +243,11 @@ export function RankScreen() {
           {session.data === null ? (
             <p className="cap">請先登入</p>
           ) : friendsQuery.isPending ? (
-            <p className="cap">載入中…</p>
+            friendsQuery.data === undefined && !isParity() ? (
+              <Skeleton lines={4} height={52} radius={14} />
+            ) : (
+              <p className="cap">載入中…</p>
+            )
           ) : friendsQuery.isError || friendsQuery.data === undefined ? (
             <p className="cap">載入失敗，請再試一次</p>
           ) : (

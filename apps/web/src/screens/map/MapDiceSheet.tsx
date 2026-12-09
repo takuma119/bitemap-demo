@@ -6,8 +6,9 @@
 import type { PlaceSummary } from '@bitemap/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import type { MapEngine } from '../../map/MapContext';
@@ -82,7 +83,7 @@ function metaLine(place: PlaceSummary): string {
 export function MapDiceSheet() {
   const trpc = useTRPC();
   const navigate = useNavigate();
-  const location = useLocation();
+  const back = useBack('/');
   const engine = useMapEngine();
   const filters = useMapFilters();
 
@@ -195,11 +196,6 @@ export function MapDiceSheet() {
       for (const timer of timers) window.clearTimeout(timer);
     };
   }, [data, map, mapReady, places, flyTo]);
-
-  const back = () => {
-    if (location.key !== 'default') void navigate(-1);
-    else void navigate('/');
-  };
 
   const reroll = () => {
     const pickedId = data?.place?.id;

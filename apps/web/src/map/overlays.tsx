@@ -2,7 +2,9 @@
  * DOM overlay system (`architecture.md` §6): place labels, stall bubbles and
  * creature markers are `maplibregl.Marker`s positioned by lng/lat. Labels are
  * decluttered on `moveend` only (`rules.md` §16); creatures never participate
- * in the declutter and are never hidden by a label.
+ * in the declutter and are never hidden by a label. The two layers have
+ * separate lifecycles: people markers persist across camera moves (MapLibre
+ * repositions them itself), while labels re-render on `moveend`/`resize`.
  */
 import {
   CUISINES,
@@ -22,7 +24,7 @@ import {
   type ZoneCount,
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useSession } from '../app/useSession';
@@ -37,6 +39,76 @@ import { useLivePreciseShares, useMapVisible, usePreciseShares } from './usePrec
 
 /** The anchors this overlay uses. */
 type MarkerAnchor = 'bottom' | 'center';
+
+/** One live people marker kept across renders, keyed by a stable person id. */
+interface PeopleMarkerEntry {
+  marker: maplibregl.Marker;
+  sig: string;
+  element: HTMLElement;
+}
+
+/** What one people marker should show after the next reconciliation. */
+interface PeopleMarkerWant {
+  /** Everything that decides the marker's look; position is not part of it. */
+  sig: string;
+  lng: number;
+  lat: number;
+  anchor: MarkerAnchor;
+  /** Ground truth (`data-lat`/`data-lng`/…) refreshed in place on reuse. */
+  dataset?: Readonly<Record<string, string>>;
+  create: () => HTMLElement;
+}
+
+/** The people markers currently on one map instance. */
+interface PeopleMarkerStore {
+  map: maplibregl.Map | null;
+  entries: Map<string, PeopleMarkerEntry>;
+}
+
+function clearPeopleMarkers(store: PeopleMarkerStore): void {
+  for (const entry of store.entries.values()) entry.marker.remove();
+  store.entries.clear();
+  store.map = null;
+}
+
+/**
+ * Reconciles the live people markers against `desired`: markers whose key
+ * vanished are removed, markers whose signature is unchanged only move
+ * (`setLngLat`), and only a changed signature replaces the DOM element. The
+ * camera never triggers this — MapLibre repositions markers itself.
+ */
+function reconcilePeopleMarkers(
+  store: PeopleMarkerStore,
+  map: maplibregl.Map,
+  desired: ReadonlyMap<string, PeopleMarkerWant>,
+): void {
+  if (store.map !== map) clearPeopleMarkers(store);
+  store.map = map;
+  for (const [key, entry] of store.entries) {
+    if (!desired.has(key)) {
+      entry.marker.remove();
+      store.entries.delete(key);
+    }
+  }
+  for (const [key, want] of desired) {
+    const existing = store.entries.get(key);
+    if (existing !== undefined && existing.sig === want.sig) {
+      existing.marker.setLngLat([want.lng, want.lat]);
+      if (want.dataset !== undefined) {
+        for (const [name, value] of Object.entries(want.dataset)) {
+          existing.element.dataset[name] = value;
+        }
+      }
+      continue;
+    }
+    existing?.marker.remove();
+    const element = want.create();
+    const marker = new maplibregl.Marker({ element, anchor: want.anchor })
+      .setLngLat([want.lng, want.lat])
+      .addTo(map);
+    store.entries.set(key, { marker, sig: want.sig, element });
+  }
+}
 
 const LABEL_HEIGHT = 30;
 const BUBBLE_WIDTH = 150;
@@ -392,14 +464,190 @@ export function MapOverlays(): null {
     [trpcClient, navigate],
   );
 
+  // People markers persist across renders in this store. MapLibre moves them
+  // itself during zoom/pan, so they are reconciled only when the people data
+  // changes — never on `moveend` — and a signature-preserving update only
+  // calls `setLngLat` instead of recreating the DOM node.
+  const peopleMarkers = useRef<PeopleMarkerStore>({ map: null, entries: new Map() });
+
+  useEffect(() => {
+    const store = peopleMarkers.current;
+    if (map === null || !mapReady) {
+      clearPeopleMarkers(store);
+      return undefined;
+    }
+
+    const center =
+      mode === 'away' && town !== null
+        ? { lng: town.centerLng, lat: town.centerLat }
+        : fix !== null
+          ? { lng: fix.lng, lat: fix.lat }
+          : { ...DEFAULT_MAP_CENTER };
+    const desired = new Map<string, PeopleMarkerWant>();
+
+    if (mode === 'night') {
+      desired.set('sleep', {
+        sig: ['sleep', meSpecies, meColour, meLabel].join('|'),
+        lng: center.lng,
+        lat: center.lat,
+        anchor: 'bottom',
+        dataset: { lat: String(center.lat), lng: String(center.lng) },
+        create: () => {
+          const sleeping = creatureElement(meSpecies, 46, {
+            state: 'sleep',
+            name: `${meLabel} · Zz`,
+            colour: meColour,
+          });
+          sleeping.dataset.lat = String(center.lat);
+          sleeping.dataset.lng = String(center.lng);
+          return sleeping;
+        },
+      });
+    } else if (mode === 'home') {
+      if (showGhosts) {
+        for (const ghost of ghosts.slice(0, MAX_GHOSTS)) {
+          const withSay = ghost.ghostId === sayGhostId;
+          const sayText = withSay && ghost.intent !== null ? intentLabel(ghost.intent) : '';
+          desired.set(`ghost:${ghost.ghostId}`, {
+            sig: ['ghost', ghost.species, ghost.colour, ghost.hat ?? '', ghost.state, sayText].join(
+              '|',
+            ),
+            lng: ghost.lng,
+            lat: ghost.lat,
+            anchor: 'bottom',
+            create: () => makeGhost(ghost, withSay, onGhostTap),
+          });
+        }
+      }
+      // Friend pins are always on, independent of the ghost-layer toggle.
+      // A precise share replaces its sharer's coarse pin while it is shown.
+      const shared = new Set(livePrecise.map((share) => share.sharerId));
+      for (const friend of friends) {
+        if (shared.has(friend.userId)) continue;
+        desired.set(`friend:${friend.userId}`, {
+          sig: [
+            'friend',
+            friend.species,
+            friend.colour,
+            friend.hat ?? '',
+            friend.acc ?? '',
+            friend.displayName,
+            friend.place?.id ?? '',
+            friend.place?.name ?? '',
+            friend.intent !== null ? intentLabel(friend.intent) : '',
+          ].join('|'),
+          lng: friend.lng,
+          lat: friend.lat,
+          anchor: 'bottom',
+          create: () => makeFriend(friend, onFriendTap),
+        });
+      }
+      for (const share of livePrecise) {
+        if (share.position === null) continue;
+        const now = Date.now();
+        const ageMin = Math.floor((now - share.position.at) / 60_000);
+        desired.set(`precise:${share.sharerId}`, {
+          sig: [
+            'precise',
+            share.species,
+            share.colour,
+            share.hat ?? '',
+            share.acc ?? '',
+            share.displayName,
+            String(ageMin),
+          ].join('|'),
+          lng: share.position.lng,
+          lat: share.position.lat,
+          anchor: 'bottom',
+          dataset: {
+            lat: String(share.position.lat),
+            lng: String(share.position.lng),
+            at: String(share.position.at),
+          },
+          create: () => makePrecisePin(share, now, onFriendTap),
+        });
+      }
+      desired.set('me', {
+        sig: ['me', meSpecies, meColour, myIntent !== null ? intentLabel(myIntent) : ''].join('|'),
+        lng: center.lng,
+        lat: center.lat,
+        anchor: 'bottom',
+        // The e2e location tests read the marker's ground truth from the DOM.
+        dataset: { lat: String(center.lat), lng: String(center.lng) },
+        create: () => {
+          const meElement = creatureElement(meSpecies, 60, {
+            className: 'me',
+            colour: meColour,
+          });
+          if (myIntent !== null) withMySay(meElement, myIntent);
+          meElement.dataset.lat = String(center.lat);
+          meElement.dataset.lng = String(center.lng);
+          return meElement;
+        },
+      });
+    }
+
+    if (mode === 'away') {
+      for (const zone of zones) {
+        desired.set(`zone:${zone.name}`, {
+          sig: ['zone', zone.name, String(zone.count)].join('|'),
+          lng: zone.lng,
+          lat: zone.lat,
+          anchor: 'center',
+          create: () => makeZone(zone),
+        });
+      }
+      if (awayIntent !== null) {
+        desired.set('away-intent', {
+          sig: ['away', awayBubbleLabel(awayIntent)].join('|'),
+          lng: center.lng,
+          lat: center.lat,
+          anchor: 'center',
+          create: () => makeAwayBubble(awayIntent),
+        });
+      }
+    }
+
+    reconcilePeopleMarkers(store, map, desired);
+    return undefined;
+  }, [
+    map,
+    mapReady,
+    mode,
+    fix,
+    town,
+    ghosts,
+    friends,
+    livePrecise,
+    zones,
+    awayIntent,
+    showGhosts,
+    sayGhostId,
+    meSpecies,
+    meColour,
+    meLabel,
+    myIntent,
+    onGhostTap,
+    onFriendTap,
+  ]);
+
+  useEffect(
+    () => () => {
+      clearPeopleMarkers(peopleMarkers.current);
+    },
+    [],
+  );
+
+  // Place labels, pins and stall bubbles need screen-space decluttering, so
+  // this layer alone re-renders on `moveend`/`resize`, in its own marker list.
   useEffect(() => {
     if (map === null || !mapReady) return undefined;
-    let markers: maplibregl.Marker[] = [];
+    let labelMarkers: maplibregl.Marker[] = [];
     let disposed = false;
 
     const clear = (): void => {
-      for (const marker of markers) marker.remove();
-      markers = [];
+      for (const marker of labelMarkers) marker.remove();
+      labelMarkers = [];
     };
     const add = (
       element: HTMLElement,
@@ -407,7 +655,9 @@ export function MapOverlays(): null {
       lat: number,
       anchor: MarkerAnchor = 'bottom',
     ): void => {
-      markers.push(new maplibregl.Marker({ element, anchor }).setLngLat([lng, lat]).addTo(map));
+      labelMarkers.push(
+        new maplibregl.Marker({ element, anchor }).setLngLat([lng, lat]).addTo(map),
+      );
     };
 
     const render = (): void => {
@@ -418,64 +668,6 @@ export function MapOverlays(): null {
       // map element itself for screen-space decluttering.
       const bounds = map.getContainer().getBoundingClientRect();
       if (bounds.width <= 0 || bounds.height <= 0) return;
-
-      const center =
-        mode === 'away' && town !== null
-          ? { lng: town.centerLng, lat: town.centerLat }
-          : fix !== null
-            ? { lng: fix.lng, lat: fix.lat }
-            : { ...DEFAULT_MAP_CENTER };
-
-      if (mode === 'night') {
-        const sleeping = creatureElement(meSpecies, 46, {
-          state: 'sleep',
-          name: `${meLabel} · Zz`,
-          colour: meColour,
-        });
-        sleeping.dataset.lat = String(center.lat);
-        sleeping.dataset.lng = String(center.lng);
-        add(sleeping, center.lng, center.lat, 'bottom');
-      } else if (mode === 'home') {
-        if (showGhosts) {
-          for (const ghost of ghosts.slice(0, MAX_GHOSTS)) {
-            add(
-              makeGhost(ghost, ghost.ghostId === sayGhostId, onGhostTap),
-              ghost.lng,
-              ghost.lat,
-              'bottom',
-            );
-          }
-        }
-        // Friend pins are always on, independent of the ghost-layer toggle.
-        // A precise share replaces its sharer's coarse pin while it is shown.
-        const shared = new Set(livePrecise.map((share) => share.sharerId));
-        for (const friend of friends) {
-          if (shared.has(friend.userId)) continue;
-          add(makeFriend(friend, onFriendTap), friend.lng, friend.lat, 'bottom');
-        }
-        for (const share of livePrecise) {
-          if (share.position === null) continue;
-          add(
-            makePrecisePin(share, Date.now(), onFriendTap),
-            share.position.lng,
-            share.position.lat,
-            'bottom',
-          );
-        }
-        const meElement = creatureElement(meSpecies, 60, { className: 'me', colour: meColour });
-        if (myIntent !== null) withMySay(meElement, myIntent);
-        // The e2e location tests read the marker's ground truth from the DOM.
-        meElement.dataset.lat = String(center.lat);
-        meElement.dataset.lng = String(center.lng);
-        add(meElement, center.lng, center.lat, 'bottom');
-      }
-
-      if (mode === 'away') {
-        for (const zone of zones) add(makeZone(zone), zone.lng, zone.lat, 'center');
-        if (awayIntent !== null) {
-          add(makeAwayBubble(awayIntent), center.lng, center.lat, 'center');
-        }
-      }
 
       const projected = places
         .map((place) => {
@@ -559,30 +751,7 @@ export function MapOverlays(): null {
       map.off('resize', render);
       clear();
     };
-  }, [
-    map,
-    mapReady,
-    places,
-    mode,
-    allPlaces,
-    fix,
-    town,
-    selectedPlaceId,
-    onSelect,
-    onGhostTap,
-    onFriendTap,
-    ghosts,
-    friends,
-    livePrecise,
-    zones,
-    awayIntent,
-    showGhosts,
-    sayGhostId,
-    meSpecies,
-    meColour,
-    meLabel,
-    myIntent,
-  ]);
+  }, [map, mapReady, places, mode, allPlaces, selectedPlaceId, onSelect]);
 
   return null;
 }

@@ -15,6 +15,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { CAMERA_PRESETS, DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
@@ -29,6 +30,7 @@ import { readLatLngParam } from './query';
 export function PlaceNewScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/');
   const location = useLocation();
   const engine = useMapEngine();
 
@@ -168,14 +170,6 @@ export function PlaceNewScreen() {
       },
       onError: (error) => setToast(contribErrorMessage(error)),
     });
-  };
-
-  const back = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
   };
 
   return (

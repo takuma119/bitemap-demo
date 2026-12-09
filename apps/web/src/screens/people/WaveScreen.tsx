@@ -14,6 +14,7 @@ import { QueryClientContext, useMutation, useQuery } from '@tanstack/react-query
 import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon, Modal } from '../../ui';
@@ -39,7 +40,7 @@ export function WaveScreen() {
 
 function ConnectedWave() {
   const trpc = useTRPC();
-  const navigate = useNavigate();
+  const close = useBack('/');
   const location = useLocation();
   const ghostId = new URLSearchParams(location.search).get('g');
   const { ready, session } = useSession();
@@ -50,14 +51,6 @@ function ConnectedWave() {
     enabled,
     retry: false,
   });
-
-  const close = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
-  };
 
   const ghost = card.data;
   const body = ghost === undefined ? null : <WaveForm ghost={ghost} onClose={close} />;

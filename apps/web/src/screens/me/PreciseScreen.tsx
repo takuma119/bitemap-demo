@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon } from '../../ui';
 
@@ -40,6 +41,9 @@ export function PreciseScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const mealId = new URLSearchParams(location.search).get('meal');
+  const back = useBack(
+    mealId !== null ? `/meal-chat?id=${encodeURIComponent(mealId)}` : '/visibility',
+  );
 
   const [selected, setSelected] = useState<string[]>([]);
   const [duration, setDuration] = useState<PreciseDuration>(mealId === null ? '1h' : 'meal');
@@ -60,14 +64,6 @@ export function PreciseScreen() {
     const timer = window.setTimeout(() => setMessage(null), 2_500);
     return () => window.clearTimeout(timer);
   }, [message]);
-
-  const back = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/visibility');
-    }
-  };
 
   const start = useMutation(
     trpc.precise.start.mutationOptions({

@@ -7,6 +7,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Faces, Icon, Page, Tag, Tile, WaitDots, foodIconUrl } from '../../ui';
 import { decisionPath, useDecisionRoute } from './useDecisionRoute';
@@ -23,6 +24,7 @@ function memberChip(member: MealMemberView, size: number): ReactNode {
 
 export function DeckStripScreen(): ReactNode {
   const mealId = useMealIdParam();
+  const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const deckQuery = useMealDeck(mealId);
   const trpc = useTRPC();
@@ -52,7 +54,7 @@ export function DeckStripScreen(): ReactNode {
 
   if (meal === undefined) {
     return (
-      <Page title="一起滑">
+      <Page title="一起滑" onBack={back}>
         <p className="muted">載入中…</p>
       </Page>
     );
@@ -75,6 +77,7 @@ export function DeckStripScreen(): ReactNode {
   return (
     <Page
       title="一起滑"
+      onBack={back}
       foot={
         meal.canDecideNow ? (
           <>

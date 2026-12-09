@@ -1,8 +1,9 @@
 /** 安全聯絡人 sheet (WP3.8): add or edit one safety contact over 安全中心. */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Field, Modal, RoundButton } from '../../ui';
 import { formatSafetyPhone } from './labels';
@@ -10,8 +11,8 @@ import { formatSafetyPhone } from './labels';
 export function SafetyContactScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const location = useLocation();
+  const close = useBack('/safety');
   const contactId = new URLSearchParams(location.search).get('id');
   const editing = contactId !== null;
 
@@ -40,14 +41,6 @@ export function SafetyContactScreen() {
     const timer = window.setTimeout(() => setToast(null), 2_600);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  const close = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/safety');
-    }
-  };
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: trpc.safety.contacts.list.queryKey() });

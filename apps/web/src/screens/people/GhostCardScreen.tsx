@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon, Modal, Page, RoundButton, Tag, Tip } from '../../ui';
@@ -35,6 +36,7 @@ export function GhostCardScreen() {
 function ConnectedGhostCard() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const goBack = useBack('/');
   const location = useLocation();
   const ghostId = new URLSearchParams(location.search).get('g');
   const { ready, session } = useSession();
@@ -54,12 +56,8 @@ function ConnectedGhostCard() {
   }, [message]);
 
   const close = useCallback(() => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
-  }, [location.key, navigate]);
+    goBack();
+  }, [goBack]);
 
   // A ghost id is only valid for today: when it no longer resolves, close the
   // card and say so instead of showing an error boundary.

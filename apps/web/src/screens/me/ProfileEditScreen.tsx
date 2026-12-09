@@ -9,8 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router';
-
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { ChipGroup, Field, Icon, Page } from '../../ui';
 
@@ -30,7 +29,7 @@ interface TrpcErrorLike {
 export function ProfileEditScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const back = useBack('/settings');
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const me = useQuery({
     ...trpc.me.get.queryOptions(),
@@ -59,7 +58,7 @@ export function ProfileEditScreen() {
     trpc.me.update.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.me.get.queryKey() });
-        void navigate('/settings');
+        back();
       },
       onError: (error) => {
         if ((error as TrpcErrorLike | null)?.data?.code === 'CONFLICT') {
@@ -73,7 +72,7 @@ export function ProfileEditScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="編輯個人資料" hasTab onBack={() => void navigate('/settings')}>
+      <Page title="編輯個人資料" hasTab onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -81,7 +80,7 @@ export function ProfileEditScreen() {
 
   if (me.isPending) {
     return (
-      <Page title="編輯個人資料" hasTab onBack={() => void navigate('/settings')}>
+      <Page title="編輯個人資料" hasTab onBack={back}>
         <span className="muted">載入中…</span>
       </Page>
     );
@@ -89,7 +88,7 @@ export function ProfileEditScreen() {
 
   if (me.isError || me.data === undefined) {
     return (
-      <Page title="編輯個人資料" hasTab onBack={() => void navigate('/settings')}>
+      <Page title="編輯個人資料" hasTab onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -129,7 +128,7 @@ export function ProfileEditScreen() {
     if (nextLineId !== data.lineId) input.lineId = nextLineId;
 
     if (Object.keys(input).length === 0) {
-      void navigate('/settings');
+      back();
       return;
     }
     save.mutate(input);
@@ -139,7 +138,7 @@ export function ProfileEditScreen() {
     <Page
       title="編輯個人資料"
       hasTab
-      onBack={() => void navigate('/settings')}
+      onBack={back}
       foot={
         <button
           className="b coral full"

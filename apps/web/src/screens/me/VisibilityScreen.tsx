@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { preciseRemaining, preciseNames } from '../../lib/precise';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon, Page, Seg } from '../../ui';
@@ -33,6 +34,7 @@ export function VisibilityScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/me');
   const location = useLocation();
   const people = useNearbyPeopleCount();
 
@@ -141,7 +143,7 @@ export function VisibilityScreen() {
       : `正在分享給 ${preciseNames(mine.targets)} · ${preciseRemaining(mine.endsAt, now)}`;
 
   return (
-    <Page title="誰看得到我" tab>
+    <Page title="誰看得到我" tab onBack={back}>
       <Seg options={MODES} value={mode} onChange={changeMode} />
       <div className="card" style={{ alignItems: 'center', textAlign: 'center' }} data-bm-preview>
         <span className="lab">附近的人現在看到的你</span>

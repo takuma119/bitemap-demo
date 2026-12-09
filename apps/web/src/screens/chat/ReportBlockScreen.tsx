@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { conversationsKey } from '../../lib/chat-cache';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Chip, Icon, Modal, Toggle } from '../../ui';
@@ -31,6 +32,13 @@ export function ReportBlockScreen() {
   const ghostMode = ghostId !== null;
   const name = params.get('name') ?? '對方';
   const conversationId = params.get('conversation');
+  const close = useBack(
+    ghostMode
+      ? '/'
+      : conversationId === null
+        ? '/meals-home'
+        : `/dm?id=${encodeURIComponent(conversationId)}`,
+  );
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const enabled =
@@ -55,18 +63,6 @@ export function ReportBlockScreen() {
     const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  const close = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else if (ghostMode) {
-      void navigate('/');
-    } else {
-      void navigate(
-        conversationId === null ? '/meals-home' : `/dm?id=${encodeURIComponent(conversationId)}`,
-      );
-    }
-  };
 
   const report = useMutation(
     trpc.safety.reports.create.mutationOptions({

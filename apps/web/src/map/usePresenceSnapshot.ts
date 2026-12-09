@@ -5,7 +5,7 @@
  * `PRESENCE_SNAPSHOT_POLL_MS` and refetches (debounced) after a pan.
  */
 import { PRESENCE_SNAPSHOT_POLL_MS, type Bbox, type PresenceSnapshotOutput } from '@bitemap/shared';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -26,6 +26,16 @@ function readBbox(map: MapLibreMap): Bbox {
     east: bounds.getEast(),
     north: bounds.getNorth(),
   };
+}
+
+/** True when `inner` fits entirely inside `outer` (zooming in never escapes it). */
+function containsBbox(outer: Bbox, inner: Bbox): boolean {
+  return (
+    inner.west >= outer.west &&
+    inner.east <= outer.east &&
+    inner.south >= outer.south &&
+    inner.north <= outer.north
+  );
 }
 
 /** True while the tab is visible; polling stops in a background tab. */
@@ -64,7 +74,12 @@ export function usePresenceSnapshot({
   useEffect(() => {
     if (!active || map === null) return undefined;
     let timer: number | undefined;
-    const update = (): void => setBbox(readBbox(map));
+    // Zooming in inside an already-fetched viewport needs no refetch: the
+    // snapshot for the larger box already covers every person in view.
+    const update = (): void => {
+      const next = readBbox(map);
+      setBbox((prev) => (prev !== null && containsBbox(prev, next) ? prev : next));
+    };
     const onMoveEnd = (): void => {
       window.clearTimeout(timer);
       timer = window.setTimeout(update, BBOX_DEBOUNCE_MS);
@@ -86,6 +101,9 @@ export function usePresenceSnapshot({
   const query = useQuery({
     ...trpc.presence.snapshot.queryOptions(input ?? { bbox: EMPTY_BBOX }),
     enabled: active && input !== null,
+    // A new bbox (pan/zoom-out) changes the query key; keep showing the
+    // previous snapshot until the new one lands instead of blanking the map.
+    placeholderData: keepPreviousData,
     refetchInterval: PRESENCE_SNAPSHOT_POLL_MS,
     refetchIntervalInBackground: false,
   });

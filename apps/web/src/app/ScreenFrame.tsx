@@ -62,6 +62,19 @@ const PLACE_SCREENS: Record<string, () => ReactNode> = {
 /** Map overlays that draw only their own chrome above the shared map. */
 const MAP_EXTRA_SCREENS = new Set(['place-new', 'place-pin']);
 
+/**
+ * Screens an unsigned visitor may open: the first two onboarding steps, the
+ * legal pages linked from the consent footer, and the guest meal link
+ * (`/j/:token`, whose `guest` screen id carries the token in the path).
+ */
+const PUBLIC_SCREEN_IDS = new Set([
+  'onboard-phone',
+  'onboard-code',
+  'legal-terms',
+  'legal-privacy',
+  'guest',
+]);
+
 function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean }) {
   // Only the map screens themselves draw map chrome; an overlay renders its
   // own content above the base map screen.
@@ -158,17 +171,29 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   const { ready, session } = useSession();
   const screenId = found?.id ?? null;
   const onboarding = screenId !== null && screenId.startsWith('onboard-');
+  const parity = isParity();
+  const isPublicRoute = screenId !== null && PUBLIC_SCREEN_IDS.has(screenId);
+  // Unsigned visitors must not see protected screens: hold the render blank
+  // while the effect below sends them to the phone step.
+  const unsignedBlocked = !parity && ready && session === null && !isPublicRoute;
 
   useEffect(() => {
-    if (isParity() || !ready || session == null) return;
+    if (parity || !ready) return;
+    if (session === null) {
+      if (!isPublicRoute) {
+        void navigate('/onboard-phone', { replace: true });
+      }
+      return;
+    }
     if (session.onboardingDone && onboarding) {
       void navigate('/', { replace: true });
     } else if (!session.onboardingDone && !onboarding) {
       void navigate('/onboard-creature', { replace: true });
     }
-  }, [navigate, onboarding, ready, session]);
+  }, [navigate, onboarding, parity, isPublicRoute, ready, session]);
 
   if (!found) return null;
+  if (unsignedBlocked) return null;
 
   const Screen = ONBOARDING_SCREENS[found.id];
   if (Screen) {

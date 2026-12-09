@@ -3,8 +3,9 @@ import { taipeiDay } from '@bitemap/shared';
 import type { PlaceComment } from '@bitemap/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Page } from '../../ui';
 
@@ -38,8 +39,8 @@ function CommentRow({ comment }: { comment: PlaceComment }) {
 
 export function CommentsListScreen() {
   const trpc = useTRPC();
-  const navigate = useNavigate();
   const location = useLocation();
+  const back = useBack('/');
   const id = new URLSearchParams(location.search).get('id');
   const hasId = id !== null && id.length > 0;
 
@@ -79,7 +80,7 @@ export function CommentsListScreen() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
-    <Page title="大家說" onBack={() => void navigate(-1)}>
+    <Page title="大家說" onBack={back}>
       <h1 className="big-t" style={{ fontSize: 24, marginTop: 4 }}>
         {detail.data?.name ?? ''}
       </h1>

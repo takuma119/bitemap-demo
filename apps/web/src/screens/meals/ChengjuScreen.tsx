@@ -11,6 +11,7 @@ import type { CSSProperties } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { markChengjuSeen } from '../../lib/chengjuQueue';
 import { Bang, Creature, Icon } from '../../ui';
 import {
@@ -36,6 +37,7 @@ export function ChengjuScreen() {
   const mealId = useMealIdParam();
   const mealQuery = useMeal(mealId);
   const navigate = useNavigate();
+  const goBack = useBack('/meals-home');
   const [busy, setBusy] = useState<'save' | 'share' | null>(null);
 
   const meal = mealQuery.data;
@@ -67,7 +69,7 @@ export function ChengjuScreen() {
     if (mealId !== null) {
       void navigate(`/meal-chat?id=${encodeURIComponent(mealId)}`, { replace: true });
     } else {
-      void navigate(-1);
+      goBack();
     }
   };
 

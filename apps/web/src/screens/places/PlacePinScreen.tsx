@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { CAMERA_PRESETS, DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
+import { useBack } from '../../app/useBack';
 import { useMapEngine } from '../../map/MapContext';
 import { Icon } from '../../ui';
 import { readLatLngParam } from './query';
@@ -24,6 +25,7 @@ export function PlacePinScreen() {
   const location = useLocation();
   const engine = useMapEngine();
   const id = new URLSearchParams(location.search).get('id');
+  const back = useBack(id !== null ? `/place-edit?id=${encodeURIComponent(id)}` : '/');
   const [original] = useState<LatLng>(
     () => readLatLngParam(location.search) ?? { ...DEFAULT_MAP_CENTER },
   );
@@ -96,16 +98,6 @@ export function PlacePinScreen() {
 
   const distance = haversineM(original, position);
   const tooFar = distance > EDIT_POSITION_MAX_M;
-
-  const back = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else if (id !== null) {
-      void navigate(`/place-edit?id=${encodeURIComponent(id)}`);
-    } else {
-      void navigate('/');
-    }
-  };
 
   const confirm = () => {
     if (tooFar || id === null) return;

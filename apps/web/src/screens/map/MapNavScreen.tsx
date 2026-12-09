@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { serverNow } from '../../lib/clock-samples';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { onVisitUpdate } from '../../lib/visit-events';
@@ -163,6 +164,9 @@ export function MapNavScreen() {
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const placeIdParam = params.get('id');
   const mealIdParam = params.get('meal');
+  const goBack = useBack(
+    mealIdParam !== null ? `/meal?id=${encodeURIComponent(mealIdParam)}` : '/',
+  );
 
   const mealQuery = useMeal(mealIdParam);
   const placeQuery = useQuery({
@@ -380,12 +384,8 @@ export function MapNavScreen() {
       etaThrottleRef.current?.clear();
     }
     clearNavState();
-    if (window.history.length > 1) {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
-  }, [mealIdParam, navigate]);
+    goBack();
+  }, [mealIdParam, goBack]);
 
   const handleSimulateArrival = useCallback(() => {
     if (target === null) return;

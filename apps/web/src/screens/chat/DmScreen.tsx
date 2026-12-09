@@ -4,8 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
-import { Button, Card, Creature, Icon, Page, Tag, Tile, Tip } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Button, Card, Creature, Icon, Page, Skeleton, Tag, Tile, Tip } from '../../ui';
 import { ChatThread, type ChatSenderLook } from './ChatThread';
 import { chatClock, planDay } from './time';
 
@@ -27,6 +29,7 @@ function creatureOf(user: FriendUser | null): ChatSenderLook | null {
 export function DmScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/meals-home');
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   // A report-block sheet renders this screen as its base and passes the DM as
@@ -91,10 +94,6 @@ export function DmScreen() {
     }
   };
 
-  const back = () => {
-    void navigate(-1);
-  };
-
   if (conversationId === null) {
     return (
       <Page title="私訊" onBack={back}>
@@ -114,7 +113,11 @@ export function DmScreen() {
   if (data === undefined) {
     return (
       <Page title="私訊" onBack={back}>
-        <span className="muted">載入中…</span>
+        {conversation.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
@@ -143,7 +146,7 @@ export function DmScreen() {
   return (
     <div className="pg">
       <header className="hd dm-hd">
-        <button className="rb" data-back aria-label="返回" onClick={back}>
+        <button type="button" className="rb" data-back aria-label="返回" onClick={back}>
           <Icon name="back" />
         </button>
         <div className="dm-c">

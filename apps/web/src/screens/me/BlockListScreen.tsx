@@ -2,8 +2,8 @@
 import type { BlockListOutput } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Creature, Modal, Page } from '../../ui';
 
@@ -12,7 +12,7 @@ type BlockedRow = BlockListOutput['items'][number];
 export function BlockListScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const back = useBack('/safety');
 
   const [confirming, setConfirming] = useState<BlockedRow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export function BlockListScreen() {
   const items = blocks.data?.items ?? [];
 
   return (
-    <Page title="封鎖名單" hasTab onBack={() => void navigate('/safety')}>
+    <Page title="封鎖名單" hasTab onBack={back}>
       {blocks.isPending ? (
         <span className="muted">載入中…</span>
       ) : blocks.isError ? (

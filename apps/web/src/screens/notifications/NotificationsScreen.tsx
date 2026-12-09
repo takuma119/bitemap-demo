@@ -8,10 +8,12 @@ import {
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { InstallCard } from '../../pwa/InstallCard';
-import { Icon, Page } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Icon, Page, Skeleton } from '../../ui';
 import type { IconName } from '../../ui';
 import { formatNotificationTime } from './formatTime';
 
@@ -53,6 +55,7 @@ export function NotificationsScreen({ now = () => Date.now() }: NotificationsScr
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/');
   const { ready, session } = useSession();
   const canQuery = ready && session !== null && session.onboardingDone;
 
@@ -129,7 +132,7 @@ export function NotificationsScreen({ now = () => Date.now() }: NotificationsScr
     <Page
       title="通知"
       back
-      onBack={() => void navigate(-1)}
+      onBack={back}
       right={
         <button
           type="button"
@@ -142,7 +145,9 @@ export function NotificationsScreen({ now = () => Date.now() }: NotificationsScr
       }
     >
       <InstallCard />
-      {items.length === 0 && !list.isLoading ? (
+      {list.isPending && list.data === undefined && !isParity() ? (
+        <Skeleton lines={4} height={52} radius={14} />
+      ) : items.length === 0 && !list.isLoading ? (
         <div className="bm-notif-empty muted">還沒有通知</div>
       ) : (
         <div className="rows bm-notif-list">

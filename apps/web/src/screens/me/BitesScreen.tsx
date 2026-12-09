@@ -10,8 +10,10 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
-import { Coin, Creature, Icon, Page, type IconName } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Coin, Creature, Icon, Page, Skeleton, type IconName } from '../../ui';
 
 export type CheckinCellState = 'done' | 'today' | 'future';
 
@@ -82,6 +84,7 @@ export function BitesScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/me');
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const summary = useQuery({
@@ -102,7 +105,7 @@ export function BitesScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="Bites" hasTab>
+      <Page title="Bites" hasTab onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -110,15 +113,19 @@ export function BitesScreen() {
 
   if (summary.isPending) {
     return (
-      <Page title="Bites" hasTab>
-        <span className="muted">載入中…</span>
+      <Page title="Bites" hasTab onBack={back}>
+        {summary.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
 
   if (summary.isError || summary.data === undefined) {
     return (
-      <Page title="Bites" hasTab>
+      <Page title="Bites" hasTab onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -135,7 +142,7 @@ export function BitesScreen() {
   );
 
   return (
-    <Page title="Bites" hasTab>
+    <Page title="Bites" hasTab onBack={back}>
       <div
         className="card"
         style={{ alignItems: 'center', textAlign: 'center', gap: 8, padding: '22px 16px' }}

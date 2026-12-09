@@ -3,8 +3,10 @@ import { TASTE_TAGS, TITLES, type TasteTag, type TitleKey } from '@bitemap/share
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
-import { Creature, Icon, Page } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Creature, Icon, Page, Skeleton } from '../../ui';
 import { renderMonthRecapImage, shareOrDownloadMonthRecap } from './monthRecapImage';
 
 function titleLabel(key: TitleKey): string {
@@ -18,6 +20,7 @@ function tasteLabel(key: TasteTag): string {
 export function BiteCardScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
+  const back = useBack('/me');
   const [mode, setMode] = useState<'me' | 'friend'>('me');
   const [pickedFriendId, setPickedFriendId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -80,7 +83,7 @@ export function BiteCardScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="美食名片" hasTab>
+      <Page title="美食名片" hasTab onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -88,15 +91,19 @@ export function BiteCardScreen() {
 
   if (cardQuery.isPending) {
     return (
-      <Page title="美食名片" hasTab>
-        <span className="muted">載入中…</span>
+      <Page title="美食名片" hasTab onBack={back}>
+        {cardQuery.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
 
   if (cardQuery.isError || cardQuery.data === undefined) {
     return (
-      <Page title="美食名片" hasTab>
+      <Page title="美食名片" hasTab onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -110,7 +117,7 @@ export function BiteCardScreen() {
   ] as const;
 
   return (
-    <Page title="美食名片" hasTab>
+    <Page title="美食名片" hasTab onBack={back}>
       <div className="seg">
         <button
           type="button"

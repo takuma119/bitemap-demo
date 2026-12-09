@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
-import { Chip, Creature, Icon, foodIconUrl } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Chip, Creature, Icon, Skeleton, foodIconUrl } from '../../ui';
 import { PhotoViewerModal } from '../places/PhotoViewerModal';
 import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
 import { browseOrigin, formatRatingCount } from './browse';
@@ -153,6 +155,7 @@ const CROWD_TAG_ZH = new Map(CROWD_TAGS.map((tag) => [tag.key, tag.zh]));
 export function MapPlaceSheet() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const goBack = useBack('/');
   const queryClient = useQueryClient();
   const location = useLocation();
   const engine = useMapEngine();
@@ -272,11 +275,7 @@ export function MapPlaceSheet() {
 
   const close = () => {
     engine?.selectPlace(null);
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
+    goBack();
   };
 
   const openReport = () => {
@@ -405,7 +404,11 @@ export function MapPlaceSheet() {
     return (
       <div className="sheet place">
         <div className="handle" />
-        <p className="muted">載入中…</p>
+        {detail.data === undefined && !isParity() ? (
+          <Skeleton lines={3} height={40} radius={12} />
+        ) : (
+          <p className="muted">載入中…</p>
+        )}
       </div>
     );
   }

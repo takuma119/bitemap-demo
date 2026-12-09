@@ -5,8 +5,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Icon, Modal } from '../../ui';
 import { useMeal, useMealIdParam } from './useMeal';
@@ -15,8 +16,8 @@ export function MealMenuScreen(): ReactNode {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
   const id = useMealIdParam();
+  const close = useBack(id !== null ? `/meal?id=${encodeURIComponent(id)}` : '/meals-home');
   const mealQuery = useMeal(id);
   const meal = mealQuery.data;
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -27,16 +28,6 @@ export function MealMenuScreen(): ReactNode {
     const timer = window.setTimeout(() => setToast(null), 2_600);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  const close = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else if (id !== null) {
-      void navigate(`/meal?id=${encodeURIComponent(id)}`);
-    } else {
-      void navigate('/meals-home');
-    }
-  };
 
   const leave = useMutation(
     trpc.meals.leave.mutationOptions({

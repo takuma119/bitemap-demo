@@ -7,3 +7,4 @@ export * from './Icon';
 export * from './icons';
 export * from './food';
 export * from './Creature';
+export * from './Skeleton';

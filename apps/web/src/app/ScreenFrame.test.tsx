@@ -1,9 +1,54 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import type { AppRouter } from '@bitemap/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTRPCClient, type TRPCLink } from '@trpc/client';
+import { observable } from '@trpc/server/observable';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TRPCProvider } from '../lib/trpc';
+import { OnboardingProvider } from '../screens/onboarding/OnboardingContext';
 import { ScreenFrame } from './ScreenFrame';
 import { ThemeProvider } from './theme';
+
+interface FakeSession {
+  userId: string;
+  role: string;
+  onboardingDone: boolean;
+}
+
+const SIGNED_IN_SESSION: FakeSession = {
+  userId: '01900000-0000-7000-8000-000000000001',
+  role: 'user',
+  onboardingDone: true,
+};
+
+/**
+ * `useSession` reads `auth.session` with a plain `fetch`. Answer it here so
+ * the guard sees a real settled session (`ready` with a value) instead of the
+ * rejected-fetch fallback a provider-free render would otherwise get.
+ */
+function mockSessionFetch(session: FakeSession | null) {
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.includes('auth.session')) {
+      return Promise.reject(new Error(`unexpected fetch in ScreenFrame test: ${url}`));
+    }
+    return Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ result: { data: session } }),
+    } as Response);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+/** Lets the session fetch settle and the guard effect run. */
+async function flushSession() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
 
 function LocationProbe() {
   const location = useLocation();
@@ -17,6 +62,38 @@ function renderScreen(initial: string, id: string) {
         <ScreenFrame id={id} />
         <LocationProbe />
       </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
+/**
+ * The onboarding screens render without a `ScreenBoundary`, so the phone
+ * step needs the real providers (with a stub tRPC link) to mount at all.
+ */
+function renderScreenWithProviders(initial: string, id: string) {
+  const link: TRPCLink<AppRouter> = () => (opts) =>
+    observable<{ result: { data: unknown } }>((observer) => {
+      const data =
+        opts.op.path === 'auth.config'
+          ? { phoneAuthProvider: 'otp', lineEnabled: false, googleEnabled: false }
+          : null;
+      observer.next({ result: { data } });
+      observer.complete();
+    });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const trpcClient = createTRPCClient<AppRouter>({ links: [link] });
+  return render(
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
+          <OnboardingProvider>
+            <MemoryRouter initialEntries={[initial]}>
+              <ScreenFrame id={id} />
+              <LocationProbe />
+            </MemoryRouter>
+          </OnboardingProvider>
+        </TRPCProvider>
+      </QueryClientProvider>
     </ThemeProvider>,
   );
 }
@@ -43,6 +120,14 @@ function OverlayJourney() {
 }
 
 describe('<ScreenFrame />', () => {
+  beforeEach(() => {
+    mockSessionFetch(SIGNED_IN_SESSION);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('draws an overlay over its base screen, base tab bar and a scrim', () => {
     const { container } = renderScreen('/ghost-card', 'ghost-card');
 
@@ -103,5 +188,44 @@ describe('<ScreenFrame />', () => {
 
     fireEvent.click(document.querySelector('.scrim') as Element);
     expect(screen.getByTestId('path')).toHaveTextContent('/wave');
+  });
+
+  describe('unsigned visitors', () => {
+    beforeEach(() => {
+      mockSessionFetch(null);
+    });
+
+    it('redirects / to /onboard-phone and renders no protected screen', async () => {
+      const { container } = renderScreen('/', 'map-home');
+
+      await waitFor(() => {
+        expect(screen.getByTestId('path')).toHaveTextContent('/onboard-phone');
+      });
+      expect(container.querySelector('.ph-view')).toBeNull();
+    });
+
+    it('stays on /legal/privacy', async () => {
+      const { container } = renderScreen('/legal/privacy', 'legal-privacy');
+
+      await flushSession();
+      expect(screen.getByTestId('path')).toHaveTextContent('/legal/privacy');
+      expect(container.querySelector('.ph-view')).not.toBeNull();
+    });
+
+    it('stays on /j/:token (the guest screen)', async () => {
+      const { container } = renderScreen('/j/abc', 'guest');
+
+      await flushSession();
+      expect(screen.getByTestId('path')).toHaveTextContent('/j/abc');
+      expect(container.querySelector('.ph-view')).not.toBeNull();
+    });
+
+    it('stays on /onboard-phone', async () => {
+      const { container } = renderScreenWithProviders('/onboard-phone', 'onboard-phone');
+
+      await flushSession();
+      expect(screen.getByTestId('path')).toHaveTextContent('/onboard-phone');
+      expect(container.querySelector('.ph-view')).not.toBeNull();
+    });
   });
 });

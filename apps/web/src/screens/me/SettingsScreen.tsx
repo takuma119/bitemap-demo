@@ -5,13 +5,15 @@ import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
+import { useBack } from '../../app/useBack';
+import { isParity } from '../onboarding/parity';
 import { useTheme } from '../../app/theme';
 import { setSessionState } from '../../app/useSession';
 import type { ThemeMode } from '../../app/theme';
 import { readJoystickPreference } from '../../map/Joystick';
 import { InstallCard } from '../../pwa/InstallCard';
 import { usePushToggle } from '../../pwa/usePushToggle';
-import { Icon, Page, Radio, Seg, Toggle } from '../../ui';
+import { Icon, Page, Radio, Seg, Skeleton, Toggle } from '../../ui';
 import type { IconName } from '../../ui';
 import { visibilityLabel } from './labels';
 
@@ -72,6 +74,7 @@ export function SettingsScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/me');
   const { mode, setMode } = useTheme();
   const [message, setMessage] = useState<string | null>(null);
   const pushConfig = useQuery({
@@ -187,7 +190,7 @@ export function SettingsScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="設定" hasTab scId="set-sc">
+      <Page title="設定" hasTab scId="set-sc" onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -195,15 +198,19 @@ export function SettingsScreen() {
 
   if (me.isPending) {
     return (
-      <Page title="設定" hasTab scId="set-sc">
-        <span className="muted">載入中…</span>
+      <Page title="設定" hasTab scId="set-sc" onBack={back}>
+        {me.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
 
   if (me.isError || me.data === undefined) {
     return (
-      <Page title="設定" hasTab scId="set-sc">
+      <Page title="設定" hasTab scId="set-sc" onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -260,7 +267,7 @@ export function SettingsScreen() {
   };
 
   return (
-    <Page title="設定" hasTab scId="set-sc">
+    <Page title="設定" hasTab scId="set-sc" onBack={back}>
       {linkState.linked ? (
         <span role="status" style={{ color: 'var(--c-ink-2)', fontSize: 13 }}>
           {linkState.linked}

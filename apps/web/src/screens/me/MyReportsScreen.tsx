@@ -1,8 +1,8 @@
 /** 我的檢舉 (WP3.8): the reports I filed and their status. */
 import type { MyReport, ReportReason } from '@bitemap/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Icon, Page } from '../../ui';
 
@@ -40,7 +40,7 @@ function formatReportDay(createdAt: number): string {
 
 export function MyReportsScreen() {
   const trpc = useTRPC();
-  const navigate = useNavigate();
+  const back = useBack('/safety');
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const reports = useQuery({
     ...trpc.safety.reports.list.queryOptions(),
@@ -51,7 +51,7 @@ export function MyReportsScreen() {
   const items = reports.data?.items ?? [];
 
   return (
-    <Page title="我的檢舉" hasTab onBack={() => void navigate('/safety')}>
+    <Page title="我的檢舉" hasTab onBack={back}>
       {reports.isPending ? (
         <span className="muted">載入中…</span>
       ) : reports.isError ? (

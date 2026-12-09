@@ -142,7 +142,7 @@ export function MapHalfSheet() {
           ))}
         </div>
 
-        {nearby.isPending ? (
+        {nearby.isPending && nearby.data === undefined ? (
           <SkeletonRows />
         ) : nearby.isError ? (
           <div className="bm-empty">

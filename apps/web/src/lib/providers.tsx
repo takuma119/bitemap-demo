@@ -36,6 +36,16 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const client = new QueryClient({
       queryCache: new QueryCache({ onError: handleUnauthorized }),
       mutationCache: new MutationCache({ onError: handleUnauthorized }),
+      defaultOptions: {
+        queries: {
+          // SSE handlers already patch/invalidate live queries, so a short
+          // stale window keeps tab/back navigation instant without going stale.
+          staleTime: 30_000,
+          gcTime: 10 * 60_000,
+          refetchOnWindowFocus: false,
+          retry: 1,
+        },
+      },
     });
     return client;
   });

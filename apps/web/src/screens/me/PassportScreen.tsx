@@ -4,8 +4,10 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
-import { Page, foodIconUrl } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Page, Skeleton, foodIconUrl } from '../../ui';
 
 export const PASSPORT_GRID_COLS = 6;
 
@@ -22,6 +24,7 @@ function cuisineLabel(key: CuisineKey): string {
 export function PassportScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/me');
   const [loadMoreStarted, setLoadMoreStarted] = useState(false);
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
@@ -56,7 +59,7 @@ export function PassportScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="美食護照" hasTab>
+      <Page title="美食護照" hasTab onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -64,15 +67,19 @@ export function PassportScreen() {
 
   if (me.isPending || passport.isPending) {
     return (
-      <Page title="美食護照" hasTab>
-        <span className="muted">載入中…</span>
+      <Page title="美食護照" hasTab onBack={back}>
+        {passport.data === undefined && me.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
 
   if (passport.isError || passport.data === undefined) {
     return (
-      <Page title="美食護照" hasTab>
+      <Page title="美食護照" hasTab onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -109,7 +116,7 @@ export function PassportScreen() {
   };
 
   return (
-    <Page title="美食護照" hasTab>
+    <Page title="美食護照" hasTab onBack={back}>
       <div
         className="card"
         style={{

@@ -4767,3 +4767,15 @@ button.pl-photo {
   place-items: center;
   cursor: pointer;
 }
+
+/* skeleton placeholders: cold loads only; warm screens keep cached data.
+   Bars reuse .bm-skel above; the wrapper must not reuse that class. */
+.bm-skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-skel-bar {
+  display: block;
+  flex: none;
+}

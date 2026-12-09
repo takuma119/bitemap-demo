@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Icon, Modal, Page, RoundButton } from '../../ui';
 import { announceIntentChanged } from '../map/useMyIntent';
@@ -38,6 +39,7 @@ export function SafetyScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const back = useBack('/me');
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -116,7 +118,7 @@ export function SafetyScreen() {
 
   if (session.data === null) {
     return (
-      <Page title="安全中心" hasTab>
+      <Page title="安全中心" hasTab onBack={back}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -126,6 +128,7 @@ export function SafetyScreen() {
     <Page
       title="安全中心"
       hasTab
+      onBack={back}
       right={
         <RoundButton
           icon="shield"

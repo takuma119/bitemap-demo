@@ -8,9 +8,11 @@ import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { useViewer } from '../../lib/useViewer';
-import { Button, Icon, Page, Scrim, Tag, Tile } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Button, Icon, Page, Scrim, Skeleton, Tag, Tile } from '../../ui';
 import { ChatThread, type ChatSenderLook, type ChatThreadHandle } from '../chat/ChatThread';
 import { arrivalAction } from './arrival-flow';
 import { meetClock, meetDayLabel, useNow, useToast } from './meal-shared';
@@ -31,6 +33,7 @@ export function MealChatScreen(): ReactNode {
   const viewer = useViewer();
   const paramId = useMealIdParam();
   const mealId = paramId ?? (viewer.kind === 'guest' ? viewer.mealId : null);
+  const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const now = useNow();
   const { toast, showToast } = useToast();
@@ -47,10 +50,6 @@ export function MealChatScreen(): ReactNode {
     [mealMembers],
   );
 
-  const back = () => {
-    void navigate(-1);
-  };
-
   if (mealId === null || (mealQuery.isError && meal === undefined)) {
     return (
       <Page title="飯局聊天" onBack={back}>
@@ -62,7 +61,11 @@ export function MealChatScreen(): ReactNode {
   if (meal === undefined) {
     return (
       <Page title="飯局聊天" onBack={back}>
-        <span className="muted">載入中…</span>
+        {mealQuery.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
@@ -134,7 +137,7 @@ export function MealChatScreen(): ReactNode {
   return (
     <div className="pg">
       <header className="hd">
-        <button className="rb" data-back aria-label="返回" onClick={back}>
+        <button type="button" className="rb" data-back aria-label="返回" onClick={back}>
           <Icon name="back" />
         </button>
         <div className="hd-t">{place === null ? meal.title : `一起吃 ${place.name}`}</div>

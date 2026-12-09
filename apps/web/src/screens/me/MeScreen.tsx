@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
-import { Coin, Creature, Icon, Page, RoundButton, foodIconUrl } from '../../ui';
+import { isParity } from '../onboarding/parity';
+import { Coin, Creature, Icon, Page, RoundButton, Skeleton, foodIconUrl } from '../../ui';
 import { visibilityLabel } from './labels';
 
 /** V5.ring: the butter level-progress ring behind the creature. */
@@ -77,7 +78,11 @@ export function MeScreen() {
   if (me.isPending) {
     return (
       <Page title="我的" back={false} hasTab right={gear}>
-        <span className="muted">載入中…</span>
+        {me.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }

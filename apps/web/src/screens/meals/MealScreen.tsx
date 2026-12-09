@@ -9,7 +9,9 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
+import { isParity } from '../onboarding/parity';
 import {
   Badge,
   Button,
@@ -20,6 +22,7 @@ import {
   Modal,
   Page,
   RoundButton,
+  Skeleton,
   Tag,
   type TagVariant,
 } from '../../ui';
@@ -69,6 +72,7 @@ export function MealScreen(): ReactNode {
   const location = useLocation();
   const queryClient = useQueryClient();
   const id = useMealIdParam();
+  const back = useBack('/meals-home');
   const mealQuery = useMeal(id);
   const meal = mealQuery.data;
 
@@ -192,7 +196,7 @@ export function MealScreen(): ReactNode {
 
   if (id === null) {
     return (
-      <Page title="飯局">
+      <Page title="飯局" onBack={back}>
         <span className="muted">找不到這個飯局</span>
       </Page>
     );
@@ -200,7 +204,7 @@ export function MealScreen(): ReactNode {
 
   if (mealQuery.isError && meal === undefined) {
     return (
-      <Page title="飯局">
+      <Page title="飯局" onBack={back}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -208,8 +212,12 @@ export function MealScreen(): ReactNode {
 
   if (meal === undefined) {
     return (
-      <Page title="飯局">
-        <span className="muted">載入中…</span>
+      <Page title="飯局" onBack={back}>
+        {mealQuery.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }
@@ -279,6 +287,7 @@ export function MealScreen(): ReactNode {
   return (
     <Page
       title={title}
+      onBack={back}
       right={
         <RoundButton
           label="更多"

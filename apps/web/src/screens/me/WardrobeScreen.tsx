@@ -15,8 +15,7 @@ import {
 } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
-
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Coin, Creature, Page, Seg } from '../../ui';
 
@@ -159,8 +158,7 @@ export function wardrobeErrorToast(error: unknown): string {
 export function WardrobeScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useBack('/me');
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const catalog = useQuery({
@@ -179,14 +177,6 @@ export function WardrobeScreen() {
     const timer = window.setTimeout(() => setToast(null), 2_500);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  const goBack = (): void => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/me');
-    }
-  };
 
   const buy = useMutation(
     trpc.wardrobe.buy.mutationOptions({

@@ -16,8 +16,7 @@ import {
 } from '@bitemap/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
-
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Chip, Creature, Icon, Wheel } from '../../ui';
@@ -74,8 +73,7 @@ export function IntentScreen() {
 
 function IntentForm({ me, myIntent }: { me: MapMe | null; myIntent: MyIntent | null }) {
   const trpc = useTRPC();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const close = useBack('/');
 
   const [now] = useState(() => Date.now());
   const options = useMemo(() => intentUntilOptions(now), [now]);
@@ -94,14 +92,6 @@ function IntentForm({ me, myIntent }: { me: MapMe | null; myIntent: MyIntent | n
     const timer = window.setTimeout(() => setMessage(null), 2600);
     return () => window.clearTimeout(timer);
   }, [message]);
-
-  const close = (): void => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/');
-    }
-  };
 
   const upsert = useMutation(
     trpc.intents.upsert.mutationOptions({

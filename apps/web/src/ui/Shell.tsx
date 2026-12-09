@@ -1,5 +1,6 @@
 import type { MouseEventHandler, ReactNode } from 'react';
 
+import { useOptionalBack } from '../app/useBack';
 import { Badge } from './Content';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
@@ -34,12 +35,14 @@ export function Page({
   tab = false,
   className,
 }: PageProps) {
+  const fallbackBack = useOptionalBack('/');
+  const clickBack = onBack ?? fallbackBack;
   return (
     <div className={['pg', hasTab || tab ? 'has-tab' : '', className].filter(Boolean).join(' ')}>
       {header ? (
         <header className="hd">
           {back ? (
-            <button className="rb" data-back aria-label="返回" onClick={onBack}>
+            <button type="button" className="rb" data-back aria-label="返回" onClick={clickBack}>
               <Icon name="back" />
             </button>
           ) : (

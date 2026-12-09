@@ -1,0 +1,110 @@
+import type {
+  CustomLayerInterface,
+  CustomRenderMethodInput,
+  Map as MapLibreMap,
+} from 'maplibre-gl';
+import { Camera, Scene, WebGLRenderer } from 'three';
+import type { MapPlace, MapTown } from '../MapContext';
+import type { MapStyleMode } from '../styles';
+import { DEFAULT_MAP_CENTER } from '../cameras';
+import { localFrame } from './coordinates';
+import { buildModels } from './models';
+import { generateTrees, roadSegments } from './trees';
+
+type GL = WebGLRenderingContext | WebGL2RenderingContext;
+
+export class ToyTown3DLayer implements CustomLayerInterface {
+  readonly id = 'bm-toy-town';
+  readonly type = 'custom';
+  readonly renderingMode = '3d';
+  private map?: MapLibreMap;
+  private renderer?: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera = new Camera();
+  private models?: ReturnType<typeof buildModels>;
+  private frame = localFrame(DEFAULT_MAP_CENTER);
+  private town: MapTown | null = null;
+  private places: readonly MapPlace[] = [];
+  private mode: MapStyleMode = 'light';
+  private visible = true;
+  private dirty = true;
+
+  onAdd(map: MapLibreMap, gl: GL) {
+    // A full style replacement can discard a custom layer without calling onRemove.
+    this.onRemove();
+    this.map = map;
+    this.renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
+    this.renderer.autoClear = false;
+  }
+
+  private invalidate() {
+    this.dirty = true;
+    if (this.visible) this.map?.triggerRepaint();
+  }
+
+  setTown(town: MapTown | null) {
+    if (town === this.town) return;
+    this.town = town;
+    this.frame = localFrame(
+      town ? { lat: town.centerLat, lng: town.centerLng } : DEFAULT_MAP_CENTER,
+    );
+    this.invalidate();
+  }
+
+  setPlaces(places: readonly MapPlace[]) {
+    if (places === this.places) return;
+    this.places = places;
+    this.invalidate();
+  }
+
+  setStyleMode(mode: MapStyleMode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.invalidate();
+  }
+
+  setVisible(visible: boolean) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.map?.triggerRepaint();
+  }
+
+  render(_gl: GL, options: CustomRenderMethodInput) {
+    if (!this.visible || !this.renderer || !this.map || this.map.getZoom() < 13.5) return;
+    if (this.dirty) {
+      this.clearModels();
+      const stalls = this.places.map((p) => ({ ...p, ...this.frame.project(p) }));
+      const trees = this.town
+        ? generateTrees(
+            [this.town.centerLat, this.town.centerLng].join(','),
+            this.town.radiusM,
+            stalls,
+            roadSegments(this.frame),
+          )
+        : [];
+      this.models = buildModels(stalls, trees, this.mode);
+      this.scene.add(this.models.group);
+      this.dirty = false;
+    }
+    this.camera.projectionMatrix
+      .fromArray(options.defaultProjectionData.mainMatrix)
+      .multiply(this.frame.matrix);
+    this.renderer.resetState();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private clearModels() {
+    if (!this.models) return;
+    this.scene.remove(this.models.group);
+    this.models.dispose();
+    this.models = undefined;
+  }
+
+  onRemove() {
+    this.clearModels();
+    this.renderer?.dispose();
+    this.renderer = undefined;
+    this.map = undefined;
+    this.dirty = true;
+  }
+}

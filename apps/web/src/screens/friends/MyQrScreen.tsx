@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { renderSVG } from 'uqr';
 
+import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Icon, Page, Tip } from '../../ui';
@@ -42,6 +43,7 @@ function tokenFromScan(value: string): string | null {
 export function MyQrScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/me');
   const location = useLocation();
   const { ready, session } = useSession();
   const addParam = new URLSearchParams(location.search).get('add');
@@ -194,14 +196,6 @@ export function MyQrScreen() {
           }),
     [qrUrl],
   );
-
-  const back = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/friends');
-    }
-  };
 
   const canScan = typeof window !== 'undefined' && barcodeDetectorCtor() !== null;
 

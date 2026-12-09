@@ -328,7 +328,7 @@ export function MealsHomeScreen() {
           ))}
       <JoinableRows lat={engine?.fix?.lat ?? null} lng={engine?.fix?.lng ?? null} />
       <div className="sec-t">飯局與私訊</div>
-      {!enabled || list.isPending ? (
+      {(!enabled || list.isPending) && list.data === undefined ? (
         <div className="rows bm-chat-skeleton" aria-hidden="true">
           {[0, 1, 2].map((key) => (
             <div className="row" key={key}>

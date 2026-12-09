@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Modal, Page, RoundButton } from '../../ui';
 import {
@@ -814,12 +815,12 @@ function AdminDashboard() {
 
 export function AdminScreen() {
   const trpc = useTRPC();
-  const navigate = useNavigate();
+  const back = useBack('/settings');
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
 
   if (session.isPending) {
     return (
-      <Page title="管理" onBack={() => void navigate('/settings')}>
+      <Page title="管理" onBack={back}>
         <span className="muted">載入中…</span>
       </Page>
     );
@@ -827,14 +828,14 @@ export function AdminScreen() {
 
   if (session.data?.role !== 'admin') {
     return (
-      <Page title="管理" onBack={() => void navigate('/settings')}>
+      <Page title="管理" onBack={back}>
         <span className="muted">沒有權限</span>
       </Page>
     );
   }
 
   return (
-    <Page title="管理" onBack={() => void navigate('/settings')}>
+    <Page title="管理" onBack={back}>
       <AdminDashboard />
     </Page>
   );

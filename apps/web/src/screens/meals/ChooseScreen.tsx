@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Creature, Hand, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
@@ -117,6 +118,7 @@ export function ChooseScreen(): ReactNode {
 
 function ChooseScreenInner(): ReactNode {
   const mealId = useMealIdParam();
+  const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const deckQuery = useMealDeck(mealId);
   const trpc = useTRPC();
@@ -299,7 +301,7 @@ function ChooseScreenInner(): ReactNode {
 
   if (deck === undefined) {
     return (
-      <Page title="一起滑">
+      <Page title="一起滑" onBack={back}>
         <p className="muted">載入中…</p>
       </Page>
     );
@@ -308,6 +310,7 @@ function ChooseScreenInner(): ReactNode {
   return (
     <Page
       title="一起滑"
+      onBack={back}
       right={
         <span className="hd-t muted" style={{ fontSize: 15, fontWeight: 600, textAlign: 'right' }}>
           {progress}/{cards.length || 6}

@@ -3,6 +3,7 @@ import { ITEM_CATALOG, LEVEL_UP_BITES } from '@bitemap/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { dequeueLevelUp, useLevelUpQueue } from '../../lib/levelUpQueue';
 import { useTRPC } from '../../lib/trpc';
 import { useReducedMotion } from '../../lib/useReducedMotion';
@@ -18,6 +19,7 @@ function itemLabel(itemId: string): string {
 export function LevelUpScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/');
   const reduced = useReducedMotion();
   const queue = useLevelUpQueue();
   const entry = queue[0] ?? null;
@@ -35,7 +37,7 @@ export function LevelUpScreen() {
 
   const onDismiss = () => {
     dequeueLevelUp();
-    void navigate(-1);
+    back();
   };
 
   const onWardrobe = () => {

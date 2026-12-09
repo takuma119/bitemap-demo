@@ -7,10 +7,11 @@ import { HOME_ZONE_RADIUS_M, destination } from '@bitemap/shared';
 import type { LatLng } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 
 import { DEFAULT_MAP_CENTER, HOME_ZONE_ZOOM, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Icon } from '../../ui';
 
@@ -24,7 +25,7 @@ export function HomeZoneScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const location = useLocation();
+  const back = useBack('/visibility');
   const engine = useMapEngine();
   const map = engine?.map ?? null;
   const mapReady = engine?.mapReady ?? false;
@@ -144,14 +145,6 @@ export function HomeZoneScreen() {
       onError: () => setMessage('儲存失敗，請再試一次'),
     }),
   );
-
-  const back = () => {
-    if (location.key !== 'default') {
-      void navigate(-1);
-    } else {
-      void navigate('/visibility');
-    }
-  };
 
   const save = () => {
     if (map === null) return;

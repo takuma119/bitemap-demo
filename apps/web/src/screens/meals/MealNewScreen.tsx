@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTheme } from '../../app/theme';
 import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
@@ -122,6 +123,7 @@ function isMeetSpot(meet: MeetSnap | null): { spotId: string } | null {
 export function MealNewScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/meals-home');
   const engine = useMapEngine();
   const now = useState(() => Date.now())[0];
 
@@ -312,6 +314,7 @@ export function MealNewScreen() {
   return (
     <Page
       title="發起約飯"
+      onBack={back}
       foot={
         <Button
           variant="coral"

@@ -21,9 +21,51 @@ type Subscriber = (next: SessionSummary | null) => void;
  */
 const subscribers = new Set<Subscriber>();
 
+/**
+ * Last resolved session, kept at module scope so a screen that mounts after
+ * navigation renders the warm value immediately instead of flashing
+ * `ready: false`. Mounts still refresh it in the background (deduped), which
+ * also picks up a session minted by the onboarding flow in this tab.
+ */
+let cachedState: SessionState = { ready: false, session: null };
+let inFlight: Promise<SessionSummary | null> | null = null;
+let generation = 0;
+
+function applySession(session: SessionSummary | null): void {
+  cachedState = { ready: true, session };
+  for (const notify of subscribers) notify(session);
+}
+
 /** Notifies every mounted `useSession()` of a new session value. */
 export function setSessionState(next: SessionSummary | null): void {
-  for (const notify of subscribers) notify(next);
+  generation += 1;
+  applySession(next);
+}
+
+/** Test helper: forget the cached session and any in-flight request. */
+export function resetSessionCacheForTest(): void {
+  generation += 1;
+  cachedState = { ready: false, session: null };
+  inFlight = null;
+  subscribers.clear();
+}
+
+function fetchSession(): Promise<SessionSummary | null> {
+  if (inFlight !== null) return inFlight;
+  const gen = generation;
+  inFlight = fetch('/api/trpc/auth.session')
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const body = (await response.json()) as { result?: { data?: SessionSummary | null } };
+      return body.result?.data ?? null;
+    })
+    .catch(() => null)
+    .then((session) => {
+      inFlight = null;
+      if (gen === generation) applySession(session);
+      return session;
+    });
+  return inFlight;
 }
 
 /**
@@ -32,26 +74,15 @@ export function setSessionState(next: SessionSummary | null): void {
  * failure means "anonymous": the guard simply stays out of the way.
  */
 export function useSession(): SessionState {
-  const [state, setState] = useState<SessionState>({ ready: false, session: null });
+  const [state, setState] = useState<SessionState>(() => cachedState);
 
   useEffect(() => {
-    let alive = true;
     const notify: Subscriber = (next) => setState({ ready: true, session: next });
     subscribers.add(notify);
-    fetch('/api/trpc/auth.session')
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const body = (await response.json()) as { result?: { data?: SessionSummary | null } };
-        return body.result?.data ?? null;
-      })
-      .then((session) => {
-        if (alive) setState({ ready: true, session });
-      })
-      .catch(() => {
-        if (alive) setState({ ready: true, session: null });
-      });
+    // Warm mounts already hold the cached value; this refresh keeps it honest
+    // after login/logout in the same tab. Concurrent mounts share one request.
+    void fetchSession();
     return () => {
-      alive = false;
       subscribers.delete(notify);
     };
   }, []);

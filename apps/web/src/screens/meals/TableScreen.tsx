@@ -9,8 +9,10 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
-import { Button, Creature, Icon, Modal, Page, RoundButton, Scrim, Tag } from '../../ui';
+import { Button, Creature, Icon, Modal, Page, RoundButton, Scrim, Skeleton, Tag } from '../../ui';
+import { isParity } from '../onboarding/parity';
 import { tasteZh, titleZh } from '../people/labels';
 import { meetClock, useToast } from './meal-shared';
 import { tableJoinButton, type TableJoinButton } from './table-action';
@@ -90,6 +92,7 @@ export function TableScreen(): ReactNode {
   const trpc = useTRPC();
   const navigate = useNavigate();
   const mealId = useMealIdParam();
+  const back = useBack('/meals-home');
   const tableQuery = useTable(mealId);
   const { toast, showToast } = useToast();
   const [localStatus, setLocalStatus] = useState<MealTableOutput['myStatus'] | null>(null);
@@ -116,10 +119,6 @@ export function TableScreen(): ReactNode {
     void navigate(`/meal?id=${encodeURIComponent(table.id)}`, { replace: true });
   }, [table, status, navigate]);
 
-  const back = () => {
-    void navigate(-1);
-  };
-
   if (mealId === null || tableQuery.isError) {
     return (
       <Page title="開放飯局" onBack={back}>
@@ -131,7 +130,11 @@ export function TableScreen(): ReactNode {
   if (table === undefined) {
     return (
       <Page title="開放飯局" onBack={back}>
-        <span className="muted">載入中…</span>
+        {tableQuery.data === undefined && !isParity() ? (
+          <Skeleton lines={4} height={52} radius={14} />
+        ) : (
+          <span className="muted">載入中…</span>
+        )}
       </Page>
     );
   }

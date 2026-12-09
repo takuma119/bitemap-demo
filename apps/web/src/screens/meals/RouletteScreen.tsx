@@ -17,6 +17,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { recordClockSample, serverNow } from '../../lib/clock-samples';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPCClient } from '../../lib/trpc';
@@ -48,6 +49,7 @@ function initialVisual(decidedAt: number | null, reducedMotion: boolean): Roulet
 
 export function RouletteScreen(): ReactNode {
   const mealId = useMealIdParam();
+  const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const deckQuery = useMealDeck(mealId);
   const client = useTRPCClient();
@@ -143,7 +145,7 @@ export function RouletteScreen(): ReactNode {
 
   if (meal === undefined) {
     return (
-      <Page title="一起滑">
+      <Page title="一起滑" onBack={back}>
         <p className="muted">載入中…</p>
       </Page>
     );
@@ -194,7 +196,7 @@ export function RouletteScreen(): ReactNode {
   );
 
   return (
-    <Page title="一起滑">
+    <Page title="一起滑" onBack={back}>
       <div
         className="rl"
         data-phase={frame.phase}

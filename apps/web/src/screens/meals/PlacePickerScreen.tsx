@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Icon, Page, Row, Tile, Tip } from '../../ui';
 import { readMealDraft, writeMealDraft } from './mealDraft';
@@ -46,6 +47,7 @@ function subtitle(place: PlaceSummary): string {
 export function PlacePickerScreen(): ReactNode {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const back = useBack('/meal-new');
   const [now] = useState(() => Date.now());
   const [text, setText] = useState('');
   const trimmed = text.trim();
@@ -86,7 +88,7 @@ export function PlacePickerScreen(): ReactNode {
   const places = search.data?.places ?? [];
 
   return (
-    <Page title="選一家店">
+    <Page title="選一家店" onBack={back}>
       <div className="search" style={{ flex: 'none' }}>
         <Icon name="search" className="ic-s" />
         <input

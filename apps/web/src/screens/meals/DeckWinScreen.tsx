@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useReducedMotion } from '../../lib/useReducedMotion';
+import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Bang, Button, Creature, Page } from '../../ui';
 import { useMeal, useMealIdParam } from './useMeal';
@@ -15,6 +16,7 @@ import { MealNextCard, SharePlanButton } from './parts';
 
 export function DeckWinScreen(): ReactNode {
   const mealId = useMealIdParam();
+  const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const trpc = useTRPC();
   const navigate = useNavigate();
@@ -34,7 +36,7 @@ export function DeckWinScreen(): ReactNode {
 
   if (meal === undefined) {
     return (
-      <Page title="一起滑">
+      <Page title="一起滑" onBack={back}>
         <p className="muted">載入中…</p>
       </Page>
     );
@@ -43,7 +45,7 @@ export function DeckWinScreen(): ReactNode {
   const place = meal.place;
   if (place === null) {
     return (
-      <Page title="一起滑">
+      <Page title="一起滑" onBack={back}>
         <p className="muted">這個飯局還沒有決定的店</p>
       </Page>
     );
@@ -66,6 +68,7 @@ export function DeckWinScreen(): ReactNode {
   return (
     <Page
       title="一起滑"
+      onBack={back}
       foot={
         <>
           <Button
