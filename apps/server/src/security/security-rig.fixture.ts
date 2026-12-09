@@ -17,6 +17,7 @@ import sharp from 'sharp';
 
 import { buildApp, type BuildAppOptions } from '../app';
 import { GUEST_COOKIE, newGuestToken } from '../auth/guest';
+import type { OAuthClient, OAuthConfig } from '../auth/oauth';
 import { DbSessionStore, SESSION_COOKIE } from '../auth/session';
 import { DevSmsAdapter } from '../auth/sms';
 import { createTestDb, type DbHandle } from '../db';
@@ -30,6 +31,58 @@ export const SEC_HOST = '127.0.0.1:5181';
 export const SEC_ORIGIN = `http://${SEC_HOST}`;
 /** 校門口, the seeded town's first spot. */
 export const SEC_GATE = { lat: 24.957228, lng: 121.240428 };
+
+/** Public origin OAuth callback URLs are derived from in these tests. */
+export const SEC_OAUTH_ORIGIN = 'https://bitemap.sec-test.example';
+/**
+ * Deliberately distinctive fake OAuth credentials: a redaction test asserts
+ * that none of these strings ever appears in an HTTP response.
+ */
+export const SEC_LINE_CLIENT_ID = 'sec-line-client-id-7f3a';
+export const SEC_LINE_CLIENT_SECRET = 'sec-line-client-secret-9c1b';
+export const SEC_GOOGLE_CLIENT_ID = 'sec-google-client-id-2d8e';
+export const SEC_GOOGLE_CLIENT_SECRET = 'sec-google-client-secret-5a4f';
+
+/** A provider client that builds URLs and exchanges codes without any network. */
+export function fakeOAuthClient(subject = 'sec-oauth-subject'): OAuthClient {
+  return {
+    buildAuthorizeUrl(provider, params) {
+      const base =
+        provider === 'line'
+          ? 'https://access.line.me/oauth2/v2.1/authorize'
+          : 'https://accounts.google.com/o/oauth2/v2/auth';
+      const url = new URL(base);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('redirect_uri', params.redirectUri);
+      url.searchParams.set('state', params.state);
+      url.searchParams.set('nonce', params.nonce);
+      url.searchParams.set('code_challenge', params.codeChallenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+      return url.toString();
+    },
+    exchangeCode() {
+      return Promise.resolve({ subject });
+    },
+  };
+}
+
+/** An `OAuthConfig` with fake credentials; disable a provider to test 404s. */
+export function makeOAuthConfig(
+  opts: { line?: boolean; google?: boolean; client?: OAuthClient } = {},
+): OAuthConfig {
+  return {
+    publicOrigin: SEC_OAUTH_ORIGIN,
+    line:
+      opts.line === false
+        ? null
+        : { clientId: SEC_LINE_CLIENT_ID, clientSecret: SEC_LINE_CLIENT_SECRET },
+    google:
+      opts.google === false
+        ? null
+        : { clientId: SEC_GOOGLE_CLIENT_ID, clientSecret: SEC_GOOGLE_CLIENT_SECRET },
+    client: opts.client ?? fakeOAuthClient(),
+  };
+}
 
 const IDS = createIdFactory(fixedClock(SEC_NOW), mulberry32(0x5ec0a1d));
 

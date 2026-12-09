@@ -1,4 +1,5 @@
 import {
+  AUTH_IP_BURST_MAX,
   EDITS_PER_DAY,
   FRIEND_PHONE_SEARCH_MAX_PER_WINDOW,
   FRIEND_SEARCH_IP_MAX,
@@ -30,6 +31,7 @@ import {
   closeSecurityRigs,
   createUser,
   insertTestPlace,
+  makeOAuthConfig,
   makeSecurityRig,
   makeTinyJpeg,
   trpcMutate,
@@ -445,6 +447,34 @@ describe('WP6.4 rate limits', () => {
     expect(rows).toHaveLength(10);
     expect(rows.map((r) => r.endpoint)).not.toContain('https://push.example.test/ep-1');
     expect(rows.map((r) => r.endpoint)).toContain('https://push.example.test/ep-11');
+  });
+
+  it('caps OAuth start at AUTH_IP_BURST_MAX per IP and ignores X-Forwarded-For spoofing', async () => {
+    const rig = makeSecurityRig({
+      trustProxy: false,
+      oauth: makeOAuthConfig(),
+    });
+
+    // Each request rotates X-Forwarded-For: with trustProxy off it must not
+    // give a fresh bucket.
+    for (let i = 0; i < AUTH_IP_BURST_MAX; i++) {
+      const res = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/line/start?mode=login',
+        headers: {
+          host: SEC_HOST,
+          'x-forwarded-for': `203.0.113.${(i % 250) + 1}`,
+        },
+      });
+      expect(res.statusCode, `OAuth start #${i + 1}`).toBe(302);
+    }
+
+    const over = await rig.app.inject({
+      method: 'GET',
+      url: '/api/auth/line/start?mode=login',
+      headers: { host: SEC_HOST, 'x-forwarded-for': '198.51.100.99' },
+    });
+    expect(over.statusCode).toBe(429);
   });
 
   it('prevents rate-limit evasion via tRPC batching and X-Forwarded-For spoofing', async () => {

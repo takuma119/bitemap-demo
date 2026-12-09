@@ -1,3 +1,4 @@
+import { OAUTH_STATE_COOKIE } from '@bitemap/shared';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,6 +13,7 @@ import {
   closeSecurityRigs,
   createUser,
   insertTestPlace,
+  makeOAuthConfig,
   makeSecurityRig,
   makeTinyWebp,
   nextSecId,
@@ -226,6 +228,54 @@ describe('WP6.4 CSP, security headers, cookies and error redaction', () => {
         expect(parts).not.toContain('secure');
       }
     }
+  });
+
+  it('sets security headers on OAuth start/callback and hardens bm_oauth when cookieSecure', async () => {
+    const rig = makeSecurityRig({ oauth: makeOAuthConfig(), cookieSecure: true });
+
+    const checkHeaders = (
+      label: string,
+      headers: Record<string, string | string[] | number | undefined>,
+    ) => {
+      expect.soft(headers['x-content-type-options'], `${label} nosniff`).toBe('nosniff');
+      expect
+        .soft(String(headers['x-frame-options'] ?? '').toUpperCase(), `${label} X-Frame-Options`)
+        .toBe('DENY');
+      expect
+        .soft(String(headers['content-security-policy'] ?? ''), `${label} CSP`)
+        .toContain("default-src 'self'");
+    };
+
+    const startRes = await rig.app.inject({
+      method: 'GET',
+      url: '/api/auth/line/start?mode=login',
+      headers: { host: SEC_HOST },
+    });
+    expect(startRes.statusCode).toBe(302);
+    checkHeaders('oauth start', startRes.headers);
+
+    // An invalid state still renders the redirect through the security hooks.
+    const callbackRes = await rig.app.inject({
+      method: 'GET',
+      url: '/api/auth/line/callback?code=the-code&state=not-a-real-state',
+      headers: { host: SEC_HOST },
+    });
+    expect(callbackRes.statusCode).toBe(302);
+    checkHeaders('oauth callback', callbackRes.headers);
+
+    const rawSetCookie = startRes.headers['set-cookie'];
+    const cookies = Array.isArray(rawSetCookie)
+      ? rawSetCookie
+      : rawSetCookie !== undefined
+        ? [rawSetCookie]
+        : [];
+    const stateCookie = cookies.find((c) => c.startsWith(`${OAUTH_STATE_COOKIE}=`));
+    expect(stateCookie, 'oauth start must set bm_oauth').toBeDefined();
+    const parts = (stateCookie ?? '').split(';').map((p) => p.trim().toLowerCase());
+    expect(parts).toContain('httponly');
+    expect(parts).toContain('secure');
+    expect(parts).toContain('samesite=lax');
+    expect(parts).toContain('path=/api/auth');
   });
 
   it('redacts stack traces, SQL, and file paths from 500 and zod errors in production mode', async () => {

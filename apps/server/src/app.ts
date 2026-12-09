@@ -532,13 +532,18 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   // are registered even when unconfigured so they answer 404 without leaking
   // whether credentials exist.
   if (oauth !== null) {
-    registerOAuthRoutes(app, {
-      h,
-      clock,
-      sessions: sessionStore,
-      keys,
-      oauth,
-      cookieSecure,
+    // Register through a plugin: the rate-limit plugin below installs its
+    // per-route `onRoute` hook when it runs at ready, so routes added directly
+    // on the root here would escape the auth burst limiter.
+    void app.register(async (instance) => {
+      registerOAuthRoutes(instance, {
+        h,
+        clock,
+        sessions: sessionStore,
+        keys,
+        oauth,
+        cookieSecure,
+      });
     });
   }
 

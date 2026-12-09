@@ -7,15 +7,24 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../app';
 import { insertRow } from '../db/test-fixtures';
 import {
+  SEC_GOOGLE_CLIENT_ID,
+  SEC_GOOGLE_CLIENT_SECRET,
   SEC_HOST,
+  SEC_LINE_CLIENT_ID,
+  SEC_LINE_CLIENT_SECRET,
   SEC_ORIGIN,
   closeSecurityRigs,
+  createGuestForMeal,
   createUser,
+  insertTestMeal,
   insertTestPlace,
+  makeOAuthConfig,
   makeSecurityRig,
   makeTinyJpeg,
   makeTinyWebp,
   nextSecId,
+  trpcMutate,
+  trpcQuery,
 } from './security-rig.fixture';
 
 const tempDirs: string[] = [];
@@ -240,5 +249,143 @@ describe('WP6.4 HTTP endpoint gates', () => {
         .toContain('application/json');
       expect.soft(res.body, `body on ${url}`).not.toContain('<!doctype html>');
     }
+  });
+
+  describe('WP6.6 OAuth HTTP gates & config redaction', () => {
+    it('reports OAuth flags in auth.config without leaking client id or secret', async () => {
+      const rig = makeSecurityRig({ oauth: makeOAuthConfig() });
+      const res = await trpcQuery(rig.app, 'auth.config');
+      expect(res.statusCode).toBe(200);
+      const data = res.json<{ result: { data: Record<string, unknown> } }>().result.data;
+      expect(data).toMatchObject({ lineEnabled: true, googleEnabled: true });
+
+      // Neither the credential values nor their field names may reach the wire.
+      for (const secret of [
+        SEC_LINE_CLIENT_ID,
+        SEC_LINE_CLIENT_SECRET,
+        SEC_GOOGLE_CLIENT_ID,
+        SEC_GOOGLE_CLIENT_SECRET,
+      ]) {
+        expect.soft(res.body, `auth.config must not contain ${secret}`).not.toContain(secret);
+      }
+      expect(res.body).not.toMatch(/client[-_]?id|client[-_]?secret/i);
+    });
+
+    it('rejects anonymous, guest, and banned callers on LINE link start', async () => {
+      const rig = makeSecurityRig({ oauth: makeOAuthConfig() });
+
+      const anon = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/line/start?mode=link',
+        headers: { host: SEC_HOST },
+      });
+      expect(anon.statusCode, 'anonymous link start').toBe(401);
+
+      // A guest identity (meal guest cookie) is not a signed-in account.
+      const host = createUser(rig);
+      const meal = insertTestMeal(rig, host.userId);
+      const guest = createGuestForMeal(rig, meal.mealId);
+      const guestRes = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/line/start?mode=link',
+        headers: { host: SEC_HOST, cookie: guest.cookie },
+      });
+      expect(guestRes.statusCode, 'guest link start').toBe(401);
+
+      const banned = createUser(rig, { status: 'banned' });
+      const bannedRes = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/line/start?mode=link',
+        headers: { host: SEC_HOST, cookie: banned.cookie },
+      });
+      expect(bannedRes.statusCode, 'banned link start').toBe(401);
+
+      // Sanity: an active account's link start does redirect to the provider.
+      const active = createUser(rig);
+      const activeRes = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/line/start?mode=link',
+        headers: { host: SEC_HOST, cookie: active.cookie },
+      });
+      expect(activeRes.statusCode, 'active link start').toBe(302);
+    });
+
+    it('rejects anonymous and banned callers on Google link start', async () => {
+      const rig = makeSecurityRig({ oauth: makeOAuthConfig() });
+
+      const anon = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/google/start?mode=link',
+        headers: { host: SEC_HOST },
+      });
+      expect(anon.statusCode, 'anonymous Google link start').toBe(401);
+
+      const banned = createUser(rig, { status: 'banned' });
+      const bannedRes = await rig.app.inject({
+        method: 'GET',
+        url: '/api/auth/google/start?mode=link',
+        headers: { host: SEC_HOST, cookie: banned.cookie },
+      });
+      expect(bannedRes.statusCode, 'banned Google link start').toBe(401);
+    });
+
+    it('answers 404 JSON (not SPA HTML) for OAuth routes when unconfigured', async () => {
+      const webDist = makeTempSpaDir();
+      const rig = makeSecurityRig({ oauth: null, webDist });
+
+      // Sanity: the SPA fallback is active for client routes.
+      const spaRes = await rig.app.inject({
+        method: 'GET',
+        url: '/some-client-route',
+        headers: { host: SEC_HOST },
+      });
+      expect(spaRes.statusCode).toBe(200);
+      expect(spaRes.headers['content-type']).toContain('text/html');
+
+      for (const url of [
+        '/api/auth/line/start?mode=login',
+        '/api/auth/line/callback?code=the-code&state=whatever',
+      ]) {
+        const res = await rig.app.inject({ method: 'GET', url, headers: { host: SEC_HOST } });
+        expect.soft(res.statusCode, `GET ${url}`).toBe(404);
+        expect
+          .soft(String(res.headers['content-type'] ?? ''), `content-type on ${url}`)
+          .toContain('application/json');
+        expect.soft(res.body, `body on ${url}`).not.toContain('<!doctype html>');
+      }
+    });
+
+    it("cannot unlink another user's identity through me.unlinkProvider (IDOR)", async () => {
+      const rig = makeSecurityRig({ oauth: makeOAuthConfig() });
+      const userA = createUser(rig);
+      const userB = createUser(rig);
+      const now = rig.clock.now();
+      const insertIdentity = (userId: string, subject: string) => {
+        rig.h.sqlite
+          .prepare(
+            `INSERT INTO identities (user_id, provider, subject, linked_at, created_at)
+             VALUES (?, 'line', ?, ?, ?)`,
+          )
+          .run(userId, subject, now, now);
+      };
+      insertIdentity(userA.userId, 'line-subject-a');
+      insertIdentity(userB.userId, 'line-subject-b');
+
+      const res = await trpcMutate(
+        rig.app,
+        'me.unlinkProvider',
+        { provider: 'line' },
+        { cookie: userB.cookie },
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.json<{ result: { data: { linkedProviders: string[] } } }>().result.data)
+        .toMatchObject({ linkedProviders: [] });
+
+      const remaining = rig.h.sqlite
+        .prepare('SELECT user_id AS userId FROM identities WHERE provider = ? ORDER BY user_id')
+        .all('line') as Array<{ userId: string }>;
+      expect(remaining.map((row) => row.userId)).toContain(userA.userId);
+      expect(remaining.map((row) => row.userId)).not.toContain(userB.userId);
+    });
   });
 });
