@@ -4,13 +4,14 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { onNotificationArrived } from '../../lib/notification-events';
 import { sanitizeNotificationHref } from '../../pwa/sw-logic';
+import { shouldToastNotification } from './shouldToastNotification';
 
 const TOAST_MS = 4_000;
 
 /**
  * Shows a tappable toast when a live `notification` SSE event arrives (unless
- * the user is already on `/notifications`), and handles `navigate` postMessages
- * from the service worker's `notificationclick` handler.
+ * the user is already on the relevant screen), and handles `navigate`
+ * postMessages from the service worker's `notificationclick` handler.
  */
 export function NotificationToast() {
   const location = useLocation();
@@ -18,11 +19,12 @@ export function NotificationToast() {
   const [current, setCurrent] = useState<NotificationItem | null>(null);
 
   useEffect(() => {
+    const loc = { pathname: location.pathname, search: location.search };
     return onNotificationArrived((item) => {
-      if (location.pathname === '/notifications') return;
+      if (!shouldToastNotification(item, loc)) return;
       setCurrent(item);
     });
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (current === null) return undefined;
@@ -44,7 +46,7 @@ export function NotificationToast() {
     };
   }, [navigate]);
 
-  if (current === null) return null;
+  if (current === null || !shouldToastNotification(current, location)) return null;
 
   return (
     <button
