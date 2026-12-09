@@ -178,7 +178,7 @@ const LIGHT_HEX = '#f2ece2';
 const DARK_HEX = '#192125';
 
 describe('Safari 26 status bar tint', () => {
-  it('renders the invisible fixed tint strip with the light color', () => {
+  it('renders the visible fixed tint strip with the light color', () => {
     installMatchMedia(false);
     render(
       <ThemeProvider>
@@ -191,8 +191,9 @@ describe('Safari 26 status bar tint', () => {
     expect(strip.style.top).toBe('0px');
     expect(strip.style.width).toBe('100%');
     expect(strip.style.height).toBe('11px');
-    expect(strip.style.visibility).toBe('hidden');
+    expect(strip.style.visibility).not.toBe('hidden');
     expect(strip.style.pointerEvents).toBe('none');
+    expect(strip.style.zIndex).toBe('2147483647');
     expect(strip.style.backgroundColor).toBe(LIGHT_RGB);
   });
 

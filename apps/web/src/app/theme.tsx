@@ -94,9 +94,9 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const tintColor = resolved === 'dark' ? THEME_TINT_COLORS.dark : THEME_TINT_COLORS.light;
 
   // Safari 26 samples a fixed top element's inline background-color for the
-  // status bar tint (even when hidden), and watches theme-color changes
-  // live. Keep body, the single runtime meta and the "+fe" nudge in sync
-  // with the resolved theme so overrides and forced dark always win.
+  // status bar tint and watches theme-color changes live. Keep body, the
+  // single runtime meta and the "+fe" nudge in sync with the resolved
+  // theme so overrides and forced dark always win.
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     if (document.body !== null) document.body.style.backgroundColor = tintColor;
@@ -152,21 +152,22 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 
   return (
     <ThemeContext.Provider value={value}>
-      <div
-        aria-hidden="true"
-        data-safari-tint-strip="1"
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: 11,
-          backgroundColor: tintColor,
-          visibility: 'hidden',
-          pointerEvents: 'none',
-          zIndex: 200,
-        }}
-      />
+      {!DEV.parity ? (
+        <div
+          aria-hidden="true"
+          data-safari-tint-strip="1"
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: 11,
+            backgroundColor: tintColor,
+            pointerEvents: 'none',
+            zIndex: 2147483647,
+          }}
+        />
+      ) : null}
       {children}
     </ThemeContext.Provider>
   );
