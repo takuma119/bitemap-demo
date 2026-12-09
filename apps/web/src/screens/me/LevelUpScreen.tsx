@@ -1,9 +1,11 @@
 /** 升級 (WP5.5): level-up celebration screen driven by the level-up queue. */
 import { ITEM_CATALOG, LEVEL_UP_BITES } from '@bitemap/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { dequeueLevelUp, useLevelUpQueue } from '../../lib/levelUpQueue';
 import { useTRPC } from '../../lib/trpc';
 import { useReducedMotion } from '../../lib/useReducedMotion';
@@ -30,6 +32,10 @@ export function LevelUpScreen() {
     retry: false,
     enabled: session.data?.onboardingDone === true,
   });
+
+  useEffect(() => {
+    playSfx('celebrate');
+  }, []);
 
   const level = entry?.level ?? me.data?.level ?? 1;
   const rewards = entry?.rewards ?? [];

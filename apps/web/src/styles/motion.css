@@ -1,0 +1,403 @@
+/* Motion polish: GPU-composited (transform/opacity only) entrance and
+   micro-interaction animations. Imported last so it layers over the v5
+   component styles without editing them. Tokens are scoped to .bm-app --
+   tokens.css stays the single source for colour/type custom properties.
+   Every entrance/decorative animation here is disabled under
+   `:root[data-parity]` and `prefers-reduced-motion: reduce` so parity
+   screenshots and reduced-motion users stay crisp and instant. */
+
+.bm-app {
+  --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* A. Smooth screen & overlay transitions */
+
+/* Non-map screens glide in on mount. Map screens are excluded: the WebGL
+   map lives above ScreenFrame and must never shift under this animation. */
+.bm-app .ph-view:not([data-screen^='map-']) {
+  animation: bm-page-enter 220ms var(--ease-out) both;
+}
+
+/* The base view drawn under an overlay stays still. */
+.bm-app .ph-base .ph-view {
+  animation: none;
+}
+
+@keyframes bm-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bm-app .scrim {
+  animation: bm-scrim-in 190ms ease-out both;
+}
+
+@keyframes bm-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bm-app .modal.bot {
+  animation: bm-modal-up 280ms var(--ease-spring) both;
+}
+
+@keyframes bm-modal-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* .modal.mid rests at `transform: translateY(-50%)` (components.css centres
+   it horizontally with left/right insets), so the keyframes keep that axis. */
+.bm-app .modal.mid {
+  animation: bm-modal-pop 260ms var(--ease-spring) both;
+}
+
+@keyframes bm-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-46%) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}
+
+/* `backwards` (not `both`/`forwards`) so the finished entrance never locks
+   the sheet's transform: drag, collapsed and expanded states keep working
+   through their own rules and inline styles once the glide is done. */
+.bm-app .sheet:not(.bm-sheet-dragging) {
+  animation: bm-sheet-in 260ms var(--ease-out) backwards;
+}
+
+@keyframes bm-sheet-in {
+  from {
+    opacity: 0.7;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* B. Tactile micro-interactions */
+
+.bm-app .b,
+.bm-app .rb,
+.bm-app .pill,
+.bm-app .chip {
+  transition:
+    transform 150ms var(--ease-spring),
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    opacity 160ms ease;
+}
+
+.bm-app .b:not(:disabled):active,
+.bm-app .chip:not(:disabled):active,
+.bm-app .pill:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.bm-app .rb:not(:disabled):active {
+  transform: scale(0.91);
+}
+
+.bm-app button.row,
+.bm-app .meal,
+.bm-app .bm-demo-row {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 160ms ease;
+}
+
+.bm-app button.row:active,
+.bm-app .meal:active,
+.bm-app .bm-demo-row:active {
+  transform: scale(0.985);
+}
+
+.bm-app .chip.on {
+  animation: bm-chip-pop 220ms var(--ease-spring);
+}
+
+@keyframes bm-chip-pop {
+  0% {
+    transform: scale(0.93);
+  }
+  65% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bm-app .seg button {
+  transition:
+    background-color 180ms var(--ease-out),
+    color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    transform 140ms var(--ease-spring);
+}
+
+.bm-app .seg button:active {
+  transform: scale(0.97);
+}
+
+/* The toggle switch is `.tog` in components.css; its knob is `::after` and
+   slides with `transform`. `.tg` is kept as an alias selector. */
+.bm-app .tog,
+.bm-app .tg {
+  transition: background-color 200ms ease;
+}
+
+.bm-app .tog::after,
+.bm-app .tg::after {
+  transition:
+    transform 240ms var(--ease-spring),
+    left 240ms var(--ease-spring),
+    background-color 200ms ease;
+}
+
+.bm-app .ph-tabs button {
+  transition:
+    color 180ms var(--ease-out),
+    transform 140ms var(--ease-spring);
+}
+
+.bm-app .ph-tabs button:active {
+  transform: scale(0.92);
+}
+
+.bm-app .ph-tabs button.on svg {
+  animation: bm-tab-pop 320ms var(--ease-spring);
+}
+
+@keyframes bm-tab-pop {
+  0% {
+    transform: scale(0.82) translateY(2px);
+  }
+  55% {
+    transform: scale(1.14) translateY(-2px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* C. Subtle staggered list & card reveals (max 210ms, `backwards` fill so
+   layout/transforms are never locked afterward) */
+
+.bm-app .pg-sc > .card,
+.bm-app .pg-sc > .rows > .row,
+.bm-app .pg-sc > .meal {
+  animation: bm-item-in 260ms var(--ease-out) backwards;
+}
+
+@keyframes bm-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bm-app .pg-sc > .card:nth-child(2),
+.bm-app .pg-sc > .rows > .row:nth-child(2),
+.bm-app .pg-sc > .meal:nth-child(2) {
+  animation-delay: 30ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(3),
+.bm-app .pg-sc > .rows > .row:nth-child(3),
+.bm-app .pg-sc > .meal:nth-child(3) {
+  animation-delay: 60ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(4),
+.bm-app .pg-sc > .rows > .row:nth-child(4),
+.bm-app .pg-sc > .meal:nth-child(4) {
+  animation-delay: 90ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(5),
+.bm-app .pg-sc > .rows > .row:nth-child(5),
+.bm-app .pg-sc > .meal:nth-child(5) {
+  animation-delay: 120ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(6),
+.bm-app .pg-sc > .rows > .row:nth-child(6),
+.bm-app .pg-sc > .meal:nth-child(6) {
+  animation-delay: 150ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(7),
+.bm-app .pg-sc > .rows > .row:nth-child(7),
+.bm-app .pg-sc > .meal:nth-child(7) {
+  animation-delay: 180ms;
+}
+
+.bm-app .pg-sc > .card:nth-child(n + 8),
+.bm-app .pg-sc > .rows > .row:nth-child(n + 8),
+.bm-app .pg-sc > .meal:nth-child(n + 8) {
+  animation-delay: 210ms;
+}
+
+/* D. Toasts, badges, bell & stamp flourishes */
+
+/* .bm-toast rests at `transform: translateX(-50%)` (components.css), which
+   is the `to` frame below with a zero Y offset. */
+.bm-app .bm-toast,
+.bm-app .bm-notif-toast {
+  animation: bm-toast-in 280ms var(--ease-spring) both;
+}
+
+@keyframes bm-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.bm-app .bdg {
+  animation: bm-badge-pop 280ms var(--ease-spring) backwards;
+}
+
+@keyframes bm-badge-pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Gentle swing during the first 12% of each 4.5s cycle, still after that. */
+.bm-app .bm-bell:has(.bdg) svg {
+  transform-origin: 50% 15%;
+  animation: bm-bell-ring 4.5s ease-in-out 1s infinite;
+}
+
+@keyframes bm-bell-ring {
+  0%,
+  12%,
+  100% {
+    transform: rotate(0deg);
+  }
+  3% {
+    transform: rotate(-10deg);
+  }
+  6% {
+    transform: rotate(9deg);
+  }
+  9% {
+    transform: rotate(-5deg);
+  }
+}
+
+.bm-app .bm-stamp-puck {
+  animation: bm-stamp-seal 420ms var(--ease-spring) backwards;
+}
+
+@keyframes bm-stamp-seal {
+  0% {
+    opacity: 0;
+    transform: scale(1.28) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.bm-app .bm-audio-btn.is-playing svg {
+  animation: bm-music-sway 2.6s ease-in-out infinite;
+}
+
+@keyframes bm-music-sway {
+  0%,
+  100% {
+    transform: rotate(-5deg) translateY(0);
+  }
+  50% {
+    transform: rotate(5deg) translateY(-1px);
+  }
+}
+
+/* E. Strict parity & reduced-motion guards: every entrance/decorative
+   animation above is off here, so captures and reduced-motion users get
+   the resting layout instantly. */
+
+:root[data-parity] .bm-app .ph-view,
+:root[data-parity] .bm-app .scrim,
+:root[data-parity] .bm-app .modal,
+:root[data-parity] .bm-app .sheet,
+:root[data-parity] .bm-app .pg-sc > .card,
+:root[data-parity] .bm-app .pg-sc > .rows > .row,
+:root[data-parity] .bm-app .pg-sc > .meal,
+:root[data-parity] .bm-app .bm-toast,
+:root[data-parity] .bm-app .bdg,
+:root[data-parity] .bm-app .bm-bell svg,
+:root[data-parity] .bm-app .bm-stamp-puck,
+:root[data-parity] .bm-app .chip.on,
+:root[data-parity] .bm-app .ph-tabs button.on svg,
+:root[data-parity] .bm-app .bm-audio-btn.is-playing svg {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-app .ph-view,
+  .bm-app .scrim,
+  .bm-app .modal,
+  .bm-app .sheet,
+  .bm-app .pg-sc > .card,
+  .bm-app .pg-sc > .rows > .row,
+  .bm-app .pg-sc > .meal,
+  .bm-app .bm-toast,
+  .bm-app .bdg,
+  .bm-app .bm-bell svg,
+  .bm-app .bm-stamp-puck,
+  .bm-app .chip.on,
+  .bm-app .ph-tabs button.on svg,
+  .bm-app .bm-audio-btn.is-playing svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}

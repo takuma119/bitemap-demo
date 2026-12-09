@@ -3,11 +3,13 @@
  * 我到了 posted to the meal chat and the walk/share actions.
  */
 import { useMutation } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { useTRPC } from '../../lib/trpc';
 import { Bang, Button, Creature, Page } from '../../ui';
 import { useMeal, useMealIdParam } from './useMeal';
@@ -23,6 +25,10 @@ export function DeckWinScreen(): ReactNode {
   const reducedMotion = useReducedMotion();
   const { toast, showToast } = useToast();
   const send = useMutation(trpc.conversations.send.mutationOptions());
+
+  useEffect(() => {
+    playSfx('celebrate');
+  }, []);
 
   const meal = mealQuery.data;
 

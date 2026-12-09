@@ -2,6 +2,7 @@ import type { NotificationItem } from '@bitemap/shared';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
+import { playSfx } from '../../lib/audio';
 import { onNotificationArrived } from '../../lib/notification-events';
 import { sanitizeNotificationHref } from '../../pwa/sw-logic';
 import { shouldToastNotification } from './shouldToastNotification';
@@ -23,6 +24,7 @@ export function NotificationToast() {
     return onNotificationArrived((item) => {
       if (!shouldToastNotification(item, loc)) return;
       setCurrent(item);
+      playSfx('notify');
     });
   }, [location.pathname, location.search]);
 

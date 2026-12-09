@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import type { MapEngine } from '../../map/MapContext';
@@ -131,6 +132,7 @@ export function MapDiceSheet() {
           setSpotWon(true);
           setSpotVisible(point !== null);
           setRevealed(true);
+          playSfx('celebrate');
         }, 0),
       );
       return () => {
@@ -148,6 +150,7 @@ export function MapDiceSheet() {
       const target = winPoint();
       if (target === null) {
         setRevealed(true);
+        playSfx('celebrate');
         return;
       }
       const others: Point[] = [];
@@ -170,7 +173,12 @@ export function MapDiceSheet() {
       for (let k = 0; k < HOP_COUNT; k += 1) {
         const point = cycle[k % cycle.length];
         if (point === undefined) continue;
-        timers.push(window.setTimeout(() => setSpot(point), HOP_START_MS + k * step));
+        timers.push(
+          window.setTimeout(() => {
+            setSpot(point);
+            playSfx('diceTick');
+          }, HOP_START_MS + k * step),
+        );
       }
       timers.push(
         window.setTimeout(
@@ -178,6 +186,7 @@ export function MapDiceSheet() {
             setSpot(target);
             setSpotWon(true);
             setRevealed(true);
+            playSfx('celebrate');
           },
           HOP_START_MS + HOP_COUNT * step + RESULT_DELAY_MS,
         ),

@@ -18,6 +18,7 @@ import {
   withoutClientMessage,
   type MessagesPages,
 } from '../../lib/chat-cache';
+import { playSfx } from '../../lib/audio';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Creature, Icon, Tip } from '../../ui';
 import { chatSeparator } from './time';
@@ -267,6 +268,7 @@ export function ChatThread({
     (body: string) => {
       const trimmed = body.trim();
       if (trimmed === '' || conversationId === '') return;
+      playSfx('send');
       sendWith(trimmed, crypto.randomUUID());
     },
     [conversationId, sendWith],

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 
+import { playSfx } from '../lib/audio';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
 
@@ -10,14 +11,19 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   sm?: boolean;
   full?: boolean;
+  /** Suppresses the tactile tap sound (the caller plays its own instead). */
+  silent?: boolean;
 }
 
 export function Button({
   variant,
   sm = false,
   full = false,
+  silent = false,
   className,
   type = 'button',
+  onClick,
+  disabled,
   children,
   ...rest
 }: ButtonProps) {
@@ -27,6 +33,11 @@ export function Button({
       className={['b', variant, sm ? 'sm' : '', full ? 'full' : '', className]
         .filter(Boolean)
         .join(' ')}
+      disabled={disabled}
+      onClick={(event) => {
+        if (!disabled && !silent) playSfx('tap');
+        onClick?.(event);
+      }}
       {...rest}
     >
       {children}
@@ -37,14 +48,19 @@ export function Button({
 export interface RoundButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: IconName;
   label?: string;
+  /** Suppresses the tactile tap sound (the caller plays its own instead). */
+  silent?: boolean;
 }
 
 /** V5.rb: the 44 px round icon button. */
 export function RoundButton({
   icon,
   label,
+  silent = false,
   className,
   type = 'button',
+  onClick,
+  disabled,
   children,
   ...rest
 }: RoundButtonProps) {
@@ -53,6 +69,11 @@ export function RoundButton({
       type={type}
       className={['rb', className].filter(Boolean).join(' ')}
       aria-label={label}
+      disabled={disabled}
+      onClick={(event) => {
+        if (!disabled && !silent) playSfx('tap');
+        onClick?.(event);
+      }}
       {...rest}
     >
       {children ?? (icon ? <Icon name={icon} /> : null)}
@@ -72,6 +93,8 @@ export function Chip({
   sm = false,
   className,
   type = 'button',
+  onClick,
+  disabled,
   children,
   ...rest
 }: ChipProps) {
@@ -82,6 +105,11 @@ export function Chip({
         .filter(Boolean)
         .join(' ')}
       aria-pressed={selected}
+      disabled={disabled}
+      onClick={(event) => {
+        if (!disabled) playSfx('pop');
+        onClick?.(event);
+      }}
       {...rest}
     >
       {children}
@@ -169,7 +197,11 @@ export function Seg<T extends string = string>({
           key={option.value}
           type="button"
           className={option.value === value ? 'on' : undefined}
-          onClick={() => onChange(option.value)}
+          onClick={() => {
+            if (option.value === value) return;
+            onChange(option.value);
+            playSfx('pop');
+          }}
         >
           {option.icon}
           {option.label}
@@ -199,9 +231,13 @@ export function Toggle({
   const [internal, setInternal] = useState(defaultChecked);
   const isOn = checked ?? internal;
   const toggle = () => {
+    if (disabled) return;
     const next = !isOn;
     if (checked === undefined) setInternal(next);
+    // onChange first: toggling `sfxEnabled` on must already be audible, and
+    // toggling it off must stay silent.
     onChange?.(next);
+    playSfx(next ? 'toggleOn' : 'toggleOff');
   };
   return (
     <button

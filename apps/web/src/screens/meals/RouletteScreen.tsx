@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { recordClockSample, serverNow } from '../../lib/clock-samples';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPCClient } from '../../lib/trpc';
@@ -71,6 +72,7 @@ export function RouletteScreen(): ReactNode {
   const ptrRef = useRef<HTMLSpanElement>(null);
   const lastX = useRef(0);
   const lastIndex = useRef(-1);
+  const celebratedRef = useRef(false);
 
   // At least three clock samples on mount; the first came from `meals.get`.
   useEffect(() => {
@@ -99,6 +101,7 @@ export function RouletteScreen(): ReactNode {
     let raf = 0;
     lastX.current = 0;
     lastIndex.current = -1;
+    celebratedRef.current = false;
     const tick = (): void => {
       const now = serverNow();
       const width = measureWidth(winRef.current);
@@ -130,10 +133,19 @@ export function RouletteScreen(): ReactNode {
     const index = roulettePointerIndex(frame.translateX, measureWidth(winRef.current));
     if (index === lastIndex.current) return;
     lastIndex.current = index;
+    playSfx('diceTick');
     pointer.classList.remove('tick');
     void pointer.offsetWidth;
     pointer.classList.add('tick');
   }, [frame]);
+
+  // Celebrate once when the strip lands (or jumps straight to the result).
+  useEffect(() => {
+    if (frame.phase !== 'landed' && frame.phase !== 'result') return;
+    if (celebratedRef.current) return;
+    celebratedRef.current = true;
+    playSfx('celebrate');
+  }, [frame.phase]);
 
   if (mealId === null) {
     return (
@@ -171,12 +183,14 @@ export function RouletteScreen(): ReactNode {
 
   const spinNow = (): void => {
     resultAtRef.current = null;
+    celebratedRef.current = false;
     setResultAt(null);
     setLocalDecidedAt(serverNow() - SPIN_START_DELAY_MS);
   };
 
   const replay = (): void => {
     resultAtRef.current = null;
+    celebratedRef.current = false;
     setResultAt(null);
     setLocalDecidedAt(serverNow());
   };

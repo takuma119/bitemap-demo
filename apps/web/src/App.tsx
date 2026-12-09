@@ -7,6 +7,7 @@ import './styles';
 import { ScreenFrame } from './app/ScreenFrame';
 import { ALL_SCREENS, isMapScreen } from './app/screens';
 import { ThemeProvider } from './app/theme';
+import { AudioProvider } from './lib/audio';
 import { setUnauthorizedHandler } from './lib/providers';
 import { MapHost } from './map/MapHost';
 import { PwaInstallGate } from './pwa/PwaInstallGate';
@@ -90,14 +91,16 @@ export function App() {
 
   return (
     <ThemeProvider>
-      <OnboardingProvider>
-        <div className="bm-app">
-          <PwaInstallGate>
-            <RouterProvider router={router} />
-          </PwaInstallGate>
-          {PARITY_MODE ? <div className="bm-parity-home" /> : null}
-        </div>
-      </OnboardingProvider>
+      <AudioProvider>
+        <OnboardingProvider>
+          <div className="bm-app">
+            <PwaInstallGate>
+              <RouterProvider router={router} />
+            </PwaInstallGate>
+            {PARITY_MODE ? <div className="bm-parity-home" /> : null}
+          </div>
+        </OnboardingProvider>
+      </AudioProvider>
     </ThemeProvider>
   );
 }

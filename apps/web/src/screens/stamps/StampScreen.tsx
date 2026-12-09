@@ -6,10 +6,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CUISINES, formatHHMM, taipeiMinute, type StampsVisitOutput } from '@bitemap/shared';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useSession } from '../../app/useSession';
+import { playSfx } from '../../lib/audio';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPC } from '../../lib/trpc';
 import { Bang, Button, Field, Icon, Modal, Page, Scrim } from '../../ui';
@@ -136,6 +137,14 @@ export function StampScreen(): ReactNode {
       },
     }),
   );
+
+  const stampedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (visit === undefined || visit.status !== 'dwelling') return;
+    if (stampedRef.current === visit.visitId) return;
+    stampedRef.current = visit.visitId;
+    playSfx('stamp');
+  }, [visit]);
 
   const counted = visit?.status === 'counted';
   useEffect(() => {

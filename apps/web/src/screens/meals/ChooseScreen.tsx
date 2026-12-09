@@ -16,6 +16,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Creature, Hand, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
@@ -279,6 +280,7 @@ function ChooseScreenInner(): ReactNode {
       setSnapping(false);
       setFlyForward(false);
       setFly({ ...result, card: front, fromDx: delta });
+      playSfx(result.liked ? 'swipeYes' : 'swipeNo');
       queue?.enqueue({ placeId: front.placeId, liked: result.liked });
       return;
     }

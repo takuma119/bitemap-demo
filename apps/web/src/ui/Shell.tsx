@@ -1,6 +1,7 @@
 import type { MouseEventHandler, ReactNode } from 'react';
 
 import { useOptionalBack } from '../app/useBack';
+import { playSfx } from '../lib/audio';
 import { Badge } from './Content';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
@@ -42,7 +43,16 @@ export function Page({
       {header ? (
         <header className="hd">
           {back ? (
-            <button type="button" className="rb" data-back aria-label="返回" onClick={clickBack}>
+            <button
+              type="button"
+              className="rb"
+              data-back
+              aria-label="返回"
+              onClick={() => {
+                playSfx('back');
+                clickBack?.();
+              }}
+            >
               <Icon name="back" />
             </button>
           ) : (
@@ -85,7 +95,14 @@ export function TabBar({ current, onSelect, badge = 0, className }: TabBarProps)
           type="button"
           className={tab.key === current ? 'on' : undefined}
           data-tab
-          onClick={onSelect ? () => onSelect(tab.key) : undefined}
+          onClick={
+            onSelect
+              ? () => {
+                  if (tab.key !== current) playSfx('pop');
+                  onSelect(tab.key);
+                }
+              : undefined
+          }
         >
           <Icon name={tab.icon} />
           {tab.label}

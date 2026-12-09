@@ -8,10 +8,11 @@
  */
 import { CHENGJU_BITES } from '@bitemap/shared';
 import type { CSSProperties } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { markChengjuSeen } from '../../lib/chengjuQueue';
 import { Bang, Creature, Icon } from '../../ui';
 import {
@@ -48,6 +49,14 @@ export function ChengjuScreen() {
       markChengjuSeen(mealId);
     }
   }, [mealId, meal]);
+
+  const celebratedRef = useRef(false);
+  useEffect(() => {
+    if (meal !== undefined && !celebratedRef.current) {
+      celebratedRef.current = true;
+      playSfx('celebrate');
+    }
+  }, [meal]);
 
   const arrived = useMemo(() => {
     if (meal === undefined) return [];

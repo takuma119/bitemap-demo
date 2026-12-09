@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useSession } from '../../app/useSession';
+import { playSfx } from '../../lib/audio';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { useTRPC } from '../../lib/trpc';
 import { Bang, Button, Coin, Icon, Modal, Page, Scrim, Tag } from '../../ui';
@@ -100,6 +101,10 @@ export function StampDryScreen(): ReactNode {
     retry: false,
   });
   const visit = visitQuery.data;
+  const visitStatus = visit?.status ?? null;
+  useEffect(() => {
+    if (visitStatus === 'counted') playSfx('celebrate');
+  }, [visitId, visitStatus]);
 
   if (visitId === null) {
     return (

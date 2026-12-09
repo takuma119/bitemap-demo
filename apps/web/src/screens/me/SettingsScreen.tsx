@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
+import { useAudioSettings } from '../../lib/audio';
 import { useTRPC } from '../../lib/trpc';
 import { useBack } from '../../app/useBack';
 import { isParity } from '../onboarding/parity';
@@ -22,6 +23,13 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
   { value: 'light', label: '淺色' },
   { value: 'dark', label: '深色' },
 ];
+
+/** Map any stored volume onto the 小／中／大 segmented preset. */
+function volumePreset(v: number): '0.35' | '0.65' | '1' {
+  if (v <= 0.45) return '0.35';
+  if (v <= 0.8) return '0.65';
+  return '1';
+}
 
 /** 「LINE、Google」, or 尚未綁定 when no identity is linked. */
 function linkedLabel(providers: readonly ('line' | 'google')[]): string {
@@ -76,6 +84,7 @@ export function SettingsScreen() {
   const navigate = useNavigate();
   const back = useBack('/me');
   const { mode, setMode } = useTheme();
+  const audio = useAudioSettings();
   const [message, setMessage] = useState<string | null>(null);
   const pushConfig = useQuery({
     ...trpc.notifications.pushConfig.queryOptions(),
@@ -281,6 +290,45 @@ export function SettingsScreen() {
       <div className="card">
         <b>外觀</b>
         <Seg options={THEME_OPTIONS} value={mode} onChange={setMode} />
+      </div>
+      <div className="card">
+        <b>音效與音樂</b>
+        <div className="bm-demo-row">
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <b>互動音效</b>
+            <small className="muted">點擊、蓋章與抽籤回饋</small>
+          </span>
+          <Toggle
+            checked={audio.sfxEnabled}
+            label="互動音效"
+            onChange={(next) => audio.setSfxEnabled(next)}
+          />
+        </div>
+        <div className="hr" />
+        <div className="bm-demo-row">
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <b>背景音樂</b>
+            <small className="muted">溫柔的咖啡廳環境旋律</small>
+          </span>
+          <Toggle
+            checked={audio.bgmEnabled}
+            label="背景音樂"
+            onChange={(next) => audio.setBgmEnabled(next)}
+          />
+        </div>
+        <div className="hr" />
+        <div className="bm-demo-row">
+          <span>音量</span>
+          <Seg
+            options={[
+              { value: '0.35', label: '小' },
+              { value: '0.65', label: '中' },
+              { value: '1', label: '大' },
+            ]}
+            value={volumePreset(audio.volume)}
+            onChange={(next) => audio.setVolume(Number(next))}
+          />
+        </div>
       </div>
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

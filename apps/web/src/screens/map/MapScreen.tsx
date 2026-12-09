@@ -16,6 +16,7 @@ import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
 import { useSession } from '../../app/useSession';
+import { playSfx, useAudioSettings } from '../../lib/audio';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Coin, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
@@ -51,6 +52,7 @@ function visibilityText(me: MapMe | null): string {
 /** V5.mapTop: the me-pill and the bell (with an unread dot). */
 function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
   const navigate = useNavigate();
+  const audio = useAudioSettings();
   return (
     <>
       <div
@@ -77,28 +79,47 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
           right: 'max(16px, env(safe-area-inset-right, 0px))',
         }}
       >
-        <button
-          type="button"
-          className="rb bm-bell"
-          aria-label="通知"
-          style={{ position: 'relative' }}
-          onClick={() => void navigate('/notifications')}
-        >
-          <Icon name="bell" />
-          {unread > 0 ? (
-            <span
-              className="bdg"
-              style={{
-                position: 'absolute',
-                top: -4,
-                right: -4,
-                minWidth: 10,
-                height: 10,
-                padding: 0,
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {!isParity() ? (
+            <button
+              type="button"
+              className={['rb', 'bm-audio-btn', audio.bgmEnabled ? 'is-playing' : '']
+                .filter(Boolean)
+                .join(' ')}
+              aria-label={audio.bgmEnabled ? '靜音背景音樂' : '開啟背景音樂'}
+              aria-pressed={audio.bgmEnabled}
+              onClick={() => {
+                const next = !audio.bgmEnabled;
+                audio.setBgmEnabled(next);
+                playSfx(next ? 'toggleOn' : 'toggleOff');
               }}
-            />
+            >
+              <Icon name={audio.bgmEnabled ? 'music' : 'volumeOff'} />
+            </button>
           ) : null}
-        </button>
+          <button
+            type="button"
+            className="rb bm-bell"
+            aria-label="通知"
+            style={{ position: 'relative' }}
+            onClick={() => void navigate('/notifications')}
+          >
+            <Icon name="bell" />
+            {unread > 0 ? (
+              <span
+                className="bdg"
+                style={{
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  minWidth: 10,
+                  height: 10,
+                  padding: 0,
+                }}
+              />
+            ) : null}
+          </button>
+        </div>
       </div>
     </>
   );

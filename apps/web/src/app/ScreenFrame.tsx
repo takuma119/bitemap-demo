@@ -198,7 +198,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   const Screen = ONBOARDING_SCREENS[found.id];
   if (Screen) {
     return (
-      <div className="ph-view" data-screen={found.id}>
+      <div key={found.id} className="ph-view" data-screen={found.id}>
         <Screen />
       </div>
     );
@@ -208,7 +208,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   if (FriendsScreen) {
     return (
       <>
-        <div className="ph-view" data-screen={found.id}>
+        <div key={found.id} className="ph-view" data-screen={found.id}>
           <ScreenBoundary>
             <FriendsScreen />
           </ScreenBoundary>
@@ -229,7 +229,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   if (MeScreen) {
     return (
       <>
-        <div className="ph-view" data-screen={found.id}>
+        <div key={found.id} className="ph-view" data-screen={found.id}>
           <ScreenBoundary>
             <MeScreen />
           </ScreenBoundary>
@@ -266,7 +266,7 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
 
   return (
     <>
-      <div className="ph-view" data-screen={found.id}>
+      <div key={found.id} className="ph-view" data-screen={found.id}>
         {base !== undefined && drawsBase ? (
           <>
             <div className="ph-base" inert>

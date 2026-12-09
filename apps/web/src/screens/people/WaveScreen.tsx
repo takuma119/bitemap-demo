@@ -15,6 +15,7 @@ import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
+import { playSfx } from '../../lib/audio';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { Creature, Icon, Modal } from '../../ui';
@@ -85,6 +86,7 @@ function WaveForm({ ghost, onClose }: { ghost: GhostCard; onClose: () => void })
   const send = useMutation(
     trpc.requests.send.mutationOptions({
       onSuccess: () => {
+        playSfx('wave');
         queueIntentToast('已送出，等對方接受');
         void navigate('/', { replace: true });
       },
