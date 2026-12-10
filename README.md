@@ -3,48 +3,78 @@
 BiteMap is a real app built from the v5 prototype: fictional places and people on a real map,
 with meals, intents and creatures. The full spec lives in `.claude/spec/`.
 
-## Development
+## Prerequisites
 
-Prerequisites: Node 22 and pnpm 12.
+- Node.js 22 or newer
+- pnpm 12 — the easiest way to get it is `corepack enable` (it uses the version pinned in
+  `package.json`)
+
+No external database or API keys are required for local UI development. The server uses a
+local SQLite file, and local sign-in uses a development OTP (see below).
+
+## Quick start
 
 ```bash
+git clone https://github.com/yeowy/BiteMap.git
+cd BiteMap
 pnpm install
+pnpm setup
+OTP_FIXED_CODE=123456 pnpm dev
 ```
 
-### Dev servers
+Then open `http://127.0.0.1:5180` in your browser. The API runs on
+`http://127.0.0.1:5181` (health check: `curl -s http://127.0.0.1:5181/healthz`).
+
+`pnpm setup` runs the database migrations and seeds the mock world (places, personas and
+history). It is safe to re-run on a fresh database. Note that seeding resets the local
+database file first, so any local sign-ins and data in that database are discarded.
+
+**Signing in locally:** enter any Taiwan mobile number (for example `0912345678`) and use
+the OTP `123456` when `OTP_FIXED_CODE=123456` is set, as in the quick start above. Without
+`OTP_FIXED_CODE`, the dev server prints the generated 6-digit OTP to its stdout instead.
+
+## Resetting local data
 
 ```bash
-pnpm dev
+pnpm db:reset
 ```
 
-Runs the Vite web app on `http://127.0.0.1:5180` and the Fastify API server on
-`http://127.0.0.1:5181` (health check: `curl -s http://127.0.0.1:5181/healthz`).
-Override the ports with `WEB_PORT` / `PORT`; check that they are free first with `ss -ltn`.
-Ports are strict, so a busy port fails rather than silently shifting.
+This deletes the local SQLite database and recreates it with only the base seed (the town,
+no mock places or people). Run `pnpm setup` again afterwards if you want the mock world
+back.
 
-### Checks
+By default the database lives in `~/.bitemap-data`. Override the location with
+`DATA_DIR=/path/to/dir pnpm setup`, or point `DB_PATH` at an absolute file path (see
+`.env.example`).
+
+## Ports
+
+Ports are strict: if a port is busy, the dev servers fail instead of silently shifting.
+Check that they are free first with `ss -ltn`, and override them like this:
+
+```bash
+WEB_PORT=5190 PORT=5191 pnpm dev
+```
+
+## Checks and end-to-end tests
 
 ```bash
 pnpm check   # prettier --check, eslint, tsc, Vitest, build
-pnpm e2e     # Playwright smoke tests (Chromium)
+pnpm e2e     # Playwright tests (Chromium)
 ```
 
-Playwright's Chromium is already cached on this VM for the pinned `@playwright/test` version.
-Only if it is missing, install it once with
+If Playwright's Chromium is not installed yet, install it once with
 `pnpm --filter @bitemap/e2e exec playwright install chromium`.
 
-### Environment
+## Environment
 
-The server and Vite read their settings from the process environment; nothing loads a `.env`
-file yet. For example: `PORT=5191 WEB_PORT=5190 pnpm dev`. `.env.example` documents every key
-and the WP that starts using it. Real secrets live in `~/.config/bitemap/env` (mode 600), which
-the systemd service loads from WP6.3. They never go in git.
+Nothing auto-loads a `.env` file: the server and Vite read settings from the process
+environment, so pass variables on the command line (for example
+`OTP_FIXED_CODE=123456 pnpm dev`). `.env.example` documents every key, including the
+optional ones for Firebase Phone Auth, LINE and Google OAuth, and Web Push (VAPID) — none
+of them are needed for local UI development. Never commit a `.env` file or real secrets.
 
-### Database
-
-`pnpm db:generate`, `pnpm db:migrate` and `pnpm db:reset` arrive in WP0.6 (they exit 1 until then).
-
-### Layout
+## Layout
 
 | Path              | Package           | Purpose                                             |
 | ----------------- | ----------------- | --------------------------------------------------- |

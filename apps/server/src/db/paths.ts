@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
 /** Default data directory when DATA_DIR is unset. */
-export const DEFAULT_DATA_DIR = '~/claude/bitemap-data';
+export const DEFAULT_DATA_DIR = '~/.bitemap-data';
 
 /** Expands a leading `~` (the only shell form the config files use). */
 export function expandHome(path: string): string {
