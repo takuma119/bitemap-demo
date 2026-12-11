@@ -147,7 +147,7 @@ function main() {
   console.log('[dev] BiteMap local dev server');
   console.log(`[dev] iPhone 17 Pro preview: http://127.0.0.1:${webPort}`);
   console.log(`[dev] Raw view:             http://127.0.0.1:${webPort}/?raw=1`);
-  console.log('[dev] Dev sign-in code: 123456 (OTP_FIXED_CODE)');
+  console.log('[dev] Dev sign-in: any phone & any OTP accepted (default code 123456)');
   if (childEnv.FIXED_NOW_MS) {
     console.log('[dev] Dev clock:            16:00 Asia/Taipei (FIXED_NOW_MS)');
   }

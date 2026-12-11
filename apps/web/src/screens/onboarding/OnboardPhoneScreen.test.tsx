@@ -271,6 +271,25 @@ describe('OnboardPhoneScreen', () => {
     expect(loader).not.toHaveBeenCalled();
   });
 
+  it('accepts an arbitrary non-Taiwan phone number in local dev mode', async () => {
+    vi.stubEnv('MODE', 'development');
+    try {
+      const loader = vi.fn(() =>
+        Promise.resolve(fakeClient(() => Promise.resolve(pendingSignIn()))),
+      );
+      setup(loader);
+
+      submitPhone('5551234');
+
+      expect(mockNavigate).toHaveBeenCalledWith('/onboard-code');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await waitFor(() => expect(mockRequestOtp).toHaveBeenCalledWith({ phone: '5551234' }));
+      expect(loader).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('records an OTP background-send failure for the code step', async () => {
     mockRequestOtp.mockRejectedValue(
       Object.assign(new Error('rate limited'), { data: { auth: { code: 'RATE_LIMITED' } } }),

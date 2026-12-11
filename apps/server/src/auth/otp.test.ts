@@ -474,6 +474,118 @@ describe('verifyOtp users and sessions', () => {
   });
 });
 
+describe('devAcceptAny (local development)', () => {
+  it.each([
+    ['12345', '+12345'],
+    ['+14155551234', '+14155551234'],
+    ['555-1234', '+5551234'],
+    ['testuser', '+dev-testuser'],
+  ])('accepts the arbitrary phone %s as %s', async (phone, phoneE164) => {
+    const rig = makeRig({ devAcceptAny: true });
+
+    const result = await requestOtp(rig.deps, { phone, ip: IP });
+
+    expect(result.phoneE164).toBe(phoneE164);
+    expect(otpRows(rig.h)[0]?.phone_e164).toBe(phoneE164);
+    expect(rig.sms.sent).toHaveLength(1);
+  });
+
+  it('maps the same arbitrary phone to the same dev user every time', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+
+    const first = await verifyOtp(rig.deps, { phone: 'testuser', code: 'a' });
+    const second = await verifyOtp(rig.deps, { phone: 'testuser', code: 'something else' });
+
+    expect(first.isNew).toBe(true);
+    expect(second).toMatchObject({ userId: first.userId, isNew: false });
+    expect(userRow(rig.h, first.userId).phone_e164).toBe('+dev-testuser');
+    expect(countRows(rig.h, 'users')).toBe(1);
+  });
+
+  it('skips the resend window so an immediate resend succeeds', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+    await requestOtp(rig.deps, { phone: 'testuser', ip: IP });
+
+    await expect(requestOtp(rig.deps, { phone: 'testuser', ip: IP })).resolves.toMatchObject({
+      phoneE164: '+dev-testuser',
+    });
+    expect(countRows(rig.h, 'otp_codes')).toBe(2);
+    expect(rig.sms.sent).toHaveLength(2);
+  });
+
+  it('skips the per-phone send caps', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+    const sends = OTP_SENDS_PER_PHONE_PER_HOUR + 2;
+    for (let i = 0; i < sends; i += 1) {
+      await expect(requestOtp(rig.deps, { phone: 'testuser', ip: IP })).resolves.toBeDefined();
+    }
+    expect(countRows(rig.h, 'otp_codes')).toBe(sends);
+    expect(rig.sms.sent).toHaveLength(sends);
+  });
+
+  it('accepts any non-empty code without a prior requestOtp', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+
+    await expect(verifyOtp(rig.deps, { phone: '12345', code: 'whatever' })).resolves.toMatchObject({
+      isNew: true,
+    });
+    expect(countRows(rig.h, 'sessions')).toBe(1);
+  });
+
+  it('accepts a wrong, expired code and consumes the active row', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+    await requestOtp(rig.deps, { phone: PHONE, ip: IP });
+    rig.clock.advance(OTP_TTL_MS + 60_000);
+
+    await expect(verifyOtp(rig.deps, { phone: PHONE, code: '000000' })).resolves.toMatchObject({
+      isNew: true,
+    });
+    expect(otpRows(rig.h)[0]?.consumed_at).toBe(NOW + OTP_TTL_MS + 60_000);
+  });
+
+  it('still rejects an empty phone and an empty code', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+
+    await expect(requestOtp(rig.deps, { phone: '   ', ip: IP })).rejects.toMatchObject({
+      code: 'INVALID_PHONE',
+    });
+    await expect(verifyOtp(rig.deps, { phone: '   ', code: '123456' })).rejects.toMatchObject({
+      code: 'INVALID_PHONE',
+    });
+    await expect(verifyOtp(rig.deps, { phone: PHONE, code: '   ' })).rejects.toMatchObject({
+      code: 'CODE_WRONG',
+    });
+    expect(countRows(rig.h, 'users')).toBe(0);
+    expect(countRows(rig.h, 'sessions')).toBe(0);
+  });
+
+  it('still rejects a banned account', async () => {
+    const rig = makeRig({ devAcceptAny: true });
+    createUser(rig.h.sqlite, { phone_e164: '+dev-testuser', status: 'banned' });
+
+    await expect(
+      verifyOtp(rig.deps, { phone: 'testuser', code: 'anything' }),
+    ).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+    expect(countRows(rig.h, 'sessions')).toBe(0);
+  });
+
+  it('devAcceptAny: false keeps rejecting invalid phones and wrong codes', async () => {
+    const rig = makeRig({ devAcceptAny: false });
+
+    await expect(requestOtp(rig.deps, { phone: 'testuser', ip: IP })).rejects.toMatchObject({
+      code: 'INVALID_PHONE',
+    });
+    await expect(verifyOtp(rig.deps, { phone: PHONE, code: CODE })).rejects.toMatchObject({
+      code: 'NO_ACTIVE_CODE',
+    });
+    await requestOtp(rig.deps, { phone: PHONE, ip: IP });
+    await expect(verifyOtp(rig.deps, { phone: PHONE, code: '000000' })).rejects.toMatchObject({
+      code: 'CODE_WRONG',
+    });
+    expect(countRows(rig.h, 'sessions')).toBe(0);
+  });
+});
+
 describe('DevSmsAdapter', () => {
   it('records sends and logs the code with the phone masked', async () => {
     const clock = createFakeClock(NOW);

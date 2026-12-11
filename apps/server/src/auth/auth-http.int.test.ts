@@ -543,3 +543,158 @@ describe('dev routes', () => {
     expect(unknown.statusCode).toBe(404);
   });
 });
+
+describe('dev accept-any (nodeEnv development)', () => {
+  it('accepts an arbitrary phone and any code after a request', async () => {
+    const rig = makeRig({ nodeEnv: 'development' });
+
+    const request = await post(rig, 'auth.requestOtp', { phone: '5551234' });
+    expect(request.statusCode).toBe(200);
+    expect(rig.sms.sent).toHaveLength(1);
+
+    const response = await post(rig, 'auth.verifyOtp', { phone: '5551234', code: 'whatever' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ result: { data: { isNew: true } } });
+    expect(sessionCookie(response)).toBeDefined();
+    const user = rig.h.sqlite
+      .prepare('SELECT phone_e164 FROM users WHERE phone_e164 = ?')
+      .get('+5551234');
+    expect(user).toBeDefined();
+  });
+
+  it('accepts any code with no prior requestOtp at all', async () => {
+    const rig = makeRig({ nodeEnv: 'development' });
+
+    const response = await post(rig, 'auth.verifyOtp', { phone: 'testuser', code: 'anything' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ result: { data: { isNew: true } } });
+  });
+
+  it('never resend-rate-limits in dev', async () => {
+    const rig = makeRig({ nodeEnv: 'development' });
+
+    const first = await post(rig, 'auth.requestOtp', { phone: 'testuser' });
+    const second = await post(rig, 'auth.requestOtp', { phone: 'testuser' });
+
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(rig.sms.sent).toHaveLength(2);
+  });
+
+  it('still rejects an empty phone and an empty code in dev', async () => {
+    const rig = makeRig({ nodeEnv: 'development' });
+    await expectAuthFailure(
+      rig,
+      'auth.requestOtp',
+      { phone: '   ' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'INVALID_PHONE' },
+      },
+    );
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: PHONE, code: '   ' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'CODE_WRONG' },
+      },
+    );
+  });
+
+  it('still rejects a banned account in dev', async () => {
+    const rig = makeRig({ nodeEnv: 'development' });
+    createUser(rig.h.sqlite, { phone_e164: '+dev-testuser', status: 'banned' });
+
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: 'testuser', code: 'anything' },
+      {
+        httpStatus: 403,
+        trpcCode: 'FORBIDDEN',
+        auth: { code: 'ACCOUNT_DISABLED' },
+      },
+    );
+  });
+});
+
+describe('strict OTP (nodeEnv test and production)', () => {
+  it('test mode rejects an invalid phone, a missing code, and a wrong code', async () => {
+    const rig = makeRig({ nodeEnv: 'test' });
+    await expectAuthFailure(
+      rig,
+      'auth.requestOtp',
+      { phone: 'testuser' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'INVALID_PHONE' },
+      },
+    );
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: PHONE, code: CODE },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'NO_ACTIVE_CODE' },
+      },
+    );
+    await requestCode(rig);
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: PHONE, code: '000000' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'CODE_WRONG' },
+      },
+    );
+  });
+
+  it('production mode rejects an invalid phone and a wrong code', async () => {
+    const rig = makeRig({
+      nodeEnv: 'production',
+      devAuth: false,
+      otpPepper: 'production-test-pepper',
+    });
+    await expectAuthFailure(
+      rig,
+      'auth.requestOtp',
+      { phone: 'testuser' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'INVALID_PHONE' },
+      },
+    );
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: PHONE, code: CODE },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'NO_ACTIVE_CODE' },
+      },
+    );
+    await requestCode(rig);
+    await expectAuthFailure(
+      rig,
+      'auth.verifyOtp',
+      { phone: PHONE, code: '000000' },
+      {
+        httpStatus: 400,
+        trpcCode: 'BAD_REQUEST',
+        auth: { code: 'CODE_WRONG' },
+      },
+    );
+  });
+});

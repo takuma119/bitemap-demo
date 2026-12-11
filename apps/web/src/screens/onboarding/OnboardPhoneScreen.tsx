@@ -91,7 +91,13 @@ export function OnboardPhoneScreen() {
   const request = useMutation(trpc.auth.requestOtp.mutationOptions());
 
   const submit = () => {
-    const local = normalizeLocalPhone(value);
+    // Local dev (Vite dev server, not Vitest `test`) accepts any non-empty
+    // phone number; the server accepts any non-empty code there too. Read at
+    // submit time so the mode is the one in effect when the user submits.
+    const devAcceptAnyPhone = import.meta.env.DEV && import.meta.env.MODE !== 'test';
+    const local =
+      normalizeLocalPhone(value) ??
+      (devAcceptAnyPhone && value.trim() !== '' ? value.trim() : null);
     if (local === null) {
       setMessage('手機號碼格式不對，請再檢查一次');
       return;

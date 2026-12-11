@@ -67,6 +67,10 @@ function otpDepsFrom(ctx: Context): OtpDeps {
     sessions: ctx.sessions,
     pepper: ctx.otpPepper,
     fixedCode: ctx.otpFixedCode ?? null,
+    // Local dev (`NODE_ENV=development`, already wired onto ctx by
+    // `buildApp`/`createContextFactory`) accepts any phone number and any
+    // OTP code with no opt-in; test and production stay strict.
+    devAcceptAny: ctx.nodeEnv === 'development',
   };
 }
 

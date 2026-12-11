@@ -9,6 +9,8 @@ export function normalizeLocalPhone(raw: string): string | null {
 /** `0912345678` → `912 345 678` (the prototype's display format). */
 export function formatPhone(local: string): string {
   const digits = local.replace(/\D/g, '').replace(/^0/, '');
-  if (digits.length !== 9) return digits;
+  // Arbitrary dev inputs (e.g. `testuser`, `5551234`) have no 9-digit shape;
+  // fall back to the raw value when there are no digits to show at all.
+  if (digits.length !== 9) return digits || local;
   return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
 }

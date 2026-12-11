@@ -77,13 +77,39 @@ export interface OtpDeps {
   fixedCode?: string | null;
   /** Default: crypto.randomInt → 6 digits, zero-padded. */
   generateCode?: () => string;
+  /**
+   * Local development only (`NODE_ENV=development`, wired in `root.ts`): any
+   * non-empty phone number and any non-empty code sign in, and the resend and
+   * rate limits are skipped. Production and tests keep strict validation.
+   */
+  devAcceptAny?: boolean;
+}
+
+/**
+ * Resolves a phone input to its stored E.164 value. Strict mode accepts only
+ * Taiwan mobiles (`normalizePhone`); development additionally accepts any
+ * other non-empty input deterministically (`+<digits>` for plausible digit
+ * strings, `+dev-<compact>` otherwise) so the same string always signs into
+ * the same dev user. Only an empty (after trimming) input resolves to `null`
+ * in dev mode.
+ */
+export function resolvePhoneE164(raw: string, devAcceptAny: boolean): string | null {
+  const normalized = normalizePhone(raw);
+  if (normalized !== null) return normalized;
+  if (!devAcceptAny) return null;
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const compact = trimmed.replace(/[\s\-()]/g, '');
+  if (/^\+\d{3,15}$/.test(compact)) return compact;
+  if (/^\d{3,15}$/.test(compact)) return `+${compact}`;
+  return `+dev-${compact.slice(0, 32)}`;
 }
 
 export async function requestOtp(
   deps: OtpDeps,
   input: { phone: string; ip: string },
 ): Promise<{ phoneE164: string; resendAt: number; expiresAt: number }> {
-  const phoneE164 = normalizePhone(input.phone);
+  const phoneE164 = resolvePhoneE164(input.phone, deps.devAcceptAny === true);
   if (phoneE164 === null) throw new AuthError('INVALID_PHONE');
 
   const now = deps.clock.now();
@@ -94,8 +120,12 @@ export async function requestOtp(
   const sentAt = now;
 
   const otpId = deps.h.sqlite.transaction(() => {
-    enforceResendWindow(deps.h, phoneE164, now);
-    enforceRateLimits(deps.h, phoneE164, hashOtpInput(deps.pepper, input.ip), now);
+    // Development accepts any phone/code with no opt-in, so it never surfaces
+    // the resend window or the send caps as 429s while iterating locally.
+    if (deps.devAcceptAny !== true) {
+      enforceResendWindow(deps.h, phoneE164, now);
+      enforceRateLimits(deps.h, phoneE164, hashOtpInput(deps.pepper, input.ip), now);
+    }
 
     const id = ids.next();
     deps.h.sqlite
@@ -134,12 +164,42 @@ export async function verifyOtp(
   deps: OtpDeps,
   input: { phone: string; code: string; userAgent?: string | null },
 ): Promise<{ userId: string; isNew: boolean; token: string }> {
-  const phoneE164 = normalizePhone(input.phone);
+  const devAcceptAny = deps.devAcceptAny === true;
+  const phoneE164 = resolvePhoneE164(input.phone, devAcceptAny);
   if (phoneE164 === null) throw new AuthError('INVALID_PHONE');
+  if (devAcceptAny && input.code.trim().length === 0) throw new AuthError('CODE_WRONG');
 
   const now = deps.clock.now();
   const ids = createRuntimeIds(deps.clock);
   const consume = deps.h.sqlite.transaction((): VerifyOutcome => {
+    if (devAcceptAny) {
+      // Any non-empty code signs in: consume the latest active code if one
+      // exists, then sign in without NO_ACTIVE_CODE / CODE_EXPIRED /
+      // TOO_MANY_ATTEMPTS / CODE_WRONG failures. Banned or deleted accounts
+      // still fail with ACCOUNT_DISABLED inside `signInVerifiedPhoneInTx`.
+      const active = deps.h.sqlite
+        .prepare(
+          `SELECT id FROM otp_codes
+            WHERE phone_e164 = ? AND consumed_at IS NULL
+            ORDER BY sent_at DESC, rowid DESC
+            LIMIT 1`,
+        )
+        .get(phoneE164) as { id: string } | undefined;
+      if (active !== undefined) {
+        deps.h.sqlite
+          .prepare('UPDATE otp_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL')
+          .run(now, active.id);
+      }
+      return signInVerifiedPhoneInTx(
+        deps.h,
+        deps.sessions,
+        phoneE164,
+        now,
+        () => ids.next(),
+        input.userAgent ?? null,
+      );
+    }
+
     const row = deps.h.sqlite
       .prepare(
         `SELECT id, code_hash, expires_at, attempts
