@@ -5,7 +5,15 @@ import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Scene }
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAP_CENTER } from '../cameras';
 import { localFrame } from './coordinates';
-import { ToyTown3DLayer, ZOOM_TOY_FULL, ZOOM_TOY_HIDE, toyTownScaleForZoom } from './layer';
+import {
+  PITCH_TOY_FULL,
+  PITCH_TOY_HIDE,
+  ToyTown3DLayer,
+  ZOOM_TOY_FULL,
+  ZOOM_TOY_HIDE,
+  toyTownScaleForPitch,
+  toyTownScaleForZoom,
+} from './layer';
 import { buildModels } from './models';
 import { awningAccent, palette } from './palette';
 import { fallbackYaw, generateTrees, nearestRoadYaw } from './trees';
@@ -176,6 +184,38 @@ describe('toyTownScaleForZoom', () => {
   });
 });
 
+describe('toyTownScaleForPitch', () => {
+  it('is 0 at and below the hide pitch and 1 at and above the full pitch', () => {
+    expect(PITCH_TOY_HIDE).toBe(5);
+    expect(PITCH_TOY_FULL).toBe(22);
+    for (const pitch of [0, 1, 4, PITCH_TOY_HIDE - 0.01, PITCH_TOY_HIDE]) {
+      expect(toyTownScaleForPitch(pitch)).toBe(0);
+    }
+    for (const pitch of [PITCH_TOY_FULL, PITCH_TOY_FULL + 0.01, 30, 50, 72]) {
+      expect(toyTownScaleForPitch(pitch)).toBe(1);
+    }
+  });
+
+  it('is a monotonic smoothstep between the hide and full pitches', () => {
+    const pitches: number[] = [];
+    for (let i = 0; i <= 16; i++)
+      pitches.push(PITCH_TOY_HIDE + (i / 16) * (PITCH_TOY_FULL - PITCH_TOY_HIDE));
+    const scales = pitches.map((pitch) => toyTownScaleForPitch(pitch));
+    expect(scales[0]).toBe(0);
+    expect(scales[scales.length - 1]).toBe(1);
+    for (const [i, scale] of scales.entries()) {
+      expect(scale).toBeGreaterThanOrEqual(0);
+      expect(scale).toBeLessThanOrEqual(1);
+      if (i > 0) expect(scale).toBeGreaterThan(scales[i - 1]!);
+      const mirror = toyTownScaleForPitch(PITCH_TOY_HIDE + PITCH_TOY_FULL - pitches[i]!);
+      expect(scale + mirror).toBeCloseTo(1);
+    }
+    const mid = (PITCH_TOY_HIDE + PITCH_TOY_FULL) / 2;
+    expect(toyTownScaleForPitch(mid)).toBeCloseTo(0.5);
+    expect(toyTownScaleForPitch(13.5)).toBeCloseTo(0.5);
+  });
+});
+
 describe('custom layer', () => {
   it('batches stalls, lights only open night windows, and releases each attachment', () => {
     const triggerRepaint = vi.fn();
@@ -303,6 +343,88 @@ describe('custom layer', () => {
     getZoom.mockReturnValue(17);
     layer.render(gl, options);
     expect(group!.scale.y).toBe(1);
+
+    layer.onRemove();
+  });
+
+  it('skips rendering at flat pitch even at high zoom and scales between pitches', () => {
+    const getPitch = vi.fn(() => 0);
+    const map = {
+      triggerRepaint: vi.fn(),
+      getZoom: () => 18.2,
+      getPitch,
+      getCanvas: () => ({}),
+    } as unknown as maplibregl.Map;
+    const gl = {} as WebGL2RenderingContext;
+    const options = {
+      defaultProjectionData: { mainMatrix: new Matrix4().elements },
+    } as CustomRenderMethodInput;
+    const layer = new ToyTown3DLayer();
+    const place = {
+      ...DEFAULT_MAP_CENTER,
+      id: 'a',
+      name: 'a',
+      category: 'ramen',
+      open: true,
+      closesAt: null,
+      score: 1,
+      walkMin: 1,
+    };
+    layer.setPlaces([place]);
+    layer.setTown({
+      id: 't',
+      name: 't',
+      short: 't',
+      slug: 't',
+      centerLat: place.lat,
+      centerLng: place.lng,
+      radiusM: 250,
+    });
+    layer.onAdd(map, gl);
+    const group = (): Group => {
+      const scene = renderer.render.mock.lastCall![0];
+      let found: Group | undefined;
+      scene.traverse((obj) => {
+        if (obj instanceof Group) found = obj;
+      });
+      expect(found).toBeDefined();
+      return found!;
+    };
+
+    // Flat 2D (pitch 0) at zoom 18.2: no render, despite the high zoom.
+    renderer.render.mockClear();
+    layer.render(gl, options);
+    expect(renderer.render).not.toHaveBeenCalled();
+
+    // At the hide pitch the scale is still 0.
+    getPitch.mockReturnValue(PITCH_TOY_HIDE);
+    layer.render(gl, options);
+    expect(renderer.render).not.toHaveBeenCalled();
+
+    // Mid-pitch: smoothstep scale (zoom scale is 1 at 18.2).
+    const midPitch = (PITCH_TOY_HIDE + PITCH_TOY_FULL) / 2;
+    getPitch.mockReturnValue(midPitch);
+    layer.render(gl, options);
+    expect(renderer.render).toHaveBeenCalled();
+    expect(group().scale.y).toBeCloseTo(toyTownScaleForPitch(midPitch));
+    expect(group().scale.y).toBeCloseTo(0.5);
+
+    // Between hide and full the scale rises smoothly.
+    getPitch.mockReturnValue(10);
+    layer.render(gl, options);
+    expect(group().scale.y).toBeCloseTo(toyTownScaleForPitch(10));
+    expect(group().scale.y).toBeGreaterThan(0);
+    expect(group().scale.y).toBeLessThan(0.5);
+
+    // At and above the full pitch the toy town is at full height.
+    getPitch.mockReturnValue(PITCH_TOY_FULL);
+    layer.render(gl, options);
+    expect(group().scale.y).toBe(1);
+
+    getPitch.mockReturnValue(50);
+    layer.render(gl, options);
+    expect(renderer.render).toHaveBeenCalled();
+    expect(group().scale.y).toBe(1);
 
     layer.onRemove();
   });

@@ -254,14 +254,17 @@ export function is2DMapZoom(zoom: number): boolean {
   return zoom < ZOOM_2D_PINS;
 }
 
+/** Below this pitch (degrees) the map shows flat 2D pins instead of 3D labels. */
+export const PITCH_2D_THRESHOLD = 15;
+
 /**
- * Whether the map currently shows the flat 2D pin view. Zoom uses the
- * camera's hysteresis band (2D below 16.6, 3D again from 16.9), so pitch is
- * the tie-breaker inside the band: a flat map (pitch ~0) still renders 2D
- * pins at zoom 16.7, and only a tilted map renders the 3D stall clouds.
+ * Whether the map currently shows the flat 2D pin view. Driven by pitch
+ * only: a flat map (pitch below {@link PITCH_2D_THRESHOLD}) renders 2D
+ * Google-style pins at any zoom, and a tilted map renders the 3D stall
+ * clouds even when zoomed far out.
  */
-export function is2DMapView(zoom: number, pitch: number): boolean {
-  return pitch < 15 || zoom < ZOOM_2D_PINS;
+export function is2DMapView(_zoom: number, pitch: number): boolean {
+  return pitch < PITCH_2D_THRESHOLD;
 }
 
 /**
@@ -1263,11 +1266,9 @@ export function MapOverlays(): null {
         return;
       }
 
-      // 2D overview zoom: Google-style pins instead of lifted 3D clouds.
+      // Flat pitch: Google-style pins instead of lifted 3D clouds.
       // Decluttered top places (and the selected place) keep their name;
-      // the rest render as pin-only dots, spaced from the placed pins. The
-      // pitch check keeps the hysteresis band in sync with the camera: at
-      // zoom 16.7 with pitch still 0 the map is flat, so pins stay 2D.
+      // the rest render as pin-only dots, spaced from the placed pins.
       const zoom = map.getZoom();
       const pitch = typeof map.getPitch === 'function' ? map.getPitch() : 50;
       if (is2DMapView(zoom, pitch)) {

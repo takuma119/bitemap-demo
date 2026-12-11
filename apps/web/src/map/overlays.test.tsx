@@ -33,6 +33,7 @@ import {
   make2DPin,
   MapOverlays,
   ME_MARKER_SIZE,
+  PITCH_2D_THRESHOLD,
   pinColorForCategory,
   resolveCharacterFacing,
 } from './overlays';
@@ -454,23 +455,20 @@ describe('is2DMapZoom', () => {
 });
 
 describe('is2DMapView', () => {
-  it('stays 2D inside the hysteresis band while the pitch is flat', () => {
-    // Zooming back in from 2D keeps pitch 0 until 16.9, so 16.75 is still 2D.
-    expect(is2DMapView(16.75, 0)).toBe(true);
-    expect(is2DMapView(17.0, 0)).toBe(true);
-    expect(is2DMapView(18.2, 0)).toBe(true);
+  it('is driven by pitch only, below the threshold at any zoom', () => {
+    expect(PITCH_2D_THRESHOLD).toBe(15);
+    for (const zoom of [12, 14.5, 15.2, 15.8, 16.59, 16.6, 16.75, 17.0, 18.2, 21]) {
+      expect(is2DMapView(zoom, 0)).toBe(true);
+      expect(is2DMapView(zoom, PITCH_2D_THRESHOLD - 0.1)).toBe(true);
+    }
   });
 
-  it('is 3D once the map is tilted at or above the pitch threshold', () => {
-    expect(is2DMapView(17.0, 50)).toBe(false);
-    expect(is2DMapView(16.6, 50)).toBe(false);
-    expect(is2DMapView(18.2, 15)).toBe(false);
-    expect(is2DMapView(18.2, 14.9)).toBe(true);
-  });
-
-  it('is 2D below the 2D zoom even when tilted', () => {
-    expect(is2DMapView(16.59, 72)).toBe(true);
-    expect(is2DMapView(15.2, 50)).toBe(true);
+  it('is 3D at or above the pitch threshold at any zoom', () => {
+    for (const zoom of [12, 14.5, 15.2, 15.8, 16.59, 16.6, 16.75, 17.0, 18.2, 21]) {
+      expect(is2DMapView(zoom, PITCH_2D_THRESHOLD)).toBe(false);
+      expect(is2DMapView(zoom, 50)).toBe(false);
+      expect(is2DMapView(zoom, 72)).toBe(false);
+    }
   });
 });
 
@@ -848,6 +846,7 @@ describe('MapOverlays people markers', () => {
 
   it('renders 2D pins at zoom 15.8: named winners plus pin-only dots, no 3D clouds', async () => {
     fakeMap.zoom = 15.8;
+    fakeMap.pitch = 0;
     // FakeMap.project: PLACE is (400, 300), LEFT_PLACE is (200, 300) and
     // NEAR_PLACE is (430, 300). NEAR's 98 px name box overlaps PLACE's, so
     // decluttering drops it to a pin-only dot (30 px away, past the spacing).
@@ -890,6 +889,7 @@ describe('MapOverlays people markers', () => {
 
   it('keeps only four names at zoom 14.5, the selected place included', async () => {
     fakeMap.zoom = 14.5;
+    fakeMap.pitch = 0;
     // Six places 100 px apart on the centre row (x = 100..600, y = 300).
     const farPlaces: MapPlace[] = Array.from({ length: 6 }, (_, index) => ({
       ...PLACE,

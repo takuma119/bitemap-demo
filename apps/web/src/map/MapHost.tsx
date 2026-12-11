@@ -22,6 +22,7 @@ import {
   easeToPreset,
   pitchForBrowseZoom,
   prefersReducedMotion,
+  snapPitchToFlat,
 } from './cameras';
 import { CompassService, requestCompassPermission } from './compass';
 import {
@@ -36,6 +37,7 @@ import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
 import { useNavState } from './navState';
 import { Joystick } from './MapJoystick';
+import { attachDesktopPitchGesture } from './pitchGesture';
 import { useToyTown } from './scene3d/useToyTown';
 import { MapOverlays } from './overlays';
 import { usePresenceSnapshot } from './usePresenceSnapshot';
@@ -251,7 +253,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       localIdeographFontFamily: MAP_LOCAL_IDEOGRAPH_FONT,
       dragRotate: false,
       pitchWithRotate: false,
-      touchPitch: false,
+      touchPitch: true,
     });
     instance.touchZoomRotate.disableRotation();
     // Failed tile/glyph requests are expected when offline; never let MapLibre
@@ -335,9 +337,12 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     if (map === null || !mapReady || screenOwnsCamera) return;
     const center = mapCenter(fix, town, mode);
     if (lastModeRef.current !== mode) {
+      const previousMode = lastModeRef.current;
       lastModeRef.current = mode;
       const preset = mode === 'away' ? CAMERA_PRESETS.away : CAMERA_PRESETS.browse;
-      easeToPreset(map, preset, center);
+      // The first mount takes the preset's default pitch; a later mode switch
+      // keeps the pitch the user picked by hand.
+      easeToPreset(map, preset, center, previousMode === null ? {} : { pitch: map.getPitch() });
       // The ease already landed on a real fix, so later fixes stay hands-off.
       if (mode !== 'away' && fix !== null && fix.spoofed !== true) {
         hasCenteredRef.current = true;
@@ -352,40 +357,68 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     }
     if (mode !== 'away' && fix !== null && followingUserRef.current && !hasCenteredRef.current) {
       hasCenteredRef.current = true;
-      easeToPreset(map, CAMERA_PRESETS.browse, center);
+      easeToPreset(map, CAMERA_PRESETS.browse, center, { pitch: map.getPitch() });
     }
   }, [map, mapReady, mode, fix, town, screenOwnsCamera]);
 
-  // Browse maps pick their pitch tier from the zoom: street past 19, flat 2D
-  // below 16.6, diorama in between. Screens that own the camera (map-nav)
-  // must not get this: MapLibre fires `zoomend` synchronously from
-  // `_finishEase()`, so easing here re-enters and crashes the map.
-  const tiltFrameRef = useRef<number | null>(null);
+  // Browse-map pitch control:
+  // - Manual pitch gestures (two-finger vertical slide on touch, right/Ctrl
+  //   vertical drag on desktop) let users tilt freely between 2D and 3D; ending
+  //   a manual gesture near flat snaps cleanly to 0°.
+  // - Zooming in close eases into 3D (diorama at >= 16.9, street at > 19),
+  //   while zooming out NEVER auto-flattens to 2D.
+  // Screens that own the camera (`map-nav`, `home-zone`, etc.) disable both.
   useEffect(() => {
-    if (map === null || screenOwnsCamera) return;
+    if (map === null) return;
+    if (screenOwnsCamera) {
+      map.touchPitch.disable();
+      return;
+    }
+    map.touchPitch.enable();
+    let tiltFrame: number | null = null;
     const cancelTilt = (): void => {
-      if (tiltFrameRef.current !== null) {
-        window.cancelAnimationFrame(tiltFrameRef.current);
-        tiltFrameRef.current = null;
+      if (tiltFrame !== null) {
+        window.cancelAnimationFrame(tiltFrame);
+        tiltFrame = null;
       }
     };
-    const onZoomEnd = (): void => {
-      const nextPitch = pitchForBrowseZoom(map.getZoom(), map.getPitch());
-      if (nextPitch === null) return;
-      // Defer so we never ease from inside MapLibre's own ease bookkeeping.
+    const schedulePitchEase = (targetPitch: number, durationMs: number): void => {
+      // Defer so we never ease from inside MapLibre's own gesture/ease bookkeeping.
       cancelTilt();
-      tiltFrameRef.current = window.requestAnimationFrame(() => {
-        tiltFrameRef.current = null;
+      tiltFrame = window.requestAnimationFrame(() => {
+        tiltFrame = null;
         map.easeTo({
-          pitch: nextPitch,
-          duration: prefersReducedMotion() ? 0 : 480,
+          pitch: targetPitch,
+          duration: prefersReducedMotion() ? 0 : durationMs,
           easing: cubicOut,
         });
       });
     };
+    const scheduleFlatSnap = (): void => {
+      if (snapPitchToFlat(map.getPitch()) !== 0) return;
+      schedulePitchEase(0, 180);
+    };
+    const onPitchEnd = (event: { originalEvent?: unknown }): void => {
+      if (event.originalEvent !== undefined) scheduleFlatSnap();
+    };
+    const onZoomEnd = (): void => {
+      const nextPitch = pitchForBrowseZoom(map.getZoom(), map.getPitch());
+      if (nextPitch === null) return;
+      schedulePitchEase(nextPitch, 480);
+    };
+    map.on('pitchend', onPitchEnd);
     map.on('zoomend', onZoomEnd);
+    const detachDesktopGesture = attachDesktopPitchGesture(map, {
+      enabled: () => true,
+      onPitchStart: () => {
+        followingUserRef.current = false;
+      },
+      onPitchEnd: scheduleFlatSnap,
+    });
     return () => {
+      map.off('pitchend', onPitchEnd);
       map.off('zoomend', onZoomEnd);
+      detachDesktopGesture();
       cancelTilt();
     };
   }, [map, screenOwnsCamera]);
@@ -503,7 +536,12 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     if (fix !== null) {
       hasCenteredRef.current = true;
       if (current !== null) {
-        easeToPreset(current, CAMERA_PRESETS.browse, { lat: fix.lat, lng: fix.lng });
+        easeToPreset(
+          current,
+          CAMERA_PRESETS.browse,
+          { lat: fix.lat, lng: fix.lng },
+          { pitch: current.getPitch() },
+        );
       }
       return;
     }

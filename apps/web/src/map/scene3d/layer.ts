@@ -31,6 +31,24 @@ export function toyTownScaleForZoom(zoom: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** At or below this pitch (degrees) the toy stalls and trees are fully hidden. */
+export const PITCH_TOY_HIDE = 5;
+
+/** At or above this pitch (degrees) the toy stalls and trees are at full height. */
+export const PITCH_TOY_FULL = 22;
+
+/**
+ * Smooth scale for the 3D stalls and trees as the camera tilts between flat
+ * 2D and tilted 3D: 0 at or below {@link PITCH_TOY_HIDE}, 1 at or above
+ * {@link PITCH_TOY_FULL}, and a smoothstep in between.
+ */
+export function toyTownScaleForPitch(pitch: number): number {
+  if (pitch <= PITCH_TOY_HIDE) return 0;
+  if (pitch >= PITCH_TOY_FULL) return 1;
+  const t = (pitch - PITCH_TOY_HIDE) / (PITCH_TOY_FULL - PITCH_TOY_HIDE);
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Content signature of the places the 3D stalls are built from. A refetch
  * returns fresh objects, so reference equality alone would rebuild the whole
@@ -117,7 +135,8 @@ export class ToyTown3DLayer implements CustomLayerInterface {
 
   render(_gl: GL, options: CustomRenderMethodInput) {
     if (!this.visible || !this.renderer || !this.map || this.map.getZoom() < 13.5) return;
-    const scale = toyTownScaleForZoom(this.map.getZoom());
+    const pitch = typeof this.map.getPitch === 'function' ? this.map.getPitch() : PITCH_TOY_FULL;
+    const scale = toyTownScaleForZoom(this.map.getZoom()) * toyTownScaleForPitch(pitch);
     if (scale <= 0.001) return;
     if (this.dirty) {
       this.clearModels();
