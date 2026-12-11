@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,10 +19,11 @@ import {
   addDays,
   closesAt,
   haversineM,
-  isOpenAt,
   normalizeHours,
   pointToPolylineM,
   taipeiDay,
+  taipeiMinute,
+  taipeiWeekday,
   walkMinutes,
   type HoursInterval,
   type LatLng,
@@ -170,6 +172,16 @@ function row(sql: string, ...params: Array<string | number | null>): DbRow {
 
 function mod(value: number, modulus: number): number {
   return ((value % modulus) + modulus) % modulus;
+}
+
+/** Streaming whole-table digest for the determinism checks (11k-row tables). */
+function tableDigest(h: DbHandle, table: string): string {
+  const hash = createHash('sha256');
+  for (const row of h.sqlite.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).iterate()) {
+    hash.update(JSON.stringify(row));
+    hash.update('\n');
+  }
+  return hash.digest('hex');
 }
 
 /** Naive open bitmap, built independently of the hours module. */
@@ -481,25 +493,32 @@ describe('seedMock history', () => {
     const today = taipeiDay(NOW);
     const windowStart = addDays(today, -179);
     const perPersonaDay = new Map<string, number>();
+    // One violation count instead of ~10 expects per visit over 11k visits.
+    let failures = 0;
+    const examples: string[] = [];
     for (const visit of visits) {
-      expect(num(visit['is_mock'])).toBe(1);
-      expect(str(visit['status'])).toBe('counted');
       const visitDay = str(visit['visit_day']);
       const arrivedAt = num(visit['arrived_at']);
       const countedAt = num(visit['counted_at']);
-      expect(visitDay).toBe(taipeiDay(arrivedAt));
-      expect(visitDay >= windowStart).toBe(true);
-      expect(visitDay <= today).toBe(true);
-      expect(arrivedAt + DWELL_MS).toBeLessThanOrEqual(countedAt);
-      expect(countedAt).toBeLessThanOrEqual(NOW);
       const comment = maybeStr(visit['comment']);
-      if (comment !== null) expect(comment.length).toBeLessThanOrEqual(30);
+      const ok =
+        num(visit['is_mock']) === 1 &&
+        str(visit['status']) === 'counted' &&
+        visitDay === taipeiDay(arrivedAt) &&
+        visitDay >= windowStart &&
+        visitDay <= today &&
+        arrivedAt + DWELL_MS <= countedAt &&
+        countedAt <= NOW &&
+        (comment === null || comment.length <= 30);
+      if (!ok) {
+        failures += 1;
+        if (examples.length < 3) examples.push(str(visit['id']));
+      }
       const key = `${str(visit['user_id'])}|${visitDay}`;
       perPersonaDay.set(key, (perPersonaDay.get(key) ?? 0) + 1);
     }
-    for (const count of perPersonaDay.values()) {
-      expect(count).toBeLessThanOrEqual(3);
-    }
+    expect(failures, `violating visits: ${examples.join(', ')}`).toBe(0);
+    expect(Math.max(0, ...perPersonaDay.values())).toBeLessThanOrEqual(3);
   });
 
   it('only stamps visits while the place is open', () => {
@@ -514,12 +533,24 @@ describe('seedMock history', () => {
       });
       byPlace.set(placeId, list);
     }
-    for (const visit of rows('SELECT place_id, arrived_at FROM visits')) {
-      const hours = byPlace.get(str(visit['place_id']));
-      expect(hours).toBeDefined();
-      if (hours === undefined) continue;
-      expect(isOpenAt(hours, num(visit['arrived_at']))).toBe(true);
+    // One naive open bitmap per place, then a lookup per visit, instead of
+    // isOpenAt (which rebuilds week info) on every one of the 11k visits. A
+    // place with no hours rows has no bitmap and counts as a failure.
+    const bitmaps = new Map<string, Uint8Array>();
+    for (const [placeId, hours] of byPlace) bitmaps.set(placeId, openBitmap(hours));
+    let failures = 0;
+    const examples: string[] = [];
+    for (const visit of rows('SELECT id, place_id, arrived_at FROM visits')) {
+      const bitmap = bitmaps.get(str(visit['place_id']));
+      const at = num(visit['arrived_at']);
+      const open =
+        bitmap !== undefined && bitmap[taipeiWeekday(at) * 1440 + taipeiMinute(at)] === 1;
+      if (!open) {
+        failures += 1;
+        if (examples.length < 3) examples.push(str(visit['id']));
+      }
     }
+    expect(failures, `visits stamped while closed: ${examples.join(', ')}`).toBe(0);
   });
 
   it('reproduces the seven v5 places’ visitor counts and revisit rates', () => {
@@ -618,9 +649,7 @@ describe('seedMock determinism', () => {
       const sourceTables = tableNames(db().sqlite);
       expect(tableNames(other.sqlite)).toEqual(sourceTables);
       for (const table of sourceTables) {
-        const left = all(db().sqlite, `SELECT * FROM "${table}" ORDER BY rowid`);
-        const right = all(other.sqlite, `SELECT * FROM "${table}" ORDER BY rowid`);
-        expect(right).toEqual(left);
+        expect(tableDigest(other, table), table).toBe(tableDigest(db(), table));
       }
     } finally {
       other.close();
@@ -632,9 +661,7 @@ describe('seedMock determinism', () => {
     try {
       seedBase(other);
       seedMock(other, { now: NOW, seed: MOCK_SEED + 1 });
-      const left = all(db().sqlite, 'SELECT * FROM visits ORDER BY rowid');
-      const right = all(other.sqlite, 'SELECT * FROM visits ORDER BY rowid');
-      expect(right).not.toEqual(left);
+      expect(tableDigest(other, 'visits')).not.toBe(tableDigest(db(), 'visits'));
     } finally {
       other.close();
     }

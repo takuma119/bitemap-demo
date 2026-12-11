@@ -34,9 +34,11 @@ import {
 
 const DAY = '2026-12-08';
 const MORNING = Date.parse(`${DAY}T09:00:00+08:00`);
-const MORNING_END = Date.parse(`${DAY}T13:00:00+08:00`);
+const MORNING_END = Date.parse(`${DAY}T10:30:00+08:00`);
 const NIGHT_START = Date.parse('2026-12-07T22:30:00+08:00');
 const NIGHT_END = Date.parse('2026-12-08T07:30:00+08:00');
+/** Tick step for the walking-speed window: 30 s still resolves 5–30 min pauses. */
+const WALK_STEP_MS = 30_000;
 
 let h: DbHandle;
 let strangerIds: string[];
@@ -96,7 +98,7 @@ describe('§20.3 movement', () => {
     restores.push(() => cap.restore());
 
     await bootDriver(rig);
-    await tickFor(rig, NOW, NOW + 2 * 60_000, 1_000);
+    await tickFor(rig, NOW, NOW + 2 * 60_000, MOCK_FIX_INTERVAL_MS);
 
     expect(cap.fixes.length).toBeGreaterThan(0);
     const strangerSet = new Set(strangerIds);
@@ -114,8 +116,10 @@ describe('§20.3 movement', () => {
     restores.push(() => cap.restore());
 
     await bootDriver(rig);
-    await tickFor(rig, NOW, NOW + 5 * 60_000, 1_000);
+    // 1 s ticks over 2 minutes: sub-interval ticks must not record a second fix.
+    await tickFor(rig, NOW, NOW + 2 * 60_000, 1_000);
 
+    expect(cap.fixes.length).toBeGreaterThan(0);
     for (const fixes of byUser(cap.fixes).values()) {
       for (let index = 1; index < fixes.length; index += 1) {
         const previous = fixes[index - 1]!;
@@ -133,7 +137,7 @@ describe('§20.3 movement', () => {
     restores.push(() => cap.restore());
 
     await bootDriver(rig);
-    await tickFor(rig, MORNING, MORNING_END, 5_000);
+    await tickFor(rig, MORNING, MORNING_END, WALK_STEP_MS);
 
     const fixes = inWindow(cap.fixes, MORNING, MORNING_END);
     expect(fixes.length).toBeGreaterThanOrEqual(strangerIds.length);
@@ -174,13 +178,18 @@ describe('§20.3 movement', () => {
         .filter((run) => run.duration > 0);
 
       expect(pauses.length).toBeGreaterThanOrEqual(1);
+      // Sampled at WALK_STEP_MS, a measured pause can lose up to one step at
+      // each end (first/last fix inside the true pause); allow for that.
       expect(
-        pauses.some((pause) => pause.duration >= MOCK_PAUSE_MIN_MS - 2 * MOCK_FIX_INTERVAL_MS),
+        pauses.some(
+          (pause) =>
+            pause.duration >= MOCK_PAUSE_MIN_MS - 2 * WALK_STEP_MS - 2 * MOCK_FIX_INTERVAL_MS,
+        ),
       ).toBe(true);
       for (const pause of pauses) {
         const touchesEdge =
-          pause.first.receivedAt <= MORNING + MOCK_FIX_INTERVAL_MS ||
-          pause.last.receivedAt >= MORNING_END - MOCK_FIX_INTERVAL_MS;
+          pause.first.receivedAt <= MORNING + WALK_STEP_MS + MOCK_FIX_INTERVAL_MS ||
+          pause.last.receivedAt >= MORNING_END - WALK_STEP_MS - MOCK_FIX_INTERVAL_MS;
         if (touchesEdge) continue;
         expect(pause.duration).toBeLessThanOrEqual(MOCK_PAUSE_MAX_MS + 10_000);
       }
@@ -198,19 +207,26 @@ describe('§20.3 movement', () => {
 
     await bootDriver(rig);
     const samples: number[] = [];
-    await tickFor(rig, NIGHT_START, NIGHT_END, 30_000, async (at) => {
-      if (at % 60_000 !== 0) return;
+    const sampleNight = async (at: number): Promise<void> => {
       const minute = taipeiMinute(at);
       const night = minute >= 23 * 60 || minute < 7 * 60;
-      if (!night || minute % 10 !== 0) return;
+      if (!night) return;
       samples.push(at);
       expect((await enterFix(rig, cookie)).statusCode).toBe(200);
       const snap = await snapshot(rig, cookie);
       expect(snap.ghosts).toHaveLength(0);
-    });
+    };
+    // Fine steps around the 23:00 / 07:00 boundaries, coarse steps deep in
+    // the night: the window logic only changes at those boundaries.
+    const eveningEnd = NIGHT_START + 35 * 60_000;
+    const morningStart = Date.parse('2026-12-08T06:55:00+08:00');
+    await tickFor(rig, NIGHT_START, eveningEnd, 60_000, sampleNight);
+    await tickFor(rig, eveningEnd, morningStart, 30 * 60_000, sampleNight);
+    await tickFor(rig, morningStart, NIGHT_END, 60_000, sampleNight);
 
-    // 23:00–23:50 (6) and 00:00–06:50 (42): 48 ten-minute samples, none with a ghost.
-    expect(samples.length).toBe(48);
+    // Night samples: 23:00–23:05 (6) + every 30 min through the night (15)
+    // + 06:56–06:59 (4) = 25, none with a ghost.
+    expect(samples.length).toBe(25);
 
     const strangerSet = new Set(strangerIds);
     for (const fix of cap.fixes) {
@@ -230,7 +246,7 @@ describe('§20.3 movement', () => {
     const first = await snapshot(rig, cookie);
     expect(first.ghosts.length).toBeGreaterThanOrEqual(5);
 
-    await tickFor(rig, NOW, NOW + 11 * 60_000, 1_000);
+    await tickFor(rig, NOW, NOW + 11 * 60_000, WALK_STEP_MS);
     const second = await snapshot(rig, cookie);
     expect(second.ghosts.length).toBeGreaterThanOrEqual(5);
     rig.app.mockDriver!.stop();
@@ -242,13 +258,13 @@ describe('§20.3 movement', () => {
       const rigA = newRig(NOW);
       const capA = capturePresence(rigA.clock);
       await bootDriver(rigA);
-      await tickFor(rigA, NOW, NOW + 3 * 60_000, 1_000);
+      await tickFor(rigA, NOW, NOW + 3 * 60_000, MOCK_FIX_INTERVAL_MS);
       capA.restore();
 
       const rigB = makeDriverApp(other, NOW);
       const capB = capturePresence(rigB.clock);
       await bootDriver(rigB);
-      await tickFor(rigB, NOW, NOW + 3 * 60_000, 1_000);
+      await tickFor(rigB, NOW, NOW + 3 * 60_000, MOCK_FIX_INTERVAL_MS);
       capB.restore();
 
       const sequence = (fixes: readonly RecordedFix[]) => {
@@ -273,7 +289,7 @@ describe('§20.3 movement', () => {
     const rigA = newRig(NOW);
     const capA = capturePresence(rigA.clock);
     await bootDriver(rigA);
-    await tickFor(rigA, NOW, target, 5_000);
+    await tickFor(rigA, NOW, target, WALK_STEP_MS);
     capA.restore();
     const latestA = new Map<string, RecordedFix>();
     for (const fix of capA.fixes) latestA.set(fix.userId, fix);

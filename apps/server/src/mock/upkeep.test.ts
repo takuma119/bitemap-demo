@@ -14,7 +14,7 @@ import {
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { createTestDb, type DbHandle } from '../db';
-import { createUserWithProfile } from '../db/test-fixtures';
+import { createUserWithProfile, insertRow, validRow } from '../db/test-fixtures';
 import { createRuntimeIds } from '../ids';
 import { createJobRunner } from '../jobs/runner';
 import { PresenceStore } from '../presence/store';
@@ -85,26 +85,156 @@ describe('nightly mock upkeep (WP5.7)', () => {
     return { h, townId: town.id };
   }
 
+  /**
+   * Minimal hand-built world for the upkeep unit invariants: `runMockUpkeep`
+   * reads only `mock_personas`, `places`/`place_hours` and `visits`, so four
+   * fixed personas (incl. an overnight-wrap and a stranger) and four places
+   * (one lunch-only) cover the same branches as the full seed at a fraction
+   * of the cost. Ids are fixed literals so two worlds are byte-identical.
+   */
+  function makeMinimalWorld(): DbHandle {
+    const h = createTestDb();
+    handles.push(h);
+    const personas = [
+      {
+        id: '01800000-0000-7000-8000-0000000000a1',
+        phone: '+886900000001',
+        kind: 'friend',
+        habits: {
+          visitsPerWeek: 7,
+          loyalty: 0.8,
+          activeHours: [540, 1200] as [number, number],
+          cuisineWeights: { ramen: 3 },
+        },
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000a2',
+        phone: '+886900000002',
+        kind: 'history',
+        habits: {
+          visitsPerWeek: 7,
+          loyalty: 0.3,
+          activeHours: [480, 1320] as [number, number],
+          cuisineWeights: {},
+        },
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000a3',
+        phone: '+886900000003',
+        kind: 'history',
+        habits: {
+          visitsPerWeek: 7,
+          loyalty: 0.5,
+          activeHours: [1080, 360] as [number, number],
+          cuisineWeights: { bento: 2 },
+        },
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000a4',
+        phone: '+886900000004',
+        kind: 'stranger',
+        habits: {
+          visitsPerWeek: 7,
+          loyalty: 0.5,
+          activeHours: [540, 1200] as [number, number],
+          cuisineWeights: {},
+        },
+      },
+    ];
+    for (const persona of personas) {
+      insertRow(h.sqlite, 'users', {
+        ...validRow('users', { userId: persona.id, phone: persona.phone }),
+        is_mock: 1,
+      });
+      insertRow(h.sqlite, 'mock_personas', {
+        ...validRow('mock_personas', { userId: persona.id }),
+        kind: persona.kind,
+        habits: JSON.stringify(persona.habits),
+      });
+    }
+    const places = [
+      {
+        id: '01800000-0000-7000-8000-0000000000b1',
+        name: '最小拉麵',
+        category: 'ramen',
+        openMin: 420,
+        closeMin: 1380,
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000b2',
+        name: '最小便當',
+        category: 'bento',
+        openMin: 420,
+        closeMin: 1380,
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000b3',
+        name: '最小咖哩',
+        category: 'curry',
+        openMin: 420,
+        closeMin: 1380,
+      },
+      {
+        id: '01800000-0000-7000-8000-0000000000b4',
+        name: '最小午餐',
+        category: 'noodles',
+        openMin: 600,
+        closeMin: 840,
+      },
+    ];
+    for (const place of places) {
+      insertRow(h.sqlite, 'places', {
+        ...validRow('places', { placeId: place.id }),
+        name: place.name,
+        category: place.category,
+        search_name: place.name,
+      });
+      for (let weekday = 0; weekday < 7; weekday += 1) {
+        insertRow(h.sqlite, 'place_hours', {
+          ...validRow('place_hours', { placeId: place.id }),
+          weekday,
+          open_min: place.openMin,
+          close_min: place.closeMin,
+        });
+      }
+    }
+    // One prior counted mock visit on the seed day: anchors the last-day
+    // backfill arithmetic and gives the friend persona a known place.
+    const anchorDay = taipeiDay(SEED_NOW);
+    const arrivedAt = taipeiTimeAt(anchorDay, 720);
+    insertRow(h.sqlite, 'visits', {
+      ...validRow('visits', { userId: personas[0]!.id, placeId: places[0]!.id }),
+      id: '01800000-0000-7000-8000-0000000000c1',
+      visit_day: anchorDay,
+      arrived_at: arrivedAt,
+      pressed_at: arrivedAt,
+      counted_at: arrivedAt + DWELL_MS,
+      is_mock: 1,
+      created_at: arrivedAt,
+    });
+    return h;
+  }
+
   afterAll(() => {
     for (const h of handles) h.close();
   });
 
   it('determinism: two fresh worlds with the same seed and now produce identical upkeep rows', () => {
-    const w1 = makeSeededWorld(SEED_NOW);
-    const w2 = makeSeededWorld(SEED_NOW);
+    const w1 = makeMinimalWorld();
+    const w2 = makeMinimalWorld();
     const upkeepNow = taipeiTimeAt(addDays(taipeiDay(SEED_NOW), 3), 4 * 60 + 30);
 
-    const r1 = runMockUpkeep(w1.h, { now: upkeepNow, seed: MOCK_SEED });
-    const r2 = runMockUpkeep(w2.h, { now: upkeepNow, seed: MOCK_SEED });
+    const r1 = runMockUpkeep(w1, { now: upkeepNow, seed: MOCK_SEED });
+    const r2 = runMockUpkeep(w2, { now: upkeepNow, seed: MOCK_SEED });
 
     expect(r1).toEqual(r2);
     expect(r1.visits).toBeGreaterThan(0);
     const firstFillDay = r1.days[0]!;
-    expect(readVisitsAfter(w1.h, firstFillDay)).toEqual(readVisitsAfter(w2.h, firstFillDay));
+    expect(readVisitsAfter(w1, firstFillDay)).toEqual(readVisitsAfter(w2, firstFillDay));
   });
 
   it('idempotency: running upkeep a second time at the same now adds 0 visits', () => {
-    const { h } = makeSeededWorld(SEED_NOW);
+    const h = makeMinimalWorld();
     const upkeepNow = taipeiTimeAt(addDays(taipeiDay(SEED_NOW), 2), 4 * 60 + 30);
 
     const first = runMockUpkeep(h, { now: upkeepNow, seed: MOCK_SEED });
@@ -115,7 +245,7 @@ describe('nightly mock upkeep (WP5.7)', () => {
   });
 
   it('invariants: every new visit satisfies day range, hours, activeHours, uniqueness, and persona kind', () => {
-    const { h } = makeSeededWorld(SEED_NOW);
+    const h = makeMinimalWorld();
     // Add a real user to verify upkeep never generates visits for real users.
     const realUserId = createRuntimeIds(fixedClock(SEED_NOW)).next();
     createUserWithProfile(h.sqlite, { id: realUserId, phone_e164: '+886944440001' });
@@ -216,7 +346,7 @@ describe('nightly mock upkeep (WP5.7)', () => {
   });
 
   it('backfill cap: last mock visit 12 days ago fills only the last MOCK_UPKEEP_MAX_BACKFILL_DAYS days', () => {
-    const { h } = makeSeededWorld(SEED_NOW);
+    const h = makeMinimalWorld();
     const upkeepNow = taipeiTimeAt(addDays(taipeiDay(SEED_NOW), 12), 4 * 60 + 30);
     const yesterday = addDays(taipeiDay(upkeepNow), -1);
 
@@ -226,16 +356,17 @@ describe('nightly mock upkeep (WP5.7)', () => {
     expect(res.days[res.days.length - 1]).toBe(yesterday);
   });
 
-  it('acceptance: 10 days of upkeep keeps rank.places(hot) >= 5, while control without upkeep drops to 0', async () => {
+  it('acceptance: upkeep through day 10 keeps rank.places(hot) >= 5, while control without upkeep drops to 0', async () => {
     const withUpkeep = makeSeededWorld(SEED_NOW);
     const control = makeSeededWorld(SEED_NOW);
 
-    let day10Now = SEED_NOW;
-    for (let d = 1; d <= 10; d += 1) {
-      day10Now = taipeiTimeAt(addDays(taipeiDay(SEED_NOW), d), 4 * 60 + 30);
-      runMockUpkeep(withUpkeep.h, { now: day10Now, seed: MOCK_SEED });
-      recomputeTownStats(withUpkeep.h, withUpkeep.townId, day10Now, { includeMock: true });
-    }
+    // One upkeep call at day 10 backfills the capped window ending
+    // yesterday; the assertion is on the day-10 endpoint (with upkeep the
+    // 7-day hot window stays populated, without it the seed history has
+    // aged out), so the nightly cadence need not be replayed day by day.
+    const day10Now = taipeiTimeAt(addDays(taipeiDay(SEED_NOW), 10), 4 * 60 + 30);
+    runMockUpkeep(withUpkeep.h, { now: day10Now, seed: MOCK_SEED });
+    recomputeTownStats(withUpkeep.h, withUpkeep.townId, day10Now, { includeMock: true });
     recomputeTownStats(control.h, control.townId, day10Now, { includeMock: true });
 
     const hotWithUpkeep = await makePublicCaller(withUpkeep.h, fixedClock(day10Now)).rank.places({

@@ -4,7 +4,8 @@
  * friend gets one reply per burst; a friend request to a persona is accepted
  * after 10–30 s only for mock friends or when a DM exists. Every delay is
  * divided by 16 for a ×16 user, every trigger yields exactly one `mock.react`
- * job, and restarts never duplicate an effect.
+ * job, and restarts never duplicate an effect. The core scenarios run at ×16;
+ * one dedicated test verifies the ×1 unscaled window against the ÷16 window.
  */
 import {
   MOCK_DM_REPLY_MAX_MS,
@@ -42,8 +43,6 @@ import {
   snapshot,
   type DriverRig,
 } from './driver-rig.fixture';
-
-const SPEEDS = [1, 16] as const;
 
 interface ReactionRig {
   rig: DriverRig;
@@ -142,6 +141,20 @@ function expectWindow(elapsed: number, minMs: number, maxMs: number, step: numbe
   expect(elapsed).toBeLessThanOrEqual(maxMs / speed + step);
 }
 
+/**
+ * Advances `silenceMs` of simulated time in coarse steps. A due reaction job
+ * fires on the first tick at or after its `run_at`, so any spurious job
+ * scheduled inside the window still executes (and is caught by the caller's
+ * count assertion) without ticking every 100 ms.
+ */
+async function tickSilence(rig: DriverRig, silenceMs: number): Promise<void> {
+  const coarseStep = 5_000;
+  for (let elapsed = 0; elapsed < silenceMs; elapsed += coarseStep) {
+    rig.clock.advance(coarseStep);
+    await rig.app.mockDriver!.tick();
+  }
+}
+
 interface Wave {
   personaId: string;
   requestAt: number;
@@ -170,7 +183,8 @@ async function sendWave(r: ReactionRig): Promise<Wave> {
   return { personaId: str(created['to_user_id']), requestAt, body, conversationId: null };
 }
 
-describe.each(SPEEDS)('§20.3 reactions at ×%i', (speed) => {
+describe('§20.3 reactions at ×16', () => {
+  const speed = 16 as const;
   const step = stepMs(speed);
 
   it('accepts a wave within 30–90 s (÷speed) with one reply and publishes events', async () => {
@@ -257,11 +271,7 @@ describe.each(SPEEDS)('§20.3 reactions at ×%i', (speed) => {
         clientId: randomUUID(),
       });
     }
-    const silenceMs = (10 * 60_000) / speed;
-    for (let elapsed = 0; elapsed < silenceMs; elapsed += step) {
-      r.rig.clock.advance(step);
-      await r.rig.app.mockDriver!.tick();
-    }
+    await tickSilence(r.rig, (10 * 60_000) / speed);
     expect(countPersonaMessages(h, conversationId, wave.personaId)).toBe(
       baseline + MOCK_STRANGER_EXTRA_LINES,
     );
@@ -371,11 +381,7 @@ describe.each(SPEEDS)('§20.3 reactions at ×%i', (speed) => {
     });
     expect(requested.status).toBe('requested');
 
-    const silenceMs = (10 * 60_000) / speed;
-    for (let elapsed = 0; elapsed < silenceMs; elapsed += step) {
-      r.rig.clock.advance(step);
-      await r.rig.app.mockDriver!.tick();
-    }
+    await tickSilence(r.rig, (10 * 60_000) / speed);
     expect(friendshipCount(r.userId, stranger.userId)).toBe(0);
     expect(pendingFriendRequests(r.userId, stranger.userId)).toBe(1);
     expect(reactJobs(h)).toHaveLength(0);
@@ -449,6 +455,41 @@ describe.each(SPEEDS)('§20.3 reactions at ×%i', (speed) => {
   }, 60_000);
 });
 
+describe('§20.3 clock-speed scaling', () => {
+  it('uses the unscaled DM reply window at ×1 and the ÷16 window at ×16', async () => {
+    for (const speed of [1, 16] as const) {
+      const r = await reactionRig(speed);
+      deleteJobs(h);
+      const azhe = personaByHandle(h, 'azhe');
+      const { conversationId } = await mutate<{ conversationId: string }>(
+        r.rig,
+        r.cookie,
+        'conversations.openDm',
+        { userId: azhe.userId },
+      );
+      const body = '晚餐吃什麼？';
+      await mutate(r.rig, r.cookie, 'conversations.send', {
+        conversationId,
+        body,
+        clientId: randomUUID(),
+      });
+      const step = stepMs(speed);
+      const result = await stepUntil(
+        r.rig,
+        step,
+        MOCK_DM_REPLY_MAX_MS,
+        () => countPersonaMessages(h, conversationId, azhe.userId) > 0,
+      );
+      expect(result.ok, `no DM reply at ×${speed} within MOCK_DM_REPLY_MAX_MS`).toBe(true);
+      expectWindow(result.elapsed, MOCK_DM_REPLY_MIN_MS, MOCK_DM_REPLY_MAX_MS, step, speed);
+      expect(countPersonaMessages(h, conversationId, azhe.userId)).toBe(1);
+      const reply = newestPersonaMessage(h, conversationId, azhe.userId);
+      expect(reply).not.toBeNull();
+      expect(reply).not.toBe(body);
+    }
+  }, 60_000);
+});
+
 describe('§20.3 ignored triggers', () => {
   it('ignores a message request sent by a mock persona to another persona', async () => {
     const rig = newRig(NOW);
@@ -463,10 +504,7 @@ describe('§20.3 ignored triggers', () => {
       createdAt: NOW,
     });
 
-    for (let step = 0; step < 120; step += 1) {
-      rig.clock.advance(1_000);
-      await rig.app.mockDriver!.tick();
-    }
+    await tickSilence(rig, 120_000);
     expect(reactJobs(h)).toHaveLength(0);
     // The request itself is untouched; the driver simply never reacts.
     expect(activeRequests(stranger.userId, friend.userId)).toBe(1);

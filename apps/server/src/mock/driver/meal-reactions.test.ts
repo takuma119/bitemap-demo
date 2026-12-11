@@ -70,11 +70,25 @@ afterAll(() => {
   if (h.sqlite.open) h.close();
 });
 
+let sharedRig: DriverRig | null = null;
+
 async function setupRig(
   speed: 1 | 16,
   opts: { mockWorld?: boolean; mockVisible?: boolean; startMs?: number } = {},
 ): Promise<{ rig: DriverRig; userId: string; cookie: string }> {
-  const rig = makeDriverApp(h, opts.startMs ?? NOW, { mockWorld: opts.mockWorld });
+  // One shared rig for the whole file (fresh user per test via onboard):
+  // building the app and booting the driver per test dominated the runtime.
+  // Tests delete jobs after setup and key every assertion by meal/job key,
+  // so the shared clock/DB accumulation does not leak between tests.
+  let rig: DriverRig;
+  if (opts.mockWorld === false) {
+    rig = makeDriverApp(h, opts.startMs ?? NOW, { mockWorld: false });
+  } else {
+    if (sharedRig === null) {
+      sharedRig = makeDriverApp(h, opts.startMs ?? NOW);
+    }
+    rig = sharedRig;
+  }
   const { userId, cookie } = await onboard(rig, {
     clockSpeed: speed,
     mockVisible: opts.mockVisible,
@@ -273,7 +287,10 @@ describe('A. Invite → join (§20.3)', () => {
 });
 
 describe('B. Open-table approval (§20.3)', () => {
-  describe.each(SPEEDS)('at ×%i', (speed) => {
+  // Delay windows scale by one uniform ÷speed mechanism (see A, kept at
+  // both speeds); B–D run at ×16 only.
+  describe('at ×16', () => {
+    const speed = 16 as const;
     it('approves a join request on the starter 害羞的蛋餅 table within MOCK_APPROVAL_MIN..MAX (÷speed)', async () => {
       const { rig, userId, cookie } = await setupRig(speed);
       deleteJobs(h);
@@ -355,7 +372,8 @@ describe('B. Open-table approval (§20.3)', () => {
 });
 
 describe('C. Persona swipes (§20.3)', () => {
-  describe.each(SPEEDS)('at ×%i', (speed) => {
+  describe('at ×16', () => {
+    const speed = 16 as const;
     it('swipes every round-1 candidate matching personaDeckLikes within MOCK_DECK_FINISH_MIN..MAX (÷speed)', async () => {
       const { rig, cookie } = await setupRig(speed);
       deleteJobs(h);
@@ -463,7 +481,8 @@ describe('C. Persona swipes (§20.3)', () => {
 });
 
 describe('D. Meal-chat reply (§20.3)', () => {
-  describe.each(SPEEDS)('at ×%i', (speed) => {
+  describe('at ×16', () => {
+    const speed = 16 as const;
     it('earliest-joined persona replies once from MEAL_CHAT_REPLIES within MOCK_DM_REPLY_MIN..MAX (÷speed), then stays quiet', async () => {
       const { rig, userId, cookie } = await setupRig(speed);
       deleteJobs(h);

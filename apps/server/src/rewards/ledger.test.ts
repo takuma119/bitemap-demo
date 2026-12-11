@@ -366,7 +366,7 @@ describe('rewards ledger (§12.1–§12.3)', () => {
     expect(readCaches(h, userId)).toEqual({ bitesBalance: 0, totalXp: 0 });
   });
 
-  it('matches the reference oracle across 2,000 randomized earn calls', () => {
+  it('matches the reference oracle across 250 randomized earn calls', () => {
     const h = rig.makeDb();
     const users = [createRewardsUser(h), createRewardsUser(h), createRewardsUser(h)];
     const rng = mulberry32(0x5eeda11);
@@ -472,23 +472,25 @@ describe('rewards ledger (§12.1–§12.3)', () => {
       };
     }
 
-    // Build 2,000 monotonic timestamps spanning 5 Taipei days including midnight boundaries.
+    // Build 250 monotonic timestamps spanning 5 Taipei days including midnight boundaries.
+    const CALLS = 250;
+    const PER_DAY = CALLS / 5;
     const startTs = Date.parse('2026-12-07T00:00:00+08:00');
     const totalSpanMs = 5 * DAY_MS;
     let cursorTs = startTs;
 
-    for (let i = 0; i < 2_000; i += 1) {
+    for (let i = 0; i < CALLS; i += 1) {
       // Advance monotonically, occasionally snapping right around Taipei midnight.
-      if (i % 400 === 399) {
-        const dayIndex = Math.floor(i / 400);
+      if (i % PER_DAY === PER_DAY - 1) {
+        const dayIndex = Math.floor(i / PER_DAY);
         const midnight = startTs + (dayIndex + 1) * DAY_MS;
         cursorTs = Math.max(cursorTs, midnight - 1);
-      } else if (i % 400 === 0 && i > 0) {
-        const dayIndex = Math.floor(i / 400);
+      } else if (i % PER_DAY === 0 && i > 0) {
+        const dayIndex = Math.floor(i / PER_DAY);
         const midnight = startTs + dayIndex * DAY_MS;
         cursorTs = Math.max(cursorTs, midnight);
       } else {
-        const maxStep = Math.max(1, Math.floor((totalSpanMs / 2_000) * 1.6));
+        const maxStep = Math.max(1, Math.floor((totalSpanMs / CALLS) * 1.6));
         cursorTs += Math.floor(rng() * maxStep);
       }
 

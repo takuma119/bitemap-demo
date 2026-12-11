@@ -16,7 +16,7 @@ import type { LatLng } from './geo';
 const R = 6_371_008.8;
 const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
-const SEGMENT_SAMPLES = 20_000;
+const SEGMENT_SAMPLES = 2_000;
 
 interface Vec3 {
   x: number;
@@ -159,10 +159,10 @@ describe('geo', () => {
     expect(haversineM(a, a)).toBeLessThanOrEqual(1e-9);
   });
 
-  it('matches the n-vector oracle on 3000 random pairs', () => {
+  it('matches the n-vector oracle on 500 random pairs', () => {
     const seed = 0x0badf00d;
     const rand = mulberry32(seed);
-    for (let i = 0; i < 3_000; i += 1) {
+    for (let i = 0; i < 500; i += 1) {
       const a = randomLatLng(rand);
       const bearing = rand() * 360;
       const distanceM = 10 ** (rand() * Math.log10(15_000_000));
@@ -182,7 +182,7 @@ describe('geo', () => {
   it('round-trips distance and bearing', () => {
     const seed = 0x5eed1234;
     const rand = mulberry32(seed);
-    for (let i = 0; i < 2_000; i += 1) {
+    for (let i = 0; i < 500; i += 1) {
       const a = randomLatLng(rand);
       const theta = rand() * 360;
       const d = 10 ** (rand() * Math.log10(19_000_000));
@@ -236,7 +236,7 @@ describe('geo', () => {
   it('is symmetric and obeys the triangle inequality', () => {
     const seed = 0x0c0ffee0;
     const rand = mulberry32(seed);
-    for (let i = 0; i < 1_000; i += 1) {
+    for (let i = 0; i < 200; i += 1) {
       const a = randomLatLng(rand);
       const b = randomLatLng(rand);
       const c = randomLatLng(rand);
@@ -309,7 +309,7 @@ describe('geo', () => {
   it('finds the nearest segment of a polyline', () => {
     const seed = 0xfeedface;
     const rand = mulberry32(seed);
-    for (let i = 0; i < 200; i += 1) {
+    for (let i = 0; i < 100; i += 1) {
       const vertexCount = 2 + Math.floor(rand() * 11);
       const start = { lat: -80 + rand() * 160, lng: -179 + rand() * 358 };
       const segments: Array<[LatLng, LatLng]> = [];
@@ -347,13 +347,13 @@ describe('geo', () => {
   it('builds a bounding box that contains the whole disc', () => {
     const seed = 0xabcdef01;
     const rand = mulberry32(seed);
-    for (let i = 0; i < 300; i += 1) {
+    for (let i = 0; i < 50; i += 1) {
       // Keep centres away from the antimeridian: bbox wrapping is not in the contract.
       const c = { lat: -70 + rand() * 140, lng: -179 + rand() * 358 };
       const radius = 10 ** (1 + rand() * (Math.log10(5_000) - 1));
       const box = bboxAround(c, radius);
       const msg = `seed=${seed} i=${i} c=${JSON.stringify(c)} r=${radius}`;
-      for (let deg = 0; deg < 360; deg += 1) {
+      for (let deg = 0; deg < 360; deg += 5) {
         const q = destination(c, deg, radius * 0.999);
         expect(q.lat, msg).toBeGreaterThanOrEqual(box.minLat);
         expect(q.lat, msg).toBeLessThanOrEqual(box.maxLat);

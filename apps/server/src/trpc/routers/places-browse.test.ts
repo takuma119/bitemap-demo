@@ -57,6 +57,23 @@ function newDb(opts: { mock?: boolean; now?: number } = {}): DbHandle {
   return h;
 }
 
+let sharedMock: DbHandle | undefined;
+
+/**
+ * The one seeded mock world shared by every read-only describe (seeding it
+ * costs seconds; read-only tests must not each pay for a fresh copy).
+ * Mutating tests keep their own isolated `newDb` handles.
+ */
+function sharedMockDb(): DbHandle {
+  if (sharedMock === undefined) {
+    sharedMock = createTestDb();
+    seedBase(sharedMock);
+    seedMock(sharedMock, { now: MON_NOW, seed: MOCK_SEED });
+    handles.push(sharedMock);
+  }
+  return sharedMock;
+}
+
 function callerFor(h: DbHandle, userId: string | null, now: number) {
   const clock = createFakeClock(now);
   const ctx: Context = {
@@ -453,7 +470,7 @@ async function pageIds(
 // ---------------------------------------------------------------------------
 
 describe('places.nearby §15.1 filters', () => {
-  const h = newDb();
+  const h = sharedMockDb();
   const placeIds = (
     h.sqlite.prepare('SELECT id FROM places ORDER BY id').all() as Array<Record<string, string>>
   ).map((row) => row.id);
@@ -486,6 +503,10 @@ describe('places.nearby §15.1 filters', () => {
     }
   }
 
+  // Reference rows load once: the votes above are the only writes to the
+  // shared seeded world, and the other read-only describes never write.
+  const ref = loadRefPlaces(h);
+
   const instants = [MON_NOW, FRI_NOW, SUN_NOW];
   const filterCases: Array<[string, PlaceFilters]> = [
     ['none', {}],
@@ -505,14 +526,15 @@ describe('places.nearby §15.1 filters', () => {
   for (const now of instants) {
     it(`matches the reference order at ${taipeiDay(now)} ${formatHHMM(taipeiMinute(now))}`, async () => {
       const caller = callerFor(h, null, now);
-      const ref = loadRefPlaces(h);
       for (const [label, filters] of filterCases) {
         const expected = refOrdered(ref, TOWN.center, 1500, filters, now).map((row) => row.id);
+        // Page at the schema maximum: every case still walks cursors when
+        // its result set exceeds one page, without 20 calls per case.
         const actual = await pageIds(caller, {
           lat: TOWN.center.lat,
           lng: TOWN.center.lng,
           radiusM: 1500,
-          limit: 7,
+          limit: 50,
           ...filters,
         });
         expect(actual, label).toEqual(expected);
@@ -724,15 +746,22 @@ function haversineDestination(
 
 describe('places.nearby pagination', () => {
   it('concatenates to the full reference order for limits 1, 3, 7, 20, 50 and never duplicates', async () => {
-    const h = newDb();
+    // A small synthetic world: cursor behaviour per limit does not need the
+    // seeded 140 places (full-world paging at limit 50 is covered by the
+    // §15.1 filters above, which walk the shared seeded world).
+    const h = newDb({ mock: false });
+    for (let i = 0; i < 13; i += 1) {
+      insertPlace(h, { lat: FAR.lat, lng: FAR.lng, score: (i % 3) - 1 });
+    }
     const caller = callerFor(h, null, MON_NOW);
     const ref = loadRefPlaces(h);
-    const expected = refOrdered(ref, TOWN.center, 1500, {}, MON_NOW).map((row) => row.id);
+    const expected = refOrdered(ref, FAR, 800, {}, MON_NOW).map((row) => row.id);
+    expect(expected).toHaveLength(13);
     for (const limit of [1, 3, 7, 20, 50]) {
       const ids = await pageIds(caller, {
-        lat: TOWN.center.lat,
-        lng: TOWN.center.lng,
-        radiusM: 1500,
+        lat: FAR.lat,
+        lng: FAR.lng,
+        radiusM: 800,
         limit,
       });
       expect(ids, `limit ${limit}`).toEqual(expected);
@@ -741,18 +770,21 @@ describe('places.nearby pagination', () => {
   });
 
   it('survives a place inserted between page 1 and page 2', async () => {
-    const h = newDb();
+    const h = newDb({ mock: false });
+    for (let i = 0; i < 10; i += 1) {
+      insertPlace(h, { lat: FAR.lat, lng: FAR.lng });
+    }
     const caller = callerFor(h, null, MON_NOW);
     const first = await caller.places.nearby({
-      lat: TOWN.center.lat,
-      lng: TOWN.center.lng,
-      radiusM: 1500,
-      limit: 7,
+      lat: FAR.lat,
+      lng: FAR.lng,
+      radiusM: 800,
+      limit: 3,
     });
     expect(first.nextCursor).not.toBeNull();
     const inserted = insertPlace(h, {
-      lat: TOWN.center.lat,
-      lng: TOWN.center.lng,
+      lat: FAR.lat,
+      lng: FAR.lng,
       score: -100,
       priceMax: 100,
     });
@@ -760,10 +792,10 @@ describe('places.nearby pagination', () => {
     let cursor: string | undefined = first.nextCursor ?? undefined;
     while (cursor !== undefined) {
       const page = await caller.places.nearby({
-        lat: TOWN.center.lat,
-        lng: TOWN.center.lng,
-        radiusM: 1500,
-        limit: 7,
+        lat: FAR.lat,
+        lng: FAR.lng,
+        radiusM: 800,
+        limit: 3,
         cursor,
       });
       ids.push(...page.items.map((item) => item.id));
@@ -772,12 +804,12 @@ describe('places.nearby pagination', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toContain(inserted);
     const ref = loadRefPlaces(h);
-    const expected = refOrdered(ref, TOWN.center, 1500, {}, MON_NOW).map((row) => row.id);
+    const expected = refOrdered(ref, FAR, 800, {}, MON_NOW).map((row) => row.id);
     expect(ids).toEqual(expected);
   });
 
   it('rejects a tampered cursor with BAD_REQUEST', async () => {
-    const h = newDb();
+    const h = newDb({ mock: false });
     const caller = callerFor(h, null, MON_NOW);
     await expect(
       caller.places.nearby({
@@ -803,7 +835,7 @@ describe('places.nearby pagination', () => {
 
 describe('places.forMap filters', () => {
   it('returns exactly the reference set for its town', async () => {
-    const h = newDb();
+    const h = sharedMockDb();
     const caller = callerFor(h, null, MON_NOW);
     const filters: PlaceFilters = { openNow: true, cuisines: ['ramen', 'curry'] };
     const result = await caller.places.forMap({ townId: 'cycu', filters });
@@ -1018,7 +1050,13 @@ function refColdScore(rating: number | null, ratingCount: number | null): number
   return rating * Math.log10(1 + ratingCount);
 }
 
-function refPicks(h: DbHandle, now: number) {
+interface RefPicksContext {
+  places: RefPickPlace[];
+  meta: Map<string, { rating: number | null; ratingCount: number | null; score: number }>;
+}
+
+/** Loads the picks reference rows once; the 60 instants reuse the bitmaps. */
+function loadRefPicksContext(h: DbHandle): RefPicksContext {
   const places = loadRefPickPlaces(h);
   const rows = h.sqlite
     .prepare(
@@ -1037,6 +1075,11 @@ function refPicks(h: DbHandle, now: number) {
       },
     ]),
   );
+  return { places, meta };
+}
+
+function refPicks(ctx: RefPicksContext, now: number) {
+  const { places, meta } = ctx;
   const minute = taipeiMinute(now);
   const slot = refSlot(minute);
   const candidates: Array<RefPickPlace & { distanceM: number; score: number }> = [];
@@ -1084,7 +1127,9 @@ function refPicks(h: DbHandle, now: number) {
 
 describe('places.picks', () => {
   it('matches the §15 reference over 60 seeded instants and respects every boundary', async () => {
-    const h = newDb();
+    const h = sharedMockDb();
+    const pctx = loadRefPicksContext(h);
+    const byId = new Map(pctx.places.map((place) => [place.id, place]));
     const rng = mulberry32(0x7069636b);
     for (let index = 0; index < 60; index += 1) {
       const dayOffset = Math.floor(rng() * 7);
@@ -1093,15 +1138,13 @@ describe('places.picks', () => {
       const now = taipeiTimeAt(day, minute);
       const caller = callerFor(h, null, now);
       const result = await caller.places.picks({ lat: PICK_ORIGIN.lat, lng: PICK_ORIGIN.lng });
-      const ref = refPicks(h, now);
+      const ref = refPicks(pctx, now);
       expect(result.slot, `slot at ${day} ${minute}`).toBe(ref.slot);
       expect(result.items.length).toBeLessThanOrEqual(4);
       expect(result.header).toBe(ref.cold ? '依評分' : '依再訪率');
       expect(result.items.map((item) => item.place.id)).toEqual(ref.picked.map((row) => row.id));
       const cuisines = new Set(result.items.map((item) => item.place.category));
       expect(cuisines.size).toBe(result.items.length);
-      const places = loadRefPickPlaces(h);
-      const byId = new Map(places.map((place) => [place.id, place]));
       for (const item of result.items) {
         expect(item.place.distanceM).toBeLessThanOrEqual(1200);
         const place = byId.get(item.place.id);
@@ -1217,9 +1260,9 @@ describe('places.picks', () => {
 
 describe('places.favorite and places.report', () => {
   it('favorites idempotently, unfavorites idempotently and rejects unknown ids', async () => {
-    const h = newDb();
+    const h = newDb({ mock: false });
     const viewer = createUserWithProfile(h.sqlite);
-    const placeId = (h.sqlite.prepare('SELECT id FROM places LIMIT 1').get() as { id: string }).id;
+    const placeId = insertPlace(h, { lat: FAR.lat, lng: FAR.lng });
     const caller = callerFor(h, viewer, MON_NOW);
 
     await caller.places.favorite({ id: placeId, on: true });
@@ -1249,9 +1292,9 @@ describe('places.favorite and places.report', () => {
   });
 
   it('updates the note of a second open report instead of adding a row', async () => {
-    const h = newDb();
+    const h = newDb({ mock: false });
     const viewer = createUserWithProfile(h.sqlite);
-    const placeId = (h.sqlite.prepare('SELECT id FROM places LIMIT 1').get() as { id: string }).id;
+    const placeId = insertPlace(h, { lat: FAR.lat, lng: FAR.lng });
     const caller = callerFor(h, viewer, MON_NOW);
 
     await caller.places.report({ id: placeId, kind: 'hours_wrong', note: 'first' });

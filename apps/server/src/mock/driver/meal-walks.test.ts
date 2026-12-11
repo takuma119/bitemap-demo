@@ -9,7 +9,7 @@ import {
   haversineM,
   type LatLng,
 } from '@bitemap/shared';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { DbHandle } from '../../db';
 import { num, one, str } from '../../db/test-fixtures';
@@ -264,7 +264,10 @@ describe('WP5.9 mock driver meal walks (integration)', () => {
   let baseDb: DbHandle;
   let rig: DriverRig | null = null;
 
-  beforeEach(() => {
+  // One seeded DB for all integration tests: each test builds disjoint
+  // meals/users keyed by meal id, and the polyline test ticks its walk past
+  // `stayUntil` so no pending walk job leaks into later tests' ticks.
+  beforeAll(() => {
     baseDb = seedDriverDb(NOW);
   });
 
@@ -273,11 +276,10 @@ describe('WP5.9 mock driver meal walks (integration)', () => {
       await rig.app.close();
       rig = null;
     }
-    baseDb.close();
   });
 
   afterAll(() => {
-    // Cleanup handled in afterEach.
+    baseDb.close();
   });
 
   it('walks along polyline (≤ 1 m), fixes ≥ 5 s apart, non-increasing ETAs reaching null at arrival', async () => {
@@ -311,8 +313,10 @@ describe('WP5.9 mock driver meal walks (integration)', () => {
     let lastRecordedEta: number | null | undefined = undefined;
 
     try {
-      const endMs = plan.arrivalAt + 15_000;
-      for (let t = plan.walkStart; t <= endMs; t += 1_000) {
+      // Tick past stayUntil so the walk job completes (done) and cannot leak
+      // fixes into later tests sharing this DB.
+      const endMs = plan.stayUntil + 5_000;
+      for (let t = plan.walkStart; t <= endMs; t += MOCK_FIX_INTERVAL_MS) {
         await tickAt(rig, t);
         const row = one(
           rig.h.sqlite,
@@ -362,7 +366,10 @@ describe('WP5.9 mock driver meal walks (integration)', () => {
     it(`completes 成局 (+40 Bites to both) at ×${speed} through real presence → visit path`, async () => {
       rig = makeDriverApp(baseDb, NOW);
       const user = await createRealUser(rig, `成局測試${speed}`, { clockSpeed: speed });
-      const azhe = personaByName(rig.h, '阿哲');
+      // Shared DB: a fresh persona per speed keeps the daily Bites cap
+      // accounting identical to a fresh DB (the ×1 persona's chengju earn
+      // would otherwise cap the ×16 earn on the same simulated day).
+      const azhe = personaByName(rig.h, speed === 1 ? '小美' : 'Mia');
       const placeId = firstPlaceId(rig.h);
       const placeRow = one(rig.h.sqlite, 'SELECT lat, lng FROM places WHERE id = ?', placeId);
       const place: LatLng = { lat: num(placeRow['lat']), lng: num(placeRow['lng']) };

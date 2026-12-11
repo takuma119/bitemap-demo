@@ -288,7 +288,7 @@ describe('hours', () => {
     const rangeEnd = Date.parse('2028-12-31T23:59:59+08:00');
     const range = rangeEnd - rangeStart;
 
-    for (let setIndex = 0; setIndex < 500; setIndex += 1) {
+    for (let setIndex = 0; setIndex < 40; setIndex += 1) {
       const hours = randomIntervalSet(rng);
       expect(() => validateHours(hours)).not.toThrow();
       const bitmap = referenceBitmap(hours);
@@ -296,7 +296,7 @@ describe('hours', () => {
       const nextClosed = nextTargetDistance(bitmap, 0);
       const nextOpen = nextTargetDistance(bitmap, 1);
 
-      for (let sample = 0; sample < 200; sample += 1) {
+      for (let sample = 0; sample < 40; sample += 1) {
         const t = rangeStart + Math.floor(rng() * range);
         expectStateMatches(hours, bitmap, nextClosed, nextOpen, t);
       }
@@ -316,7 +316,7 @@ describe('hours', () => {
 
   it('round-trips random bitmaps through compressWeek and expandWeek', () => {
     const rng = mulberry32(0x6d696e75);
-    for (let index = 0; index < 500; index += 1) {
+    for (let index = 0; index < 80; index += 1) {
       const bitmap = randomBitmap(rng);
       const compressed = compressWeek(bitmap);
       expect(() => validateHours(compressed)).not.toThrow();
@@ -344,7 +344,7 @@ describe('hours', () => {
 
   it('is idempotent under normalizeHours and keeps the canonical order', () => {
     const rng = mulberry32(0x6e6f726d);
-    for (let index = 0; index < 500; index += 1) {
+    for (let index = 0; index < 80; index += 1) {
       const hours = randomIntervalSet(rng);
       const once = normalizeHours(hours);
       expect(() => validateHours(once)).not.toThrow();

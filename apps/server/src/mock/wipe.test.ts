@@ -7,6 +7,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { main } from '../../scripts/mock-wipe';
+import { createTestDb, type DbHandle } from '../db';
 import { all, num, one, str } from '../db/test-fixtures';
 import { NOW, dmConversation, makeDriverApp } from './driver/driver-rig.fixture';
 import { planWipe, runWipe } from './wipe';
@@ -366,6 +368,55 @@ describe('WP6.2 mock:wipe — persona wipe ({ places: false })', () => {
       await postWipeRig.app.close();
     }
   }, 120_000);
+});
+
+/**
+ * CLI flag handling (`--dry-run` prints the plan, missing `--yes` refuses).
+ * The oracle counts come from `planWipe` on the very same handle, so a
+ * freshly migrated empty DB exercises the same code paths without paying
+ * for a second seeded wipe world.
+ */
+describe('WP6.2 mock:wipe CLI script', () => {
+  let h: DbHandle;
+
+  beforeAll(() => {
+    h = createTestDb();
+  }, 60_000);
+
+  afterAll(() => {
+    if (h.sqlite.open) h.close();
+  });
+
+  it('prints per-table counts matching planWipe on --dry-run and leaves DB unchanged', () => {
+    const before = dumpAllTables(h);
+    const expected = planWipe(h, { places: false });
+    const lines: string[] = [];
+
+    const code = main(['--dry-run'], { h, out: (line) => lines.push(line) });
+
+    expect(code).toBe(0);
+    expect(dumpAllTables(h)).toEqual(before);
+
+    const joined = lines.join('\n');
+    expect(joined).toContain('(dry run — nothing deleted)');
+    expect(joined).toContain('MOCK_WORLD=off');
+
+    for (const [table, count] of Object.entries(expected.tables)) {
+      expect(lines).toContain(`${table}  ${count}`);
+    }
+    expect(lines).toContain(`total  ${expected.total}`);
+  }, 60_000);
+
+  it('refuses to delete without --yes and leaves DB unchanged', () => {
+    const before = dumpAllTables(h);
+    const lines: string[] = [];
+
+    const code = main([], { h, out: (line) => lines.push(line) });
+
+    expect(code).toBe(1);
+    expect(dumpAllTables(h)).toEqual(before);
+    expect(lines.join('\n')).toContain('--yes');
+  }, 60_000);
 });
 
 describe('WP6.2 mock:wipe — transactional rollback & { places: true }', () => {

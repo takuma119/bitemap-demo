@@ -97,15 +97,20 @@ describe('seedMock group meals', () => {
         WHERE v.meal_id IS NOT NULL`,
     );
     expect(visits.length).toBeGreaterThan(0);
+    // Count violations in plain JS instead of one expect per field per visit.
+    let badVisits = 0;
     for (const visit of visits) {
-      expect(num(visit['is_mock'])).toBe(1);
-      expect(str(visit['state'])).toBe('done');
-      expect(str(visit['mode'])).toBe('fixed');
-      expect(str(visit['decision_kind'])).toBe('fixed');
-      expect(str(visit['meal_place_id'])).toBe(str(visit['place_id']));
-      expect(str(visit['member_status'])).toBe('joined');
-      expect(num(visit['member_arrived_at'])).toBe(num(visit['arrived_at']));
+      const ok =
+        num(visit['is_mock']) === 1 &&
+        str(visit['state']) === 'done' &&
+        str(visit['mode']) === 'fixed' &&
+        str(visit['decision_kind']) === 'fixed' &&
+        str(visit['meal_place_id']) === str(visit['place_id']) &&
+        str(visit['member_status']) === 'joined' &&
+        num(visit['member_arrived_at']) === num(visit['arrived_at']);
+      if (!ok) badVisits += 1;
     }
+    expect(badVisits).toBe(0);
 
     const groups = all(
       db().sqlite,
@@ -128,24 +133,36 @@ describe('seedMock group meals', () => {
   it('gives every history meal 2–4 members with exactly one linked visit each', () => {
     const meals = historyMealIds();
     expect(meals.length).toBeGreaterThan(0);
-    for (const mealId of meals) {
-      const members = all(
-        db().sqlite,
-        'SELECT user_id FROM meal_members WHERE meal_id = ? ORDER BY user_id',
-        mealId,
-      );
-      expect(members.length).toBeGreaterThanOrEqual(2);
-      expect(members.length).toBeLessThanOrEqual(4);
-      for (const member of members) {
-        const linked = one(
-          db().sqlite,
-          'SELECT COUNT(*) AS c FROM visits WHERE meal_id = ? AND user_id = ?',
-          mealId,
-          str(member['user_id']),
-        );
-        expect(num(linked['c'])).toBe(1);
-      }
+
+    // Batched equivalents of the per-meal loops: member counts per history
+    // meal (a meal with no members is absent, so the counts must line up),
+    // then members whose linked-visit count is not exactly one.
+    const sizes = all(
+      db().sqlite,
+      `SELECT meal_id, COUNT(*) AS c
+         FROM meal_members
+        WHERE meal_id IN (SELECT DISTINCT meal_id FROM visits WHERE meal_id IS NOT NULL)
+        GROUP BY meal_id`,
+    );
+    expect(sizes).toHaveLength(meals.length);
+    for (const row of sizes) {
+      expect(num(row['c'])).toBeGreaterThanOrEqual(2);
+      expect(num(row['c'])).toBeLessThanOrEqual(4);
     }
+
+    const badLinks = one(
+      db().sqlite,
+      `SELECT COUNT(*) AS c
+         FROM (
+           SELECT mm.meal_id AS meal_id, mm.user_id AS user_id, COUNT(v.id) AS linked
+             FROM meal_members mm
+             LEFT JOIN visits v ON v.meal_id = mm.meal_id AND v.user_id = mm.user_id
+            WHERE mm.meal_id IN (SELECT DISTINCT meal_id FROM visits WHERE meal_id IS NOT NULL)
+            GROUP BY mm.meal_id, mm.user_id
+           HAVING linked != 1
+         )`,
+    );
+    expect(num(badLinks['c'])).toBe(0);
   });
 
   it('stores stats recomputed from the linked visits', () => {

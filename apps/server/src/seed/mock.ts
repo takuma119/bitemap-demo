@@ -21,10 +21,7 @@ import { readFileSync } from 'node:fs';
 
 import type { DbHandle } from '../db';
 import {
-  mealMembers,
-  meals,
   mockPersonas,
-  placeHours,
   placeStats,
   places,
   profileTasteTags,
@@ -52,8 +49,25 @@ import {
 /** Default RNG seed for the mock world. */
 export const MOCK_SEED: number = 0x6d6f636b; // "mock"
 
-/** Rows per multi-row insert, under SQLite's bound-variable limit. */
-const MEAL_BATCH_ROWS = 200;
+/** Rows per multi-row history insert, under SQLite's bound-variable limit. */
+const HISTORY_BATCH_ROWS = 500;
+
+type SqlValue = string | number | null | undefined;
+
+/**
+ * Chunked multi-row INSERT through the raw connection: same rows in the
+ * same order, without drizzle's per-row SQL building over ~20k seed rows.
+ */
+function insertRows(sqlite: DbHandle['sqlite'], head: string, rows: SqlValue[][]): void {
+  for (let offset = 0; offset < rows.length; offset += HISTORY_BATCH_ROWS) {
+    const chunk = rows.slice(offset, offset + HISTORY_BATCH_ROWS);
+    const width = chunk[0]?.length ?? 0;
+    const placeholders = chunk.map(() => `(${Array(width).fill('?').join(', ')})`).join(', ');
+    sqlite
+      .prepare(`${head} VALUES ${placeholders}`)
+      .run(...chunk.flat().map((value) => value ?? null));
+  }
+}
 
 interface PlacedAnchor {
   lat: number;
@@ -183,7 +197,7 @@ function insertPersonas(
   const seeds = buildPersonaSeeds();
   const personas: HistoryPersona[] = [];
 
-  h.db.transaction((tx) => {
+  h.db.transaction(() => {
     const userRows: Array<typeof users.$inferInsert> = [];
     const profileRows: Array<typeof profiles.$inferInsert> = [];
     const personaRows: Array<typeof mockPersonas.$inferInsert> = [];
@@ -241,10 +255,66 @@ function insertPersonas(
       personas.push({ userId, cuisineWeights });
     }
 
-    tx.insert(users).values(userRows).run();
-    tx.insert(profiles).values(profileRows).run();
-    tx.insert(mockPersonas).values(personaRows).run();
-    tx.insert(profileTasteTags).values(tagRows).run();
+    insertRows(
+      h.sqlite,
+      `INSERT INTO users (id, phone_e164, role, status, is_mock, adult_confirmed_at, created_at, deleted_at)`,
+      userRows.map((row) => [
+        row.id,
+        row.phoneE164,
+        row.role,
+        row.status,
+        row.isMock ? 1 : 0,
+        row.adultConfirmedAt,
+        row.createdAt,
+        row.deletedAt,
+      ]),
+    );
+    insertRows(
+      h.sqlite,
+      `INSERT INTO profiles (
+         user_id, display_name, handle, species, colour, hat, acc, budget_band, visibility,
+         town_id, home_lat, home_lng, total_xp, bites_balance, title_key, mock_visible,
+         onboarding_done_at, updated_at, created_at
+       )`,
+      profileRows.map((row) => [
+        row.userId,
+        row.displayName,
+        row.handle,
+        row.species,
+        row.colour,
+        row.hat,
+        row.acc,
+        row.budgetBand,
+        row.visibility,
+        row.townId,
+        row.homeLat,
+        row.homeLng,
+        row.totalXp,
+        row.bitesBalance,
+        row.titleKey,
+        row.mockVisible ? 1 : 0,
+        row.onboardingDoneAt,
+        row.updatedAt,
+        row.createdAt,
+      ]),
+    );
+    insertRows(
+      h.sqlite,
+      `INSERT INTO mock_personas (user_id, kind, habits, home_lat, home_lng, created_at)`,
+      personaRows.map((row) => [
+        row.userId,
+        row.kind,
+        JSON.stringify(row.habits),
+        row.homeLat,
+        row.homeLng,
+        row.createdAt,
+      ]),
+    );
+    insertRows(
+      h.sqlite,
+      `INSERT INTO profile_taste_tags (user_id, tag_key, position, created_at)`,
+      tagRows.map((row) => [row.userId, row.tagKey, row.position, row.createdAt]),
+    );
   });
 
   return personas;
@@ -304,8 +374,47 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
     createdAt: now,
   }));
 
-  h.db.transaction((tx) => {
-    tx.insert(places).values(rows).run();
+  h.db.transaction(() => {
+    insertRows(
+      h.sqlite,
+      `INSERT INTO places (
+         id, town_id, name, category, lat, lng, address, price_min, price_max, phone, website,
+         source, created_by, rating, rating_count, rating_source, osm_type, osm_id,
+         google_place_id, hours_source, hours_raw, hours_checked_at, status, why, search_name,
+         search_initials, is_mock, updated_at, created_at
+       )`,
+      rows.map((row) => [
+        row.id,
+        row.townId,
+        row.name,
+        row.category,
+        row.lat,
+        row.lng,
+        row.address,
+        row.priceMin,
+        row.priceMax,
+        row.phone,
+        row.website,
+        row.source,
+        row.createdBy,
+        row.rating,
+        row.ratingCount,
+        row.ratingSource,
+        row.osmType,
+        row.osmId,
+        row.googlePlaceId,
+        row.hoursSource,
+        JSON.stringify(row.hoursRaw),
+        row.hoursCheckedAt,
+        row.status,
+        row.why,
+        row.searchName,
+        row.searchInitials,
+        row.isMock ? 1 : 0,
+        row.updatedAt,
+        row.createdAt,
+      ]),
+    );
 
     const hourRows = rows.flatMap((row, index) => {
       const spec = placed[index]?.spec;
@@ -318,7 +427,11 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
         createdAt: now,
       }));
     });
-    tx.insert(placeHours).values(hourRows).run();
+    insertRows(
+      h.sqlite,
+      `INSERT INTO place_hours (place_id, weekday, open_min, close_min, created_at)`,
+      hourRows.map((row) => [row.placeId, row.weekday, row.openMin, row.closeMin, row.createdAt]),
+    );
   });
 
   const personas = insertPersonas(h, {
@@ -351,7 +464,7 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
     return id;
   };
 
-  h.db.transaction((tx) => {
+  h.db.transaction(() => {
     if (planned.meals.length > 0) {
       const mealRows = planned.meals.map((meal, index) => {
         const place = placeById.get(meal.placeId);
@@ -388,11 +501,44 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
           createdAt: meal.meetAt - 20 * MINUTE_MS,
         };
       });
-      for (let offset = 0; offset < mealRows.length; offset += MEAL_BATCH_ROWS) {
-        tx.insert(meals)
-          .values(mealRows.slice(offset, offset + MEAL_BATCH_ROWS))
-          .run();
-      }
+      insertRows(
+        h.sqlite,
+        `INSERT INTO meals (
+           id, host_user_id, title, meet_at, meet_lat, meet_lng, meet_label, meet_spot_id,
+           mode, place_id, state, budget_max, open_to_nearby, approval_required, women_only,
+           same_school_only, capacity, deck_round, decided_at, decision_kind, roulette_seed,
+           spin_start_at, done_at, is_mock, updated_at, version, created_at
+         )`,
+        mealRows.map((row) => [
+          row.id,
+          row.hostUserId,
+          row.title,
+          row.meetAt,
+          row.meetLat,
+          row.meetLng,
+          row.meetLabel,
+          row.meetSpotId,
+          row.mode,
+          row.placeId,
+          row.state,
+          row.budgetMax,
+          row.openToNearby ? 1 : 0,
+          row.approvalRequired ? 1 : 0,
+          row.womenOnly ? 1 : 0,
+          row.sameSchoolOnly ? 1 : 0,
+          row.capacity,
+          row.deckRound,
+          row.decidedAt,
+          row.decisionKind,
+          row.rouletteSeed,
+          row.spinStartAt,
+          row.doneAt,
+          row.isMock ? 1 : 0,
+          row.updatedAt,
+          row.version,
+          row.createdAt,
+        ]),
+      );
 
       const memberRows = planned.meals.flatMap((meal, index) =>
         meal.memberUserIds.map((userId, position) => {
@@ -414,22 +560,38 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
           };
         }),
       );
-      for (let offset = 0; offset < memberRows.length; offset += MEAL_BATCH_ROWS) {
-        tx.insert(mealMembers)
-          .values(memberRows.slice(offset, offset + MEAL_BATCH_ROWS))
-          .run();
-      }
+      insertRows(
+        h.sqlite,
+        `INSERT INTO meal_members (
+           meal_id, member_key, user_id, guest_id, role, status, joined_at, swipe_done_at,
+           eta_min, eta_at, arrived_at, arrival_method, created_at
+         )`,
+        memberRows.map((row) => [
+          row.mealId,
+          row.memberKey,
+          row.userId,
+          row.guestId,
+          row.role,
+          row.status,
+          row.joinedAt,
+          row.swipeDoneAt,
+          row.etaMin,
+          row.etaAt,
+          row.arrivedAt,
+          row.arrivalMethod,
+          row.createdAt,
+        ]),
+      );
     }
 
-    const insertVisit = h.sqlite.prepare(
+    insertRows(
+      h.sqlite,
       `INSERT INTO visits (
          id, user_id, place_id, visit_day, arrived_at, pressed_at, counted_at,
          status, method, meal_id, comment, comment_at, comment_hidden, spoofed,
          is_mock, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    for (const visit of planned.visits) {
-      insertVisit.run(
+       )`,
+      planned.visits.map((visit) => [
         ids.next(),
         visit.userId,
         visit.placeId,
@@ -446,8 +608,8 @@ export function seedMock(h: DbHandle, opts: { now: number; seed?: number }): voi
         0,
         1,
         visit.createdAt,
-      );
-    }
+      ]),
+    );
   });
 
   const statsVisits = planned.visits.map((visit) => ({

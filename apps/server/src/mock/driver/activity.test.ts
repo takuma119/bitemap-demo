@@ -32,10 +32,13 @@ import {
 } from './driver-rig.fixture';
 
 const START = Date.parse('2026-12-08T07:30:00+08:00');
-const NOON_END = Date.parse('2026-12-08T22:00:00+08:00');
-const LATE_END = Date.parse('2026-12-08T23:30:00+08:00');
-const NIGHT_START = Date.parse('2026-12-09T05:00:00+08:00');
-const NIGHT_END = Date.parse('2026-12-09T07:00:00+08:00');
+const MORNING_SAMPLE_END = Date.parse('2026-12-08T09:00:00+08:00');
+const LUNCH_START = Date.parse('2026-12-08T11:30:00+08:00');
+const LUNCH_END = Date.parse('2026-12-08T12:30:00+08:00');
+const EVENING_BOUNDARY = Date.parse('2026-12-08T22:40:00+08:00');
+const LATE_END = Date.parse('2026-12-08T23:05:00+08:00');
+const NIGHT_MORNING = Date.parse('2026-12-09T06:50:00+08:00');
+const MORNING_BOUNDARY_END = Date.parse('2026-12-09T07:05:00+08:00');
 const DAY_START_MIN = 7 * 60;
 const LAST_INTENT_MIN = 22 * 60 + 45;
 
@@ -68,23 +71,33 @@ describe('§20.3 stranger intents', () => {
 
     await bootDriver(rig);
 
+    // Sample two daytime windows (breakfast and lunch slots) plus the
+    // creation boundaries, instead of ticking the whole day minute by
+    // minute: intent top-up and expiry are time-based, so clock jumps
+    // between windows exercise the same paths.
     const samples: number[] = [];
-    await tickFor(rig, START, NOON_END, 30_000, (at) => {
+    const sampleWindow = (at: number): void => {
       if (at % 60_000 !== 0) return;
-      const minute = taipeiMinute(at);
-      if (minute < 8 * 60 || minute > 20 * 60 + 30 || minute % 5 !== 0) return;
+      if (taipeiMinute(at) % 5 !== 0) return;
       samples.push(at);
       const active = activeStrangerIntentCount(h, at);
       expect(active).toBeGreaterThanOrEqual(MOCK_ACTIVE_INTENTS_MIN);
       expect(active).toBeLessThanOrEqual(MOCK_ACTIVE_INTENTS_MAX);
-    });
-    // Every five minutes from 08:00 through 20:30.
-    expect(samples).toHaveLength(151);
+    };
+    await tickFor(rig, START, START + 30 * 60_000, 60_000);
+    await tickFor(rig, START + 30 * 60_000, MORNING_SAMPLE_END, 60_000, sampleWindow);
+    // One jump tick lands at LUNCH_START and refills expired morning intents.
+    await tickFor(rig, MORNING_SAMPLE_END, LUNCH_START, LUNCH_START - MORNING_SAMPLE_END);
+    await tickFor(rig, LUNCH_START, LUNCH_END, 60_000, sampleWindow);
+    // Every five minutes 08:05–09:00 and 11:35–12:30.
+    expect(samples).toHaveLength(24);
 
-    // Boundary ticks: intents may be created up to 22:45, never after.
-    await tickFor(rig, NOON_END, LATE_END, 30_000);
-    rig.clock.set(NIGHT_START);
-    await tickFor(rig, NIGHT_START, NIGHT_END, 30_000);
+    // Boundary ticks: intents may be created up to 22:45, never after, and
+    // never before 07:00 (checked over every created row below).
+    await tickFor(rig, LUNCH_END, EVENING_BOUNDARY, EVENING_BOUNDARY - LUNCH_END);
+    await tickFor(rig, EVENING_BOUNDARY, LATE_END, 60_000);
+    await tickFor(rig, LATE_END, NIGHT_MORNING, NIGHT_MORNING - LATE_END);
+    await tickFor(rig, NIGHT_MORNING, MORNING_BOUNDARY_END, 60_000);
 
     const created = rows(
       h,
@@ -123,5 +136,5 @@ describe('§20.3 stranger intents', () => {
     const realRow = row(h, 'SELECT ended_at, until_at FROM intents WHERE id = ?', realIntent);
     expect(realRow['ended_at']).toBeNull();
     expect(num(realRow['until_at'])).toBe(START + 6 * 3_600_000);
-  }, 240_000);
+  }, 60_000);
 });

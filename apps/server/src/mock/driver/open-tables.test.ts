@@ -160,10 +160,11 @@ describe('F. Strangers host open tables (§20.3)', () => {
       activeHosts.add(t.hostUserId);
     }
 
-    // 200 more ticks + driver restart on the same DB → exact same count.
+    // 25 more ticks spanning 200 s + driver restart on the same DB → exact
+    // same count (dedupe is by persisted key, not by tick count).
     const initialCount = lunchTables.length;
-    for (let i = 0; i < 200; i += 1) {
-      rig.clock.advance(1_000);
+    for (let i = 0; i < 25; i += 1) {
+      rig.clock.advance(8_000);
       await rig.app.mockDriver!.tick();
     }
     const restarted = makeDriverApp(h, rig.clock.now());
@@ -225,19 +226,17 @@ describe('F. Strangers host open tables (§20.3)', () => {
   });
 
   it('creates no open tables at 23:30 or 06:30 Taipei, or when MOCK_WORLD is off', async () => {
+    // Shared seeded DB (the lunch test above already created its tables
+    // there): each gated boot must leave the stranger-table count unchanged.
     for (const [label, at, mockWorld] of [
       ['23:30 Taipei', NIGHT_2330, true],
       ['06:30 Taipei', EARLY_0630, true],
       ['MOCK_WORLD off', LUNCH_1100, false],
     ] as const) {
-      const isolated = seedDriverDb(at);
-      try {
-        const rig = makeDriverApp(isolated, at, { mockWorld });
-        await bootDriver(rig);
-        expect(strangerOpenTables(isolated), label).toHaveLength(0);
-      } finally {
-        if (isolated.sqlite.open) isolated.close();
-      }
+      const before = strangerOpenTables(h).length;
+      const rig = makeDriverApp(h, at, { mockWorld });
+      await bootDriver(rig);
+      expect(strangerOpenTables(h).length, label).toBe(before);
     }
   });
 });
