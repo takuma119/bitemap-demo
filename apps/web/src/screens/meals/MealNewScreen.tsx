@@ -291,7 +291,7 @@ export function MealNewScreen() {
         capacity: MEAL_DEFAULT_CAPACITY,
       });
       clearMealDraft();
-      void navigate(`/meal?id=${encodeURIComponent(created.id)}`);
+      void navigate(`/meal?id=${encodeURIComponent(created.id)}`, { replace: true });
     } catch {
       /* the mutation's onError shows the toast */
     }

@@ -3099,10 +3099,6 @@
   transform: translateY(28px) scale(0.9);
   box-shadow: none;
 }
-.dk.back1 > *,
-.dk.back2 > * {
-  visibility: hidden;
-}
 .dk.front.enter {
   animation: dk-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
@@ -5195,21 +5191,25 @@ button.pl-photo {
 }
 /* Non-parity map home: floating top card, right-side filter FAB + popover,
    and the slim bottom bar. Parity keeps the v5 chrome unchanged. */
-.bm-home-top-card {
+.bm-home-top-stack {
   position: absolute;
   top: calc(var(--st-h) + 6px);
   left: max(12px, env(safe-area-inset-left, 0px));
   right: max(12px, env(safe-area-inset-right, 0px));
   z-index: 32;
-  background: var(--c-card);
-  border: 1px solid var(--c-line);
-  border-radius: 20px;
-  padding: 10px 12px;
-  box-shadow: var(--c-shadow-float);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  pointer-events: none;
+}
+.bm-home-top-card {
+  position: relative;
   pointer-events: auto;
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  border-radius: 20px;
+  padding: 8px 10px;
+  box-shadow: var(--c-shadow-float);
 }
 .bm-home-top-row1 {
   display: flex;
@@ -5292,6 +5292,24 @@ button.pl-photo {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  pointer-events: none;
+}
+.bm-home-top-row2 .bm-map-filter-wrap {
+  pointer-events: auto;
+}
+.bm-home-top-row2 .bm-map-filter-fab {
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  box-shadow: var(--c-shadow);
+}
+.bm-home-top-row2 .bm-home-people-pill {
+  pointer-events: auto;
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  box-shadow: var(--c-shadow);
+}
+.bm-home-top-row2 .bm-home-top-pills {
+  pointer-events: none;
 }
 .bm-home-me-meta {
   flex: 1;
@@ -5354,7 +5372,8 @@ button.pl-photo {
   height: 30px;
   padding: 0 10px;
   font-size: 12.5px;
-  box-shadow: none;
+  pointer-events: auto;
+  box-shadow: var(--c-shadow);
   background: var(--c-leaf-soft);
   border-color: var(--c-leaf-line);
   color: var(--c-leaf-text);
@@ -5410,6 +5429,7 @@ button.pl-photo {
   position: absolute;
   top: calc(100% + 10px);
   left: 0;
+  pointer-events: auto;
   width: min(320px, calc(100vw - 24px));
   background: var(--c-card);
   border: 1px solid var(--c-line);
@@ -5513,6 +5533,9 @@ button.pl-photo {
 .bm-home-bar-chev {
   transform: rotate(-90deg);
 }
+:root:not([data-parity])
+  .ph-view[data-screen='map-home'][data-under-overlay='1']
+  .bm-home-top-stack,
 :root:not([data-parity]) .ph-view[data-screen='map-home'][data-under-overlay='1'] .bm-home-top-card,
 :root:not([data-parity])
   .ph-view[data-screen='map-home'][data-under-overlay='1']
@@ -5941,6 +5964,159 @@ button.pl-photo {
 }
 .lbl.bm-map-lbl.closed.sel {
   opacity: 1;
+}
+.bm-map-meal-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--c-coral-soft);
+  color: var(--c-coral-text);
+  border: 1px solid var(--c-coral-hi);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.lbl.bm-map-lbl.sel .bm-map-meal-tag {
+  background: var(--c-coral-hi);
+  color: var(--c-on-ink);
+  border-color: transparent;
+}
+.bm-gpin.in-meal .bm-gpin-dot {
+  border-color: var(--c-coral-hi);
+}
+/* Floating meal card on the 3D map, styled like v5's `.bubble`. MapLibre
+   positions the host root (anchor bottom + lift offset), so the card itself
+   is relative with no transform; every colour is a token, so dark mode
+   follows `:root.dark` automatically. */
+.bm-meal-bubble-host {
+  position: relative;
+  isolation: isolate;
+}
+.bubble.bm-meal-bubble {
+  position: relative;
+  transform: none;
+  border: 1px solid var(--c-line);
+  padding: 10px 12px 18px;
+  min-width: 152px;
+  max-width: 196px;
+  cursor: pointer;
+}
+.bubble.bm-meal-bubble::after {
+  border-right: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--c-line);
+}
+.bubble.bm-meal-bubble.multi::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -5px;
+  height: 10px;
+  border-radius: 14px 14px 0 0;
+  background: var(--c-inset);
+  border: 1px solid var(--c-line);
+  border-bottom: 0;
+  z-index: -1;
+}
+.bubble.bm-meal-bubble.sel {
+  border-color: var(--c-coral-hi);
+  box-shadow:
+    var(--c-shadow-float),
+    0 0 0 2px var(--c-coral-soft);
+}
+.bm-meal-bubble .bm-mb-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.bm-meal-bubble .bm-mb-name {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--c-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-meal-bubble .bm-mb-count {
+  flex: none;
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: var(--c-coral-soft);
+  color: var(--c-coral-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.bm-meal-bubble .bm-mb-sub {
+  font-size: 12px;
+  color: var(--c-ink-2);
+}
+.bm-meal-bubble .bm-mb-avatars {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+}
+.bm-meal-bubble .bm-mb-av {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--c-inset);
+  border: 2px solid var(--c-card);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: none;
+}
+.bm-meal-bubble .bm-mb-av + .bm-mb-av {
+  margin-left: -8px;
+}
+.bm-meal-bubble .bm-mb-av .cr {
+  position: static;
+  display: block;
+  width: 24px;
+  height: 24px;
+  transform: translateY(2px);
+  flex: none;
+}
+.bm-meal-bubble .bm-mb-more {
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-ink-2);
+}
+.bm-meal-bubble .bm-mb-pill {
+  position: absolute;
+  left: 50%;
+  bottom: -12px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  box-shadow: var(--c-shadow);
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--c-coral-text);
+}
+.bm-meal-bubble .bm-mb-pill svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 .pal .name-pill {
   position: absolute;

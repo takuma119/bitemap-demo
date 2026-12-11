@@ -10,6 +10,7 @@ import {
   type MealJoinableOutput,
   type MealRequestJoinOutput,
   type MealTableOutput,
+  type MealTableSummary,
   type MealView,
 } from '@bitemap/shared';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,6 +23,7 @@ import {
   addMealChat,
   addMealMemberRow,
   addMealRow,
+  addPlaceNear,
   addUser,
   aliasFor,
   call,
@@ -439,6 +441,91 @@ describe('table privacy (§8.9)', () => {
     );
     expect(asFriend.host.name).toBe('主揪本名');
     expect(asFriend.host.isFriend).toBe(true);
+  });
+});
+
+describe('meals.joinable place and seats (§8.7)', () => {
+  async function joinableSummary(world: TableWorld): Promise<MealTableSummary> {
+    const joinable = data<MealJoinableOutput>(
+      await call(world.rig, world.viewerCookie, 'meals.joinable', {
+        lat: GATE.lat,
+        lng: GATE.lng,
+      }),
+    );
+    const summary = joinable.tables.find((row) => row.id === world.mealId);
+    if (summary === undefined) throw new Error('expected the open table in joinable');
+    return summary;
+  }
+
+  function setMemberCreature(world: TableWorld): void {
+    if (world.memberId === null) throw new Error('expected a member');
+    world.rig.h.sqlite
+      .prepare("UPDATE profiles SET species = 'bun', colour = 'matcha' WHERE user_id = ?")
+      .run(world.memberId);
+  }
+
+  function expectAnonymousSeats(summary: MealTableSummary, world: TableWorld): void {
+    expect(summary.seats).toHaveLength(2);
+    const seats = [...(summary.seats ?? [])].sort((a, b) =>
+      `${a.species}/${a.colour}`.localeCompare(`${b.species}/${b.colour}`),
+    );
+    expect(seats).toEqual([
+      { species: 'bun', colour: 'matcha' },
+      { species: 'pig', colour: 'orig' },
+    ]);
+    for (const seat of seats) {
+      expect(Object.keys(seat).sort()).toEqual(['colour', 'species']);
+    }
+    const serialized = JSON.stringify(summary);
+    for (const hidden of [
+      world.hostId,
+      world.memberId ?? '',
+      world.viewerId,
+      '主揪本名',
+      '成員本名',
+      '想加入的人',
+    ]) {
+      if (hidden === '') continue;
+      expect(serialized).not.toContain(hidden);
+    }
+  }
+
+  it('returns placeId and anonymous seats for a fixed-place open table', async () => {
+    const world = await setupTable({ extraJoined: 1 });
+    const { rig } = world;
+    const placeId = addPlaceNear(rig.h, GATE, { dxM: 0, dyM: 120, category: 'ramen' });
+    rig.h.sqlite
+      .prepare("UPDATE meals SET mode = 'fixed', place_id = ? WHERE id = ?")
+      .run(placeId, world.mealId);
+    setMemberCreature(world);
+
+    const summary = await joinableSummary(world);
+    expect(summary.placeId).toBe(placeId);
+    expect(summary.candidatePlaceIds).toEqual([]);
+    expectAnonymousSeats(summary, world);
+  });
+
+  it('returns candidatePlaceIds in position order and anonymous seats for a swipe open table', async () => {
+    const world = await setupTable({ extraJoined: 1 });
+    const { rig } = world;
+    const firstPlaceId = addPlaceNear(rig.h, GATE, { dxM: 0, dyM: 120, category: 'ramen' });
+    const secondPlaceId = addPlaceNear(rig.h, GATE, { dxM: 0, dyM: 240, category: 'curry' });
+    rig.h.sqlite
+      .prepare("UPDATE meals SET mode = 'swipe', place_id = NULL WHERE id = ?")
+      .run(world.mealId);
+    const insertOption = rig.h.sqlite.prepare(
+      `INSERT INTO meal_options (meal_id, place_id, position, score, added_by_member_key, created_at)
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    );
+    // Insert out of position order so the assertion proves ORDER BY position.
+    insertOption.run(world.mealId, secondPlaceId, 1, `u:${world.hostId}`, NOW);
+    insertOption.run(world.mealId, firstPlaceId, 0, `u:${world.hostId}`, NOW);
+    setMemberCreature(world);
+
+    const summary = await joinableSummary(world);
+    expect(summary.placeId).toBeNull();
+    expect(summary.candidatePlaceIds).toEqual([firstPlaceId, secondPlaceId]);
+    expectAnonymousSeats(summary, world);
   });
 });
 

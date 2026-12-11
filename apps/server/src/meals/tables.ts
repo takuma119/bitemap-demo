@@ -263,6 +263,13 @@ export function joinableView(
     const distanceM = haversineM(point, { lat: meal.meetLat, lng: meal.meetLng });
     if (distanceM > JOIN_RADIUS_M) continue;
     const host = hostView(ctx, meal, viewerId);
+    const candidatePlaceIds = (
+      ctx.h.sqlite
+        .prepare(
+          'SELECT place_id AS placeId FROM meal_options WHERE meal_id = ? ORDER BY position, place_id',
+        )
+        .all(meal.id) as Array<{ placeId: string }>
+    ).map((row) => row.placeId);
     tables.push({
       id: meal.id,
       meetAt: meal.meetAt,
@@ -283,6 +290,9 @@ export function joinableView(
         acc: host.acc,
       },
       myStatus: membershipStatus(ctx.h, meal.id, viewerId) === 'requested' ? 'requested' : 'none',
+      placeId: meal.placeId,
+      candidatePlaceIds,
+      seats: seatsOf(ctx, meal),
     });
   }
 

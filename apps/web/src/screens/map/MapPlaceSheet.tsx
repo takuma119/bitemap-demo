@@ -1,5 +1,11 @@
 /** 店家卡片 (WP2.4, crowd tags and 大家說 in WP2.7). */
-import { CROWD_TAGS, CROWD_TAG_MIN_VOTES, taipeiDay } from '@bitemap/shared';
+import {
+  CROWD_TAGS,
+  CROWD_TAG_MIN_VOTES,
+  formatHHMM,
+  taipeiDay,
+  taipeiMinute,
+} from '@bitemap/shared';
 import type { CrowdTag, PlaceComment, PlaceDetail, ReportKind } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +26,8 @@ import { browseOrigin, formatRatingCount } from './browse';
 import { useSheetDrag } from './useSheetDrag';
 import { readMealDraft, writeMealDraft } from '../meals/mealDraft';
 import { defaultMealSelection } from '../meals/mealNewModel';
+import { useActiveMealPlaces } from '../meals/useActiveMealPlaces';
+import type { PlaceMealGroup } from '../meals/useActiveMealPlaces';
 
 const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
   { key: 'hours_wrong', zh: '時間不對' },
@@ -165,6 +173,101 @@ function CommentRow({ comment, size = 34 }: { comment: PlaceComment; size?: numb
   );
 }
 
+function mealGroupPath(group: PlaceMealGroup): string {
+  return group.kind === 'mine'
+    ? `/meal?id=${encodeURIComponent(group.mealId)}`
+    : `/table?id=${encodeURIComponent(group.mealId)}`;
+}
+
+function mealGroupKindZh(group: PlaceMealGroup): string {
+  return group.kind === 'mine' ? '我的飯局' : '開放飯局';
+}
+
+/** Up to two mini member creatures for a meal group row. */
+function MealGroupAvatars({ group }: { group: PlaceMealGroup }) {
+  return (
+    <>
+      {group.avatars.slice(0, 2).map((avatar, index) => (
+        <Creature
+          key={index}
+          species={avatar.species}
+          colour={avatar.colour}
+          hat={avatar.hat}
+          acc={avatar.acc}
+          frame="visual"
+          size={28}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * The `有約飯進行中` section of the place sheet: one compact tappable card
+ * for a single group, or a header pill plus one row per group when several
+ * meals (mine and/or open tables) are active at this restaurant.
+ */
+function PlaceMealGroupsSection({
+  groups,
+  onOpen,
+}: {
+  groups: readonly PlaceMealGroup[];
+  onOpen: (group: PlaceMealGroup) => void;
+}) {
+  if (groups.length === 0) return null;
+  const [onlyGroup] = groups;
+  if (groups.length === 1 && onlyGroup !== undefined) {
+    const group = onlyGroup;
+    return (
+      <>
+        <span className="pl-l">
+          <span className="tag coral">有約飯進行中</span>
+        </span>
+        <div className="rows">
+          <button type="button" className="row" onClick={() => onOpen(group)}>
+            <MealGroupAvatars group={group} />
+            <span className="tx">
+              <b>{group.title}</b>
+              <small className="muted">
+                {group.joinedCount} 人 · {formatHHMM(taipeiMinute(group.meetAt))} ·{' '}
+                {mealGroupKindZh(group)}
+              </small>
+            </span>
+            <span className="end">
+              <span>{group.kind === 'mine' ? '回到飯局' : '查看飯局'}</span>
+              <Icon name="chev" className="ic-s" />
+            </span>
+          </button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="pl-l">
+        <span className="tag coral">有 {groups.length} 組約飯進行中</span>
+      </span>
+      <div className="rows" style={{ gap: 6 }}>
+        {groups.map((group) => (
+          <button key={group.mealId} type="button" className="row" onClick={() => onOpen(group)}>
+            <MealGroupAvatars group={group} />
+            <span className="tx">
+              <b>{group.title}</b>
+              <small className="muted">
+                {group.joinedCount}/{group.capacity} 人 · {formatHHMM(taipeiMinute(group.meetAt))}
+              </small>
+            </span>
+            <span className="end">
+              <span className="tag">{mealGroupKindZh(group)}</span>
+              <Icon name="chev" className="ic-s" />
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 const CROWD_TAG_ZH = new Map(CROWD_TAGS.map((tag) => [tag.key, tag.zh]));
 
 export function MapPlaceSheet({
@@ -178,6 +281,8 @@ export function MapPlaceSheet({
   const engine = useMapEngine();
   const { session } = useSession();
   const signedIn = session !== null;
+  const origin = browseOrigin(engine);
+  const { groupsByPlace, mealIdByPlace } = useActiveMealPlaces(signedIn, origin);
   const myMeals = useQuery({
     ...trpc.meals.listMine.queryOptions({ limit: 20 }),
     enabled: signedIn,
@@ -204,7 +309,6 @@ export function MapPlaceSheet({
     }),
   );
   const id = new URLSearchParams(location.search).get('id');
-  const origin = browseOrigin(engine);
   const detailInput = { id: id ?? '', ...origin };
 
   const detail = useQuery({
@@ -574,6 +678,9 @@ export function MapPlaceSheet({
 
   const place = detail.data;
   const ratings = ratingLine(place);
+  const placeGroups = groupsByPlace.get(place.id) ?? [];
+  const myActiveMeal = placeGroups.find((group) => group.kind === 'mine') ?? null;
+  const inActiveMealId = myActiveMeal?.mealId ?? mealIdByPlace.get(place.id) ?? null;
 
   return (
     <>
@@ -601,6 +708,10 @@ export function MapPlaceSheet({
         </div>
         <div className="bm-place-sc" ref={scrollRef} {...sheetDrag.dragProps}>
           <div className="pl-info">
+            <PlaceMealGroupsSection
+              groups={placeGroups}
+              onOpen={(group) => void navigate(mealGroupPath(group))}
+            />
             {statusLine(place)}
             <span className="muted pl-l">
               <span className="tag">
@@ -770,6 +881,14 @@ export function MapPlaceSheet({
                   addOption.mutate({ id: choosingMeal.id, placeId: place.id });
                   return;
                 }
+                if (draft === null && myActiveMeal !== null) {
+                  void navigate(`/meal?id=${encodeURIComponent(myActiveMeal.mealId)}`);
+                  return;
+                }
+                if (draft === null && inActiveMealId !== null) {
+                  void navigate(`/meal?id=${encodeURIComponent(inActiveMealId)}`);
+                  return;
+                }
                 if (draft === null && choosingMeal !== undefined) {
                   if (activeMeal.data?.options.some((option) => option.placeId === place.id)) {
                     void navigate(`/meal?id=${encodeURIComponent(choosingMeal.id)}`);
@@ -821,10 +940,10 @@ export function MapPlaceSheet({
               void draftRevision;
               const draft = readMealDraft();
               return draft === null
-                ? choosingMeal === undefined
-                  ? '約飯'
-                  : activeMeal.data?.options.some((option) => option.placeId === place.id)
-                    ? '回到飯局'
+                ? inActiveMealId !== null
+                  ? '回到飯局'
+                  : choosingMeal === undefined
+                    ? '約飯'
                     : '加入約飯'
                 : (draft.mode === 'fixed' && draft.place?.id === place.id) ||
                     draft?.candidates.some((item) => item.id === place.id)

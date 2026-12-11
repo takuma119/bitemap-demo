@@ -383,6 +383,9 @@ export const mealTableSummarySchema = z.object({
   distanceM: z.number().int().min(0),
   host: mealTableHostSchema,
   myStatus: z.enum(['none', 'requested']),
+  placeId: id.nullable().optional(),
+  candidatePlaceIds: z.array(id).optional(),
+  seats: z.array(z.object({ species, colour })).optional(),
 });
 
 export type MealTableSummary = z.infer<typeof mealTableSummarySchema>;

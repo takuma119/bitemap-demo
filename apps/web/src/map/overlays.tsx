@@ -33,6 +33,7 @@ import { useSession } from '../app/useSession';
 import { useTRPCClient } from '../lib/trpc';
 import { useMapMe } from '../screens/map/useMapMe';
 import { useMyIntent } from '../screens/map/useMyIntent';
+import { useActiveMealPlaces, type PlaceMealGroup } from '../screens/meals/useActiveMealPlaces';
 import { foodIconUrl } from '../ui/food';
 import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
 import { useMapEngine, type MapPlace } from './MapContext';
@@ -270,6 +271,9 @@ const PIN2D_FAR_MAX_DOTS = 45;
 
 const BUBBLE_WIDTH = 150;
 const BUBBLE_HEIGHT = 56;
+/** Approximate meal-bubble card box, only used as a declutter obstacle. */
+const MEAL_BUBBLE_WIDTH = 180;
+const MEAL_BUBBLE_HEIGHT = 96;
 const MAX_BUBBLES = 3;
 const VIEWPORT_MARGIN = 60;
 /**
@@ -304,24 +308,54 @@ function awayBubbleLabel(intent: AwayIntent): string {
 
 let markerSerial = 0;
 
-function estimateLabelWidth(name: string): number {
+const IN_MEAL_LABEL = '有約飯進行中';
+/** Compact badge text for a 2D pin in a single active meal. */
+const IN_MEAL_BADGE_LABEL = '約飯中';
+const IN_MEAL_BADGE_WIDTH = 48;
+
+/** The compact meal badge on a 2D pin: one group, or a count of groups. */
+function mealBadgeText(groups: readonly PlaceMealGroup[]): string {
+  return groups.length >= 2 ? `${groups.length}組` : IN_MEAL_BADGE_LABEL;
+}
+
+function groupsForPlace(
+  groupsByPlace: ReadonlyMap<string, PlaceMealGroup[]>,
+  placeId: string,
+): PlaceMealGroup[] {
+  return groupsByPlace.get(placeId) ?? [];
+}
+
+function estimateLabelWidth(name: string, inMeal = false): number {
   let textWidth = 0;
   for (const char of name) {
     textWidth += char.charCodeAt(0) > 0x2e80 ? 13 : 7;
   }
-  // padding (5 + 9) + icon (17) + gap (4) + optional dot (7 + 4)
-  return 5 + 9 + 17 + 4 + 11 + textWidth;
+  // padding (5 + 9) + icon (17) + gap (4) + optional dot (7 + 4) + optional meal badge
+  return 5 + 9 + 17 + 4 + 11 + textWidth + (inMeal ? IN_MEAL_BADGE_WIDTH : 0);
 }
 
 function makeLabel(
   place: MapPlace,
-  opts: { selected: boolean; onSelect: (id: string) => void },
+  opts: {
+    selected: boolean;
+    inMeal?: boolean;
+    mealLabel?: string;
+    onSelect: (id: string) => void;
+  },
 ): HTMLElement {
+  const inMeal = opts.inMeal === true;
   const element = document.createElement('div');
-  element.className = ['lbl', 'bm-map-lbl', place.open ? '' : 'closed', opts.selected ? 'sel' : '']
+  element.className = [
+    'lbl',
+    'bm-map-lbl',
+    place.open ? '' : 'closed',
+    opts.selected ? 'sel' : '',
+    inMeal ? 'in-meal' : '',
+  ]
     .filter(Boolean)
     .join(' ');
   element.dataset.placeId = place.id;
+  if (inMeal) element.dataset.inMeal = '1';
   element.addEventListener('click', () => opts.onSelect(place.id));
   const icon = document.createElement('img');
   icon.className = 'fi';
@@ -330,7 +364,12 @@ function makeLabel(
   const name = document.createElement('span');
   name.textContent = place.name;
   element.append(icon, name);
-  if (place.open) {
+  if (inMeal) {
+    const badge = document.createElement('span');
+    badge.className = 'bm-map-meal-tag';
+    badge.textContent = opts.mealLabel ?? IN_MEAL_LABEL;
+    element.append(badge);
+  } else if (place.open) {
     const dot = document.createElement('i');
     dot.className = 'dot';
     element.append(dot);
@@ -347,19 +386,28 @@ function makeLabel(
  */
 export function make2DPin(
   place: MapPlace,
-  opts: { selected: boolean; showName: boolean; onSelect: (id: string) => void },
+  opts: {
+    selected: boolean;
+    showName: boolean;
+    inMeal?: boolean;
+    mealLabel?: string;
+    onSelect: (id: string) => void;
+  },
 ): HTMLElement {
-  const showNamed = opts.showName || opts.selected;
+  const inMeal = opts.inMeal === true;
+  const showNamed = opts.showName || opts.selected || inMeal;
   const element = document.createElement('div');
   element.className = [
     'bm-gpin',
     opts.selected ? 'sel' : '',
+    inMeal ? 'in-meal' : '',
     place.open ? '' : 'closed',
     showNamed ? '' : 'pin-only',
   ]
     .filter(Boolean)
     .join(' ');
   element.dataset.placeId = place.id;
+  if (inMeal) element.dataset.inMeal = '1';
   element.style.setProperty('--pin-c', pinColorForCategory(place.category));
   element.addEventListener('click', () => opts.onSelect(place.id));
 
@@ -377,6 +425,12 @@ export function make2DPin(
     name.className = 'bm-gpin-name';
     name.textContent = place.name;
     inner.append(dot, name);
+    if (inMeal) {
+      const badge = document.createElement('span');
+      badge.className = 'bm-map-meal-tag';
+      badge.textContent = opts.mealLabel ?? IN_MEAL_BADGE_LABEL;
+      inner.append(badge);
+    }
   } else {
     const mini = document.createElement('span');
     mini.className = 'bm-gpin-mini';
@@ -404,22 +458,122 @@ function makeBubble(place: MapPlace): HTMLElement {
   return element;
 }
 
-function creatureElement(
+/**
+ * The floating meal card over a restaurant with active/open meals, styled
+ * like v5's `.bubble`. MapLibre positions the host root (`anchor: 'bottom'`
+ * plus a lift offset); the card inside is `position: relative` so the
+ * inherited `.bubble` absolute/transform placement cannot fight MapLibre's
+ * inline transform. With several groups at one place the card gains a
+ * stacked-card depth strip, a group-count pill, and totals instead of the
+ * first group's numbers.
+ */
+function makeMealBubble(
+  place: MapPlace,
+  groups: readonly PlaceMealGroup[],
+  opts: { selected: boolean; onSelect: (id: string) => void },
+): HTMLElement {
+  const host = document.createElement('div');
+  host.className = 'bm-meal-bubble-host';
+  host.dataset.placeId = place.id;
+
+  const multi = groups.length >= 2;
+  const card = document.createElement('div');
+  card.className = ['bubble', 'bm-meal-bubble', multi ? 'multi' : '', opts.selected ? 'sel' : '']
+    .filter(Boolean)
+    .join(' ');
+  card.addEventListener('click', () => opts.onSelect(place.id));
+
+  const head = document.createElement('div');
+  head.className = 'bm-mb-head';
+  const name = document.createElement('b');
+  name.className = 'bm-mb-name';
+  name.textContent = place.name;
+  head.append(name);
+  if (multi) {
+    const count = document.createElement('span');
+    count.className = 'bm-mb-count';
+    count.textContent = `${groups.length} 組`;
+    head.append(count);
+  }
+
+  const totalPeople = groups.reduce((sum, group) => sum + group.joinedCount, 0);
+  const sub = document.createElement('small');
+  sub.className = 'bm-mb-sub';
+  if (multi) {
+    const earliest = Math.min(...groups.map((group) => group.meetAt));
+    sub.textContent = `共 ${totalPeople} 人 · 最早 ${formatHHMM(taipeiMinute(earliest))}`;
+  } else {
+    const group = groups[0];
+    sub.textContent =
+      group === undefined
+        ? ''
+        : `${group.joinedCount} 人約飯 · ${formatHHMM(taipeiMinute(group.meetAt))}`;
+  }
+
+  const avatarsRow = document.createElement('div');
+  avatarsRow.className = 'bm-mb-avatars';
+  const shownAvatars = groups.flatMap((group) => group.avatars).slice(0, 3);
+  for (const avatar of shownAvatars) {
+    const chip = document.createElement('span');
+    chip.className = 'bm-mb-av';
+    chip.append(
+      creatureSvg(avatar.species, 24, {
+        colour: avatar.colour,
+        hat: avatar.hat,
+        acc: avatar.acc,
+      }),
+    );
+    avatarsRow.append(chip);
+  }
+  const extra = totalPeople - shownAvatars.length;
+  if (extra > 0) {
+    const more = document.createElement('span');
+    more.className = 'bm-mb-av bm-mb-more';
+    more.textContent = `+${extra}`;
+    avatarsRow.append(more);
+  }
+
+  const pill = document.createElement('span');
+  pill.className = 'bm-mb-pill';
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('width', '12');
+  icon.setAttribute('height', '12');
+  icon.setAttribute('fill', 'none');
+  icon.setAttribute('stroke', 'currentColor');
+  icon.setAttribute('stroke-width', '2');
+  icon.setAttribute('stroke-linecap', 'round');
+  icon.setAttribute('stroke-linejoin', 'round');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML =
+    '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>';
+  pill.append(
+    icon,
+    document.createTextNode(multi ? `${groups.length} 組約飯進行中` : IN_MEAL_LABEL),
+  );
+
+  card.append(head, sub, avatarsRow, pill);
+  host.append(card);
+  return host;
+}
+
+/**
+ * A bare creature `<svg>` with no `.pal` wrapper: map pins need the wrapper's
+ * absolute placement, but clipped chips (meal-bubble avatars) must keep the
+ * creature in normal flow inside their own box.
+ */
+function creatureSvg(
   species: string,
   size: number,
   opts: {
     state?: 'idle' | 'walk' | 'eat' | 'sleep' | 'hop';
-    className?: string;
-    name?: string;
     bob?: boolean;
     colour?: ColourKey;
     hat?: HatKey | null;
     acc?: AccKey | null;
   },
-): HTMLElement {
-  const wrapper = document.createElement('div');
-  wrapper.className = ['pal', opts.className].filter(Boolean).join(' ');
-  wrapper.style.width = `${size}px`;
+): SVGSVGElement {
   const parts = creatureParts(
     {
       species: species as Parameters<typeof creatureParts>[0]['species'],
@@ -438,7 +592,26 @@ function creatureElement(
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
   svg.innerHTML = parts.inner;
-  wrapper.append(svg);
+  return svg;
+}
+
+function creatureElement(
+  species: string,
+  size: number,
+  opts: {
+    state?: 'idle' | 'walk' | 'eat' | 'sleep' | 'hop';
+    className?: string;
+    name?: string;
+    bob?: boolean;
+    colour?: ColourKey;
+    hat?: HatKey | null;
+    acc?: AccKey | null;
+  },
+): HTMLElement {
+  const wrapper = document.createElement('div');
+  wrapper.className = ['pal', opts.className].filter(Boolean).join(' ');
+  wrapper.style.width = `${size}px`;
+  wrapper.append(creatureSvg(species, size, opts));
   if (opts.name !== undefined) {
     const pill = document.createElement('span');
     pill.className = 'name-pill';
@@ -636,6 +809,11 @@ export function MapOverlays(): null {
   const meColour = me?.colour ?? 'orig';
   const meLabel = me?.displayName ?? '小晴';
   const myIntent = useMyIntent(session !== null && session.onboardingDone);
+  const mealOrigin = fix ?? (town !== null ? { lat: town.centerLat, lng: town.centerLng } : null);
+  const { groupsByPlace, signature: mealPlacesSig } = useActiveMealPlaces(
+    session !== null && session.onboardingDone,
+    mealOrigin,
+  );
 
   // Precise shares replacing coarse friend pins (`rules.md` §3.7). The query
   // runs only while a map is on screen; SSE events patch it in place, and a
@@ -924,7 +1102,8 @@ export function MapOverlays(): null {
             (x >= 0 && x <= bounds.width && y >= 0 && y <= bounds.height),
         );
         const namedCandidates: MapLabelCandidate[] = visible.map(({ place, x, y }) => {
-          const width = estimateLabelWidth(place.name);
+          const inMeal = groupsForPlace(groupsByPlace, place.id).length > 0;
+          const width = estimateLabelWidth(place.name, inMeal);
           return {
             id: place.id,
             x: x - width / 2,
@@ -942,14 +1121,16 @@ export function MapOverlays(): null {
           [],
           farDotsOnly ? { maxLabels: PIN2D_FAR_MAX_NAMED } : {},
         );
-        // The selected place always keeps its name, even if decluttering
-        // dropped it (selected already outranks every other candidate).
-        const selectedCandidate = namedCandidates.find((candidate) => candidate.selected === true);
-        if (
-          selectedCandidate !== undefined &&
-          !named.some((candidate) => candidate.id === selectedCandidate.id)
-        ) {
-          named = [selectedCandidate, ...named];
+        // The selected place and places currently in an active meal always keep
+        // their label, even if decluttering dropped them.
+        const forcedIds = new Set(named.map((candidate) => candidate.id));
+        const forcedExtras = namedCandidates.filter(
+          (candidate) =>
+            !forcedIds.has(candidate.id) &&
+            (candidate.selected === true || groupsForPlace(groupsByPlace, candidate.id).length > 0),
+        );
+        if (forcedExtras.length > 0) {
+          named = [...forcedExtras, ...named];
         }
         const namedIds = new Set(named.map((candidate) => candidate.id));
         const placedPoints: { x: number; y: number }[] = [];
@@ -957,6 +1138,9 @@ export function MapOverlays(): null {
           const entry = visible.find(({ place }) => place.id === candidate.id);
           if (entry === undefined) continue;
           const selected = entry.place.id === selectedPlaceId;
+          const mealGroups = groupsForPlace(groupsByPlace, entry.place.id);
+          const inMeal = mealGroups.length > 0;
+          const mealLabel = inMeal ? mealBadgeText(mealGroups) : undefined;
           desired.set(entry.place.id, {
             sig: [
               '2d-named',
@@ -964,12 +1148,14 @@ export function MapOverlays(): null {
               entry.place.category,
               String(entry.place.open),
               String(selected),
+              mealLabel ?? '',
             ].join('|'),
             lng: entry.place.lng,
             lat: entry.place.lat,
             anchor: 'center',
             offset: [0, 0],
-            create: () => make2DPin(entry.place, { selected, showName: true, onSelect }),
+            create: () =>
+              make2DPin(entry.place, { selected, showName: true, inMeal, mealLabel, onSelect }),
           });
           placedPoints.push({ x: entry.x, y: entry.y });
         }
@@ -1008,31 +1194,48 @@ export function MapOverlays(): null {
         return;
       }
 
-      // Per `screens.md` map-home, a stall bubble means "open table" or
-      // "friend's meal today". That data does not reach the client yet, so the
-      // optional field is absent and nothing bubbles; WP2.4/Phase 4 will fill
-      // it in without touching the rendering below.
+      // Places with an active/open meal group get the floating meal card
+      // instead of the standard label pill: the label is suppressed so the
+      // two never stack, and the card is always kept (never decluttered
+      // away). Per `screens.md` map-home, a stall bubble means "open table"
+      // or "friend's meal today"; a meal card already covers that place, so
+      // stall bubbles skip meal places.
+      const lift = labelLiftPx(zoom);
+      const mealBubblePlaces = projected.filter(
+        ({ place }) => groupsForPlace(groupsByPlace, place.id).length > 0,
+      );
+      const mealBubbleIds = new Set(mealBubblePlaces.map(({ place }) => place.id));
       const bubblePlaces =
         mode === 'home'
-          ? projected.filter(({ place }) => place.hasOpenTable === true).slice(0, MAX_BUBBLES)
+          ? projected
+              .filter(({ place }) => place.hasOpenTable === true && !mealBubbleIds.has(place.id))
+              .slice(0, MAX_BUBBLES)
           : [];
       const bubbleIds = new Set(bubblePlaces.map(({ place }) => place.id));
-      const bubbles = bubblePlaces.map(({ x, y }) => ({
-        x: x - BUBBLE_WIDTH / 2,
-        y: y - BUBBLE_HEIGHT,
-        width: BUBBLE_WIDTH,
-        height: BUBBLE_HEIGHT,
-      }));
+      const bubbles = [
+        ...bubblePlaces.map(({ x, y }) => ({
+          x: x - BUBBLE_WIDTH / 2,
+          y: y - BUBBLE_HEIGHT,
+          width: BUBBLE_WIDTH,
+          height: BUBBLE_HEIGHT,
+        })),
+        ...mealBubblePlaces.map(({ x, y }) => ({
+          x: x - MEAL_BUBBLE_WIDTH / 2,
+          y: y - lift - MEAL_BUBBLE_HEIGHT,
+          width: MEAL_BUBBLE_WIDTH,
+          height: MEAL_BUBBLE_HEIGHT,
+        })),
+      ];
 
-      const lift = labelLiftPx(zoom);
       // Keep only labels whose lifted box actually intersects the visible
       // viewport (by more than LABEL_VIEWPORT_INSET); the selected place is
       // exempt (its anchor is already within VIEWPORT_MARGIN, as `projected`
-      // guarantees).
+      // guarantees). Meal-bubble places never enter the label candidates.
       const candidates: MapLabelCandidate[] = projected
         .filter(({ place, x, y }) => {
+          if (mealBubbleIds.has(place.id)) return false;
           if (place.id === selectedPlaceId) return true;
-          const width = estimateLabelWidth(place.name);
+          const width = estimateLabelWidth(place.name, false);
           return (
             x + width / 2 > LABEL_VIEWPORT_INSET &&
             x - width / 2 < bounds.width - LABEL_VIEWPORT_INSET &&
@@ -1041,7 +1244,7 @@ export function MapOverlays(): null {
           );
         })
         .map(({ place, x, y }) => {
-          const width = estimateLabelWidth(place.name);
+          const width = estimateLabelWidth(place.name, false);
           return {
             id: place.id,
             x: x - width / 2,
@@ -1056,10 +1259,13 @@ export function MapOverlays(): null {
         });
 
       let placed = declutterLabels(candidates, bubbles);
-      // The selected label is never dropped, even when a bubble covers it.
-      const selected = candidates.find((candidate) => candidate.selected === true);
-      if (selected !== undefined && !placed.some((candidate) => candidate.id === selected.id)) {
-        placed = [selected, ...placed];
+      // The selected label is never dropped.
+      const placedIds = new Set(placed.map((candidate) => candidate.id));
+      const mustShow = candidates.filter(
+        (candidate) => !placedIds.has(candidate.id) && candidate.selected === true,
+      );
+      if (mustShow.length > 0) {
+        placed = [...mustShow, ...placed];
       }
       for (const candidate of placed) {
         const entry = projected.find(({ place }) => place.id === candidate.id);
@@ -1078,6 +1284,38 @@ export function MapOverlays(): null {
           anchor: 'bottom',
           offset: [0, -lift],
           create: () => makeLabel(entry.place, { selected, onSelect }),
+        });
+      }
+      for (const { place } of mealBubblePlaces) {
+        const groups = groupsForPlace(groupsByPlace, place.id);
+        const selected = place.id === selectedPlaceId;
+        desired.set(`meal-bubble:${place.id}`, {
+          sig: [
+            'meal-bubble',
+            place.name,
+            String(selected),
+            groups
+              .map((group) =>
+                [
+                  group.mealId,
+                  group.kind,
+                  String(group.meetAt),
+                  String(group.joinedCount),
+                  group.avatars
+                    .map(
+                      (avatar) =>
+                        `${avatar.species}:${avatar.colour}:${avatar.hat ?? ''}:${avatar.acc ?? ''}`,
+                    )
+                    .join('+'),
+                ].join(':'),
+              )
+              .join(';'),
+          ].join('|'),
+          lng: place.lng,
+          lat: place.lat,
+          anchor: 'bottom',
+          offset: [0, -lift],
+          create: () => makeMealBubble(place, groups, { selected, onSelect }),
         });
       }
       for (const { place } of bubblePlaces) {
@@ -1102,7 +1340,17 @@ export function MapOverlays(): null {
       map.off('resize', render);
       map.off('pitchend', render);
     };
-  }, [map, mapReady, places, mode, allPlaces, selectedPlaceId, onSelect]);
+  }, [
+    map,
+    mapReady,
+    places,
+    mode,
+    allPlaces,
+    selectedPlaceId,
+    groupsByPlace,
+    mealPlacesSig,
+    onSelect,
+  ]);
 
   useEffect(
     () => () => {

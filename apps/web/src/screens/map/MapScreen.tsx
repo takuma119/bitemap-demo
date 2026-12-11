@@ -455,48 +455,50 @@ function HomeTopCardInner({
   const showMe = signedIn && me !== null;
   const searchText = filters.searchText;
   return (
-    <div className="bm-home-top-card">
-      <div className="bm-home-top-row1">
-        {showMe ? (
+    <div className="bm-home-top-stack">
+      <div className="bm-home-top-card">
+        <div className="bm-home-top-row1">
+          {showMe ? (
+            <button
+              type="button"
+              className="bm-home-avatar"
+              aria-label="個人資料"
+              onClick={() => void navigate('/me')}
+            >
+              <Creature species={me.species} size={30} />
+            </button>
+          ) : null}
           <button
             type="button"
-            className="bm-home-avatar"
-            aria-label="個人資料"
-            onClick={() => void navigate('/me')}
+            className="bm-home-search"
+            aria-label="搜尋"
+            onClick={() => void navigate('/map-search')}
           >
-            <Creature species={me.species} size={30} />
+            <Icon name="search" className="ic-s" />
+            <span className="bm-home-search-q">
+              {searchText.trim().length > 0 ? searchText : '想吃什麼？'}
+            </span>
           </button>
-        ) : null}
-        <button
-          type="button"
-          className="bm-home-search"
-          aria-label="搜尋"
-          onClick={() => void navigate('/map-search')}
-        >
-          <Icon name="search" className="ic-s" />
-          <span className="bm-home-search-q">
-            {searchText.trim().length > 0 ? searchText : '想吃什麼？'}
-          </span>
-        </button>
-        <button
-          type="button"
-          className="bm-home-dice"
-          aria-label="今天吃什麼"
-          onClick={() => void navigate('/map-dice')}
-        >
-          <Icon name="dice" />
-        </button>
-        {signedIn ? (
           <button
             type="button"
-            className="bm-home-icon-btn"
-            aria-label="通知"
-            onClick={() => void navigate('/notifications')}
+            className="bm-home-dice"
+            aria-label="今天吃什麼"
+            onClick={() => void navigate('/map-dice')}
           >
-            <Icon name="bell" />
-            {unread > 0 ? <span className="bdg" aria-hidden="true" /> : null}
+            <Icon name="dice" />
           </button>
-        ) : null}
+          {signedIn ? (
+            <button
+              type="button"
+              className="bm-home-icon-btn"
+              aria-label="通知"
+              onClick={() => void navigate('/notifications')}
+            >
+              <Icon name="bell" />
+              {unread > 0 ? <span className="bdg" aria-hidden="true" /> : null}
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className="bm-home-top-row2">
         <MapFilterFab filters={filters} />

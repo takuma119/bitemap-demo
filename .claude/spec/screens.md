@@ -119,7 +119,8 @@ Conventions:
 - As built: the mini map is a second MapLibre instance removed on unmount. The `sessionStorage` draft keeps time, meet point, mode, selected places and picker search state across navigation and reload, then clears after successful creation.
 
 ### choose · 一起滑 — `/choose?id=:id`
-- 2026-12-11：兩種飯局模式都可開啟原有餐廳票券卡。共同選店逐張瀏覽所有候選店；指定店家顯示唯一指定餐廳。保留左右滑卡操作，兩側增加上一家／下一家按鈕。
+- 2026-12-11：兩種飯局模式都可開啟原有餐廳票券卡。共同選店逐張瀏覽所有候選店；指定店家顯示唯一指定餐廳。保留左右滑卡操作，兩側增加上一家／下一家按鈕。背後第二張卡片維持顯示其圖片與內容，不以空白卡片呈現。
+- 2026-12-11 地圖：餐廳有進行中飯局（我的飯局，含候選或已決定的餐廳，或附近的開放飯局）時，地圖標記顯示內容豐富的浮動「有約飯進行中」泡泡（人數、時間與成員頭像），同一餐廳有多組飯局時以堆疊計數呈現；店家卡片（`MapPlaceSheet`）同步顯示「有約飯進行中」區塊，單組時為可點按的飯局卡（我的飯局 → `/meal` 回到飯局、開放飯局 → `/table` 查看飯局），多組時以「有 {n} 組約飯進行中」標頭與逐列選擇器列出各組（標題、人數／容量、時間與飯局類型徽章）。底部主按鈕在已有我的飯局且無草稿時顯示「回到飯局」，否則照常「約飯」／「加入約飯」。
 - 2026-12-11 UI：詳情顯示建立／投票／確認餐廳步驟、成員管理入口、候選店篩選和 sticky 確認列；投票與快速瀏覽維持分開。
 - 滑動與按鈕只切換瀏覽位置，不寫入 `meal_votes` 或 `meal_swipes`。進度列表示瀏覽位置，最後一張可往前看；餐廳詳情可由卡片下方開啟。投票與撤票在飯局詳情，投票定案後才進入結果或平手轉盤。
 - 卡片沿用原有餐廳視覺與欄位；候選店不在舊六張牌內時，以餐廳資料補足卡片。
@@ -127,7 +128,8 @@ Conventions:
 ### meal · 飯局 — `/meal/:id`
 - 共同選店顯示所有候選餐廳、即時票數、投票成員與可切換的投票按鈕；投票中可新增候選店。一起滑的介面與手勢用於快速瀏覽，不改變投票。指定店家顯示唯一餐廳並隱藏投票，但仍可開啟一起滑看店。飯局決定後仍可進詳情及群組聊天。
 - Title (auto 「{slot}{n}人組」, e.g. 午餐四人組; the host can rename). State card with the state tag, meeting time, point and option count.
-- 想吃什麼 chips (multi) and 預算 (single): the host edits them before the deck is first opened; afterwards they're read-only with 「重新發牌」 for the host (confirm; resets swipes).
+- Completing step 1 (`meal-new` → `meal`) and confirming step 2 (`meal` → decision result) replace history so pressing back from step 3 returns to the pre-flow entry instead of step 1 or 2.
+- Step 2 no longer renders the cuisine (`想吃什麼？`), budget (`預算`), or `重新發牌` filter block, since candidate restaurants are already chosen in step 1.
 - Members row: creature and name. 瀏覽進度只在一起滑頁顯示。
 - 一起滑 · 快速看店 → `choose`。現在決定 (host only; others see 「等主揪決定」) → `meals.decideNow` (§8.5) → 投票結果／平手轉盤。
 - Chat preview (last 2 messages) and 打開聊天 with the unread badge → `meal-chat/:id`. The ⋯ menu → `meal-menu` (new: leave, cancel (host), report).
