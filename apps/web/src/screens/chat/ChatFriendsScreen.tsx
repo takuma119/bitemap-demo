@@ -1,11 +1,17 @@
-/** 聊天與好友 (`screens.md` §3): the chat list and the embedded friends screen. */
+/**
+ * 聊天與好友 (`screens.md` §3): the chat list and the embedded friends screen.
+ * Chat home follows the approved Option 2 concept 「飯局優先 · 卡片分層」: meal
+ * groups ride a horizontal card rail above an elevated white drawer that holds
+ * the DM list and the stranger greetings.
+ */
 import { CUISINES, type ConversationSummary } from '@bitemap/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useTRPC } from '../../lib/trpc';
-import { Badge, Button, Creature, Icon, Page, Row, Seg, Tag, Tip, foodIconUrl } from '../../ui';
+import { Button, Creature, Icon, Page, Tag, Tip, foodIconUrl } from '../../ui';
 import type { TagVariant } from '../../ui';
 import { FriendsScreen } from '../friends/FriendsScreen';
 import { listTime } from './time';
@@ -24,176 +30,146 @@ interface MealTag {
   variant: TagVariant;
 }
 
-/** `meals.state` → the row tag (`screens.md` §3). */
+/** `meals.state` → the card band's status pill (`screens.md` §3). */
 const MEAL_TAGS: Record<string, MealTag> = {
-  choosing: { zh: '投票中', variant: 'coral' },
-  decided: { zh: '已決定', variant: 'leaf' },
+  choosing: { zh: '投票中', variant: 'solid-coral' },
+  decided: { zh: '已決定', variant: 'solid-leaf' },
   done: { zh: '成局', variant: 'butter' },
 };
 
-function isDeciding(row: ConversationSummary): boolean {
-  return row.mealState === 'choosing' || row.mealState === null;
-}
+/** The rail cycles BiteMap's warm cuisine tints when a title names no cuisine. */
+const BAND_CUISINES = ['ramen', 'noodles', 'bento', 'curry'] as const;
 
 /**
- * The meal tile: the users icon while deciding, a food tile once decided.
- * `conversations.list` carries no place cuisine yet, so the decided tile uses
- * the generic food glyph on the leaf surface (decided = leaf, as in v5).
+ * The band's tint and glyph. `conversations.list` carries no place cuisine, so
+ * a title that names one wins and the rest cycle through the warm tints.
  */
-function MealTile({ deciding }: { deciding: boolean }) {
-  return deciding ? (
-    <span className="tile bm-meal-tile" data-state="deciding">
-      <Icon name="users" />
-    </span>
-  ) : (
-    <span className="tile bm-meal-tile" data-state="decided">
-      <img className="fi" src={foodIconUrl('noodles')} alt="" draggable={false} />
-    </span>
-  );
-}
-
-function ConversationRow({
-  row,
-  now,
-  mealChat,
-}: {
-  row: ConversationSummary;
-  now: number;
-  mealChat: boolean;
-}) {
-  const navigate = useNavigate();
-  const time = row.lastMessageAt === null ? null : listTime(row.lastMessageAt, now);
-  const open = () => {
-    if (row.kind === 'dm') {
-      void navigate(`/dm?id=${encodeURIComponent(row.id)}`);
-      return;
-    }
-    void navigate(
-      `/${mealChat ? 'meal-chat' : 'meal'}?id=${encodeURIComponent(row.mealId ?? row.id)}`,
-    );
-  };
-
-  if (row.kind === 'dm') {
-    const peer = row.peer;
-    return (
-      <Row
-        onClick={open}
-        tile={
-          peer === null ? (
-            <span className="tile" />
-          ) : (
-            <Creature
-              species={peer.species}
-              colour={peer.colour}
-              hat={peer.hat}
-              acc={peer.acc}
-              size={44}
-            />
-          )
-        }
-        title={row.title}
-        subtitle={row.lastMessage?.body}
-        end={
-          <>
-            {row.unread > 0 ? <Badge flat>{row.unread}</Badge> : null}
-            {time === null ? null : <span>{time}</span>}
-          </>
-        }
-      />
-    );
+function mealBandCuisine(row: ConversationSummary, index: number): string {
+  for (const cuisine of CUISINES) {
+    if (row.title.includes(cuisine.zh)) return cuisine.key;
   }
+  return BAND_CUISINES[index % BAND_CUISINES.length] ?? 'ramen';
+}
 
-  const tag = row.mealState === null ? undefined : MEAL_TAGS[row.mealState];
-  const preview =
-    row.lastMessage === null
-      ? undefined
-      : row.lastMessage.senderName === null
-        ? row.lastMessage.body
-        : `${row.lastMessage.senderName}：${row.lastMessage.body}`;
+function messagePreview(row: ConversationSummary): string {
+  if (row.lastMessage === null) return '還沒有訊息，先打聲招呼吧';
+  const sender = row.lastMessage.senderName;
+  return sender === null ? row.lastMessage.body : `${sender}：${row.lastMessage.body}`;
+}
+
+/** One meal group on the horizontal rail: tinted band, title, preview, footer. */
+function MealCard({ row, index, now }: { row: ConversationSummary; index: number; now: number }) {
+  const navigate = useNavigate();
+  const cuisine = mealBandCuisine(row, index);
+  const state = row.mealState ?? 'choosing';
+  const tag = MEAL_TAGS[state];
+  const time = row.lastMessageAt === null ? null : listTime(row.lastMessageAt, now);
+  const meta = state === 'choosing' ? '飯局群組 · 投票中' : '飯局群組';
   return (
-    <Row
-      onClick={open}
-      tile={<MealTile deciding={isDeciding(row)} />}
-      title={row.title}
-      subtitle={preview}
-      end={
-        <>
-          <span className="er">
-            {tag === undefined ? null : <Tag variant={tag.variant}>{tag.zh}</Tag>}
-            {row.unread > 0 ? <Badge flat>{row.unread}</Badge> : null}
+    <button
+      type="button"
+      className="bm-chat2-meal-card"
+      onClick={() => void navigate(`/meal-chat?id=${encodeURIComponent(row.mealId ?? row.id)}`)}
+    >
+      <span className="bm-chat2-meal-band" data-cuisine={cuisine}>
+        <img className="fi" src={foodIconUrl(cuisine)} alt="" draggable={false} />
+        <span className="bm-chat2-meal-when">{time ?? '進行中'}</span>
+        {tag === undefined ? null : (
+          <Tag variant={tag.variant} className="bm-chat2-meal-tag">
+            {tag.zh}
+          </Tag>
+        )}
+      </span>
+      <span className="bm-chat2-meal-body">
+        <b className="bm-chat2-meal-title">{row.title}</b>
+        <span className="bm-chat2-meal-msg">{messagePreview(row)}</span>
+        <span className="bm-chat2-meal-foot">
+          <span className="bm-chat2-meal-meta">
+            {meta}
+            {time === null ? '' : ` · ${time}`}
           </span>
-          {time === null ? null : <span>{time}</span>}
-        </>
-      }
-    />
+          {row.unread > 0 ? <span className="bm-chat2-unread">{row.unread}</span> : null}
+        </span>
+      </span>
+    </button>
   );
 }
 
-const CHAT_LIST_PAGE_SIZE = 5;
-
-function ChatPagination({
-  page,
-  hasNext,
-  loading = false,
-  fetching = false,
-  loadNext,
-  onChange,
-}: {
-  page: number;
-  hasNext: boolean;
-  loading?: boolean;
-  fetching?: boolean;
-  loadNext?: () => Promise<boolean>;
-  onChange: (page: number) => void;
-}) {
-  const changePage = (button: HTMLButtonElement, next: number) => {
-    if (!button.isConnected || button.closest('.bm-chat-tab[hidden]')) return;
-    onChange(next);
-    button.closest('.pg-sc')?.scrollTo({ top: 0 });
-  };
-
+/** Two skeleton cards in the rail's proportions while the meal query runs. */
+function MealCardSkeleton() {
   return (
-    <div className="bm-list-pagination" role="group" aria-label="聊天清單換頁">
-      <Button
-        variant="line"
-        sm
-        disabled={page === 0 || loading}
-        onClick={(event) => changePage(event.currentTarget, page - 1)}
-      >
-        上一頁
-      </Button>
-      <span aria-live="polite">第 {page + 1} 頁</span>
-      <Button
-        variant="line"
-        sm
-        disabled={!hasNext || fetching}
-        onClick={(event) => {
-          const button = event.currentTarget;
-          if (loadNext === undefined) changePage(button, page + 1);
-          else
-            void loadNext().then((loaded) => {
-              if (loaded) changePage(button, page + 1);
-            });
-        }}
-      >
-        {loading ? '載入中…' : '下一頁'}
-      </Button>
+    <span className="bm-chat2-meal-card bm-chat2-skel-card" aria-hidden="true">
+      <span className="bm-skel bm-chat2-skel-band" />
+      <span className="bm-chat2-skel-body">
+        <i className="bm-skel bm-chat2-skel-line" />
+        <i className="bm-skel bm-chat2-skel-msg" />
+        <i className="bm-skel bm-chat2-skel-line bm-chat2-skel-line-short" />
+      </span>
+    </span>
+  );
+}
+
+/** One hairline-separated DM row inside the white drawer. */
+function DmRow({ row, now }: { row: ConversationSummary; now: number }) {
+  const navigate = useNavigate();
+  const peer = row.peer;
+  const time = row.lastMessageAt === null ? null : listTime(row.lastMessageAt, now);
+  return (
+    <button
+      type="button"
+      className="bm-chat2-dm-row"
+      onClick={() => void navigate(`/dm?id=${encodeURIComponent(row.id)}`)}
+    >
+      <span className="bm-chat2-dm-av">
+        {peer === null ? null : (
+          <Creature
+            species={peer.species}
+            colour={peer.colour}
+            hat={peer.hat}
+            acc={peer.acc}
+            size={44}
+          />
+        )}
+      </span>
+      <span className="bm-chat2-dm-tx">
+        <b className="bm-chat2-dm-name">{row.title}</b>
+        <span className="bm-chat2-dm-preview">{row.lastMessage?.body ?? '開始聊聊吧'}</span>
+      </span>
+      <span className="bm-chat2-dm-end">
+        {time === null ? null : <span className="bm-chat2-dm-time">{time}</span>}
+        {row.unread > 0 ? <span className="bm-chat2-unread">{row.unread}</span> : null}
+      </span>
+    </button>
+  );
+}
+
+function DmSkeleton() {
+  return (
+    <div className="bm-chat2-dm-list" aria-hidden="true">
+      {[0, 1, 2, 3].map((key) => (
+        <div className="bm-chat2-dm-row" key={key}>
+          <span className="bm-skel bm-chat2-skel-av" />
+          <span className="bm-chat2-dm-tx">
+            <i className="bm-skel bm-chat2-skel-line" />
+            <i className="bm-skel bm-chat2-skel-line bm-chat2-skel-line-short" />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
+
+/** Mouse drags only take over the meal rail past this distance (px). */
+const MEALS_DRAG_LOCK_PX = 6;
 
 function StrangerMessages({
   enabled,
   now,
   search,
-  page,
-  onPageChange,
 }: {
   enabled: boolean;
   now: number;
   search: string;
-  page: number;
-  onPageChange: (page: number) => void;
 }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -228,11 +204,6 @@ function StrangerMessages({
   const items = (inbox.data?.items ?? []).filter((item) =>
     `${item.alias} ${item.body}`.toLocaleLowerCase().includes(query),
   );
-  const currentPage = Math.min(
-    page,
-    Math.max(0, Math.ceil(items.length / CHAT_LIST_PAGE_SIZE) - 1),
-  );
-  const pageStart = currentPage * CHAT_LIST_PAGE_SIZE;
   if (inbox.isPending) return <Tip>載入陌生訊息中…</Tip>;
   if (inbox.isError && inbox.data === undefined)
     return (
@@ -251,7 +222,7 @@ function StrangerMessages({
     );
   return (
     <>
-      {items.slice(pageStart, pageStart + CHAT_LIST_PAGE_SIZE).map((item) => (
+      {items.map((item) => (
         <div className="card" key={item.id}>
           <div className="bm-stranger-message-head">
             <Creature species={item.species} colour={item.colour} hat={item.hat} size={42} />
@@ -283,11 +254,6 @@ function StrangerMessages({
         </div>
       ))}
       <p className="cap">接受前，對方看不到你的名字，也不知道你讀了</p>
-      <ChatPagination
-        page={currentPage}
-        hasNext={pageStart + CHAT_LIST_PAGE_SIZE < items.length}
-        onChange={onPageChange}
-      />
     </>
   );
 }
@@ -300,10 +266,21 @@ export function ChatFriendsScreen() {
   const enabled = session.data != null && session.data.onboardingDone;
   const requestedView = new URLSearchParams(location.search).get('view');
   const tab: 'chats' | 'friends' = requestedView === 'friends' ? 'friends' : 'chats';
-  const [chatFilter, setChatFilter] = useState<'all' | 'meal' | 'dm' | 'stranger'>('all');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [chatSearch, setChatSearch] = useState('');
-  const [chatPageIndex, setChatPageIndex] = useState(0);
+  const [drawerTab, setDrawerTab] = useState<'dm' | 'stranger'>('dm');
+  const searchRef = useRef<HTMLInputElement | null>(null);
   const scrollPositions = useRef<Record<'chats' | 'friends', number>>({ chats: 0, friends: 0 });
+  // Mouse drag-to-scroll for the meal rail (touch scrolling is native pan-x).
+  const mealsRailRef = useRef<HTMLDivElement | null>(null);
+  const mealsDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    dragged: boolean;
+  } | null>(null);
+  const suppressMealClickRef = useRef(false);
+  const [mealsDragging, setMealsDragging] = useState(false);
 
   const initialToast = (location.state as ChatFriendsState | null)?.toast ?? null;
   const [toast, setToast] = useState<string | null>(initialToast);
@@ -313,33 +290,50 @@ export function ChatFriendsScreen() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
+
   const chatQuery = chatSearch.trim();
-  const list = useInfiniteQuery(
+  const chatsOpen = enabled && tab === 'chats';
+
+  const overview = useQuery({ ...trpc.friends.overview.queryOptions(), enabled, retry: false });
+  const friendCount = overview.data?.friendCount ?? 0;
+
+  const meals = useQuery({
+    ...trpc.conversations.list.queryOptions({
+      limit: 20,
+      kind: 'meal',
+      search: chatQuery || undefined,
+    }),
+    enabled: chatsOpen,
+    retry: false,
+  });
+  const mealRows = meals.data?.items ?? [];
+
+  const dms = useInfiniteQuery(
     trpc.conversations.list.infiniteQueryOptions(
       {
-        limit: CHAT_LIST_PAGE_SIZE,
-        kind: chatFilter === 'meal' || chatFilter === 'dm' ? chatFilter : undefined,
+        limit: 25,
+        kind: 'dm',
         search: chatQuery || undefined,
       },
       {
         getNextPageParam: (last) => last.nextCursor ?? undefined,
-        enabled: enabled && tab === 'chats' && chatFilter !== 'stranger',
+        enabled: chatsOpen,
         retry: false,
       },
     ),
   );
+
   const strangerInbox = useQuery({
     ...trpc.requests.inbox.queryOptions(),
-    enabled: enabled && tab === 'chats',
+    enabled: chatsOpen,
     retry: false,
   });
+  const strangerCount = strangerInbox.data?.items.length ?? 0;
 
-  const conversationPages = (list.data?.pages ?? []).filter((page) => page.items.length > 0);
-  const currentChatPage = Math.min(chatPageIndex, Math.max(0, conversationPages.length - 1));
-  const shownRows = conversationPages[currentChatPage]?.items ?? [];
-  const nextChatPage = currentChatPage + 1;
-  const nextChatPageIsCached = conversationPages[nextChatPage] !== undefined;
-  const canGoToNextChatPage = nextChatPageIsCached || list.hasNextPage === true;
+  const dmRows = dms.data?.pages.flatMap((page) => page.items) ?? [];
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -352,13 +346,101 @@ export function ChatFriendsScreen() {
   const changeTab = (next: 'chats' | 'friends') => {
     const scroller = document.querySelector<HTMLElement>('.pg-sc');
     if (scroller !== null) scrollPositions.current[tab] = scroller.scrollTop;
+    if (next === 'chats') setSearchOpen(false);
     void navigate(`/chat-home?view=${next === 'chats' ? 'chat' : 'friends'}`, { replace: true });
   };
 
-  const changeChatFilter = (next: 'all' | 'meal' | 'dm' | 'stranger') => {
-    setChatPageIndex(0);
-    setChatFilter(next);
+  const changeDrawerTab = (next: 'dm' | 'stranger') => {
+    setDrawerTab(next);
   };
+
+  const changeSearch = (value: string) => {
+    setChatSearch(value);
+  };
+
+  const clearSearch = () => {
+    changeSearch('');
+    if (chatQuery === '') setSearchOpen(false);
+    else searchRef.current?.focus();
+  };
+
+  const onMealsPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    suppressMealClickRef.current = false;
+    // Touch scrolls natively; only mouse/pen pointers need manual dragging.
+    if (event.pointerType === 'touch') return;
+    if (event.button !== 0) return;
+    const element = mealsRailRef.current;
+    if (element === null) return;
+    mealsDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: element.scrollLeft,
+      dragged: false,
+    };
+  };
+
+  const onMealsPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = mealsDragRef.current;
+    const element = mealsRailRef.current;
+    if (drag === null || element === null || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    if (!drag.dragged) {
+      if (Math.abs(dx) < MEALS_DRAG_LOCK_PX) return;
+      drag.dragged = true;
+      setMealsDragging(true);
+      // Capture only once dragging, so a tap keeps its card as click target.
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        // Inactive pointer: moves simply stop reaching this element.
+      }
+    }
+    element.scrollLeft = drag.startScrollLeft - dx;
+  };
+
+  const onMealsPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = mealsDragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    mealsDragRef.current = null;
+    if (!drag.dragged) return;
+    // Swallow the click that follows a real drag (cleared by that click).
+    suppressMealClickRef.current = true;
+    setMealsDragging(false);
+    try {
+      mealsRailRef.current?.releasePointerCapture(event.pointerId);
+    } catch {
+      // Pointer already gone (cancelled).
+    }
+  };
+
+  const onMealsClickCapture = (event: {
+    preventDefault: () => void;
+    stopPropagation: () => void;
+  }): void => {
+    if (!suppressMealClickRef.current) return;
+    suppressMealClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // Vertical mouse-wheel over the rail scrolls it horizontally.
+  const onMealsWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
+    const element = mealsRailRef.current;
+    if (element === null) return;
+    if (element.scrollWidth <= element.clientWidth) return;
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    if (event.deltaY === 0) return;
+    element.scrollLeft += event.deltaY;
+  };
+
+  const subtitle =
+    tab === 'friends'
+      ? friendCount > 0
+        ? `${friendCount} 位好友`
+        : '邀請朋友一起吃頓好的'
+      : mealRows.length > 0
+        ? `${mealRows.length} 場進行中飯局`
+        : '揪朋友一起吃頓好的';
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -368,123 +450,185 @@ export function ChatFriendsScreen() {
 
   return (
     <Page header={false} tab>
-      <div className="mh-top">
-        <h1 className="big-t">聊天</h1>
-      </div>
-      <Seg
-        options={[
-          { value: 'chats', label: '聊天' },
-          { value: 'friends', label: '好友' },
-        ]}
-        value={tab}
-        onChange={changeTab}
-      />
-      <section className="bm-chat-tab" hidden={tab !== 'chats'}>
-        <label className="search bm-chat-search" role="search">
-          <Icon name="search" className="ic-s" />
-          <input
-            value={chatSearch}
-            onChange={(event) => {
-              setChatPageIndex(0);
-              setChatSearch(event.target.value);
-            }}
-            placeholder="搜尋聊天室"
-            aria-label="搜尋聊天室"
-            maxLength={200}
-          />
-        </label>
-        <Seg
-          options={[
-            { value: 'all', label: '全部' },
-            { value: 'meal', label: '飯局群組' },
-            { value: 'dm', label: '好友私訊' },
-            {
-              value: 'stranger',
-              label: (
+      <div className="bm-chat2-body">
+        <header className="bm-chat2-head">
+          <div className="bm-chat2-head-tx">
+            <h1 className="big-t bm-chat2-title">{tab === 'friends' ? '好友' : '聊天'}</h1>
+            <p className="bm-chat2-sub">{subtitle}</p>
+          </div>
+          <div className="bm-chat2-actions">
+            <button
+              type="button"
+              className={
+                tab === 'friends' ? 'bm-chat2-friends-pill is-active' : 'bm-chat2-friends-pill'
+              }
+              aria-pressed={tab === 'friends'}
+              onClick={() => changeTab(tab === 'friends' ? 'chats' : 'friends')}
+            >
+              <Icon name={tab === 'friends' ? 'back' : 'users'} className="ic-s" />
+              <span>{tab === 'friends' ? '返回聊天' : '好友'}</span>
+              {tab === 'chats' && friendCount > 0 ? (
+                <span className="bm-chat2-friends-count">{friendCount}</span>
+              ) : null}
+            </button>
+            {tab === 'chats' ? (
+              <button
+                type="button"
+                className={searchOpen ? 'bm-chat2-search-btn is-on' : 'bm-chat2-search-btn'}
+                aria-label="搜尋聊天室"
+                aria-expanded={searchOpen}
+                onClick={() => {
+                  if (searchOpen) {
+                    changeSearch('');
+                    setSearchOpen(false);
+                  } else setSearchOpen(true);
+                }}
+              >
+                <Icon name={searchOpen ? 'x' : 'search'} className="ic-s" />
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        {tab === 'chats' && searchOpen ? (
+          <div className="bm-chat2-search">
+            <label className="bm-chat2-search-field" role="search">
+              <Icon name="search" className="ic-s" />
+              <input
+                ref={searchRef}
+                value={chatSearch}
+                onChange={(event) => changeSearch(event.target.value)}
+                placeholder="搜尋聊天室或朋友"
+                aria-label="搜尋聊天室"
+                maxLength={200}
+              />
+            </label>
+            <button
+              type="button"
+              className="bm-chat2-search-clear"
+              aria-label="清除搜尋"
+              onClick={clearSearch}
+            >
+              <Icon name="x" className="ic-s" />
+            </button>
+          </div>
+        ) : null}
+
+        {tab === 'chats' ? (
+          <>
+            {!enabled || meals.isPending ? (
+              <div className="bm-chat2-meals-rail" aria-hidden="true">
+                <MealCardSkeleton />
+                <MealCardSkeleton />
+              </div>
+            ) : meals.isError && meals.data === undefined ? null : mealRows.length > 0 ? (
+              <div
+                ref={mealsRailRef}
+                className={`bm-chat2-meals-rail${mealsDragging ? ' is-dragging' : ''}`}
+                role="group"
+                aria-label="進行中的飯局"
+                onPointerDown={onMealsPointerDown}
+                onPointerMove={onMealsPointerMove}
+                onPointerUp={onMealsPointerUp}
+                onPointerCancel={onMealsPointerUp}
+                onClickCapture={onMealsClickCapture}
+                onWheel={onMealsWheel}
+              >
+                {mealRows.map((row, index) => (
+                  <MealCard key={row.id} row={row} index={index} now={now} />
+                ))}
+              </div>
+            ) : chatQuery === '' ? (
+              <div className="bm-chat2-meals-rail">
+                <div className="bm-chat2-meal-empty">
+                  <span className="bm-chat2-meal-empty-tx">
+                    <b>還沒有進行中的飯局</b>
+                    <small>發起一場，把想吃的朋友揪進來</small>
+                  </span>
+                  <Button variant="coral" sm onClick={() => void navigate('/meal-new')}>
+                    <Icon name="plus" className="ic-s" />
+                    發起約飯
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <section className="bm-chat2-drawer" aria-label="聊天列表">
+              <div className="bm-chat2-tabs" role="tablist" aria-label="聊天分類">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'dm'}
+                  className={drawerTab === 'dm' ? 'bm-chat2-tab is-active' : 'bm-chat2-tab'}
+                  onClick={() => changeDrawerTab('dm')}
+                >
+                  好友私訊
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'stranger'}
+                  className={drawerTab === 'stranger' ? 'bm-chat2-tab is-active' : 'bm-chat2-tab'}
+                  onClick={() => changeDrawerTab('stranger')}
+                >
+                  附近打招呼
+                  {strangerCount > 0 ? (
+                    <span className="bm-chat2-tab-count">{strangerCount}</span>
+                  ) : null}
+                </button>
+              </div>
+              {drawerTab === 'dm' ? (
                 <>
-                  陌生訊息
-                  {(strangerInbox.data?.items.length ?? 0) > 0 ? (
-                    <Badge>{strangerInbox.data!.items.length}</Badge>
+                  {!enabled || dms.isPending ? (
+                    <DmSkeleton />
+                  ) : dms.isError && dms.data === undefined ? (
+                    <Tip className="bm-chat-error">
+                      <span>載入失敗，請再試一次</span>
+                      <button type="button" className="link" onClick={() => void dms.refetch()}>
+                        重試
+                      </button>
+                    </Tip>
+                  ) : dmRows.length === 0 ? (
+                    <div className="bm-chat2-dm-empty">
+                      <span className="muted">
+                        {chatQuery === '' ? '還沒有聊天' : '找不到符合的聊天室'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="bm-chat2-dm-list">
+                      {dmRows.map((row) => (
+                        <DmRow key={row.id} row={row} now={now} />
+                      ))}
+                    </div>
+                  )}
+                  {dmRows.length > 0 && dms.hasNextPage === true ? (
+                    <button
+                      type="button"
+                      className="link bm-chat2-load-more"
+                      disabled={dms.isFetchingNextPage}
+                      onClick={() => void dms.fetchNextPage()}
+                    >
+                      {dms.isFetchingNextPage ? '載入中…' : '載入更多'}
+                    </button>
                   ) : null}
                 </>
-              ),
-            },
-          ]}
-          value={chatFilter}
-          onChange={changeChatFilter}
-        />
-        {chatFilter === 'stranger' ? (
-          <StrangerMessages
-            enabled={enabled && tab === 'chats'}
-            now={now}
-            search={chatQuery}
-            page={chatPageIndex}
-            onPageChange={setChatPageIndex}
-          />
-        ) : null}
-        {tab === 'chats' && chatFilter !== 'stranger' ? (
-          <>
-            {(!enabled || list.isPending) && list.data === undefined ? (
-              <div className="rows bm-chat-skeleton" aria-hidden="true">
-                {[0, 1, 2].map((key) => (
-                  <div className="row" key={key}>
-                    <span className="bm-skel bm-skel-tile" />
-                    <span className="tx">
-                      <i className="bm-skel bm-skel-line" />
-                      <i className="bm-skel bm-skel-line" />
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : list.isError && list.data === undefined ? (
-              <Tip className="bm-chat-error">
-                <span>載入失敗，請再試一次</span>
-                <button type="button" className="link" onClick={() => void list.refetch()}>
-                  重試
-                </button>
-              </Tip>
-            ) : shownRows.length === 0 ? (
-              <div className="card bm-chat-empty">
-                <span className="muted">
-                  {chatSearch.trim() === '' ? '還沒有聊天' : '找不到符合的聊天室'}
-                </span>
-              </div>
-            ) : (
-              <div className="rows">
-                {shownRows.map((row) => (
-                  <ConversationRow key={row.id} row={row} now={now} mealChat={tab === 'chats'} />
-                ))}
-              </div>
-            )}
-            {shownRows.length > 0 ? (
-              <>
-                {list.isFetchNextPageError ? (
-                  <Tip className="bm-chat-error">下一頁載入失敗，請再試一次</Tip>
-                ) : null}
-                <ChatPagination
-                  key={`${chatFilter}:${chatQuery}`}
-                  page={currentChatPage}
-                  hasNext={canGoToNextChatPage}
-                  loading={list.isFetchingNextPage}
-                  fetching={list.isFetching}
-                  loadNext={
-                    nextChatPageIsCached
-                      ? undefined
-                      : async () => {
-                          const result = await list.fetchNextPage();
-                          return (result.data?.pages[nextChatPage]?.items.length ?? 0) > 0;
-                        }
-                  }
-                  onChange={setChatPageIndex}
-                />
-              </>
-            ) : null}
+              ) : (
+                <StrangerMessages enabled={chatsOpen} now={now} search={chatQuery} />
+              )}
+            </section>
           </>
-        ) : null}
-      </section>
-      <section className="bm-friends-tab" hidden={tab !== 'friends'}>
-        <FriendsScreen embedded />
-      </section>
+        ) : (
+          <section className="bm-friends-tab">
+            <FriendsScreen embedded />
+          </section>
+        )}
+      </div>
+      {tab === 'chats' ? (
+        <button type="button" className="bm-chat2-fab" onClick={() => changeTab('friends')}>
+          <Icon name="edit" className="ic-s" />
+          新對話
+        </button>
+      ) : null}
       {toast === null ? null : (
         <div className="bm-toast" role="status">
           {toast}
