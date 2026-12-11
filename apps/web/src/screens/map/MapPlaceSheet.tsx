@@ -338,6 +338,9 @@ export function MapPlaceSheet({
   const [draftRevision, setDraftRevision] = useState(0);
   const [reviewJumpRequest, setReviewJumpRequest] = useState(0);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  // Set on 出發 so unmount cleanup does not reset map padding mid-transition
+  // into MapNavScreen (which owns the camera from there on).
+  const navigatingToNavRef = useRef(false);
 
   // Google Maps-style two-state sheet: fixed-height preview that expands to
   // full info on pull-up (handle tap toggles). Every newly tapped place
@@ -525,6 +528,7 @@ export function MapPlaceSheet({
       easing: cubicOut,
     });
     return () => {
+      if (navigatingToNavRef.current || window.location.pathname === '/map-nav') return;
       map.easeTo({
         padding: { top: 0, left: 0, right: 0, bottom: 0 },
         duration: prefersReducedMotion() ? 0 : 320,
@@ -762,7 +766,10 @@ export function MapPlaceSheet({
       <button
         type="button"
         className="b ink"
-        onClick={() => void navigate(`/map-nav?id=${encodeURIComponent(place.id)}`)}
+        onClick={() => {
+          navigatingToNavRef.current = true;
+          void navigate(`/map-nav?id=${encodeURIComponent(place.id)}`);
+        }}
       >
         出發
       </button>

@@ -4813,6 +4813,127 @@ button.pl-photo {
 .nv-demo .ic {
   color: var(--c-coral-hi);
 }
+/* Floating re-center for map-nav: rests above the bottom nav sheet and only
+   shows after the user pans/zooms away from the framed route. */
+.bm-nav-recenter {
+  position: absolute;
+  right: 16px;
+  bottom: 196px;
+  z-index: 32;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  background: var(--c-card);
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: var(--c-shadow-float);
+}
+.bm-nav-recenter .ic {
+  color: var(--c-coral-hi);
+}
+
+/* nav route preview (phase 1): origin -> destination card + start sheet */
+.bm-nav-route-card {
+  top: 54px;
+  left: 13px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 20px;
+  background: var(--c-card);
+  box-shadow: var(--c-shadow-float);
+  pointer-events: auto;
+}
+.bm-nav-route-steps {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.bm-nav-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+.bm-nav-dot.origin {
+  background: var(--c-leaf);
+}
+.bm-nav-dot.dest {
+  background: var(--c-coral-hi);
+}
+.bm-nav-route-link {
+  width: 0;
+  height: 12px;
+  border-left: 2px dotted var(--c-line-2);
+}
+.bm-nav-route-places {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bm-nav-route-from {
+  font-size: 13px;
+  color: var(--c-ink-2);
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--c-line);
+}
+.bm-nav-route-to {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-nav-route-card .rb {
+  flex: none;
+}
+.bm-nav-preview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.bm-nav-walk {
+  flex: none;
+  align-self: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--c-leaf-soft);
+  color: var(--c-leaf-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.bm-nav-preview-duration {
+  font: 700 24px/1.1 var(--f-disp);
+  color: var(--c-leaf-text);
+}
+.bm-nav-preview-distance {
+  font-size: 15px;
+  color: var(--c-ink-2);
+}
+.bm-nav-preview-eta {
+  font-size: 13.5px;
+  color: var(--c-ink-2);
+}
+.bm-nav-preview-act {
+  display: flex;
+  gap: 10px;
+}
+.bm-nav-start-btn {
+  flex: 1;
+}
 
 /* arrival (v3 town.css .mh-arrive / .mh-ringwrap) */
 .routechip {

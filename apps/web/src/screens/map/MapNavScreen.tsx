@@ -7,14 +7,15 @@
  *   rounded to 10 m, Taipei HH:MM ETA, and 步行 tag
  * - bottom sheet (`.sheet.notab.nav2`) with remaining minutes/metres/ETA,
  *   live meal-member ETA chips (`?meal=`), 結束, and 模擬抵達 (when 示範位置 is on)
- * - pitched navigation camera following GPS + heading, restored on exit
+ * - two-phase flow: route preview (`fitBounds` overview + 開始導航 sheet), then
+ *   active heading-up follow camera (pitch 62, GPS heading); manual pan/zoom
+ *   respected with a floating re-center button, camera restored on exit
  * - `navState` store for `MapHost` (`navPlaceId` + tighter presence cadence)
  * - throttled `meals.setEta` updates and arrival handoff to `/map-arrive?visit=`
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   INITIAL_OFF_ROUTE_STATE,
-  bearingDeg,
   etaChip,
   fallbackRoute,
   offRouteStep,
@@ -30,18 +31,15 @@ import { useSession } from '../../app/useSession';
 import { serverNow } from '../../lib/clock-samples';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { onVisitUpdate } from '../../lib/visit-events';
-import {
-  CAMERA_PRESETS,
-  DEFAULT_MAP_CENTER,
-  easeToPreset,
-  prefersReducedMotion,
-} from '../../map/cameras';
+import { DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { clearNavState, setNavState } from '../../map/navState';
 import { removeRouteLayer, upsertRouteLayer } from '../../map/routeLayer';
 import { Creature, Icon } from '../../ui';
 import { useMeal } from '../meals/useMeal';
 import {
+  computeInitialNavBearing,
+  computeNavRouteBounds,
   createEtaThrottle,
   formatTurnCard,
   type EtaThrottle,
@@ -159,6 +157,9 @@ interface NavTarget {
   lng: number;
 }
 
+/** `preview` = route overview before 開始導航; `active` = heading-up follow. */
+type NavPhase = 'preview' | 'active';
+
 export function MapNavScreen() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -250,6 +251,7 @@ export function MapNavScreen() {
 
   const [route, setRoute] = useState<NavRouteOutput | null>(null);
   const [rerouteNonce, setRerouteNonce] = useState(0);
+  const [phase, setPhase] = useState<NavPhase>('preview');
   const completedKeyRef = useRef<string | null>(null);
   const prevTargetIdRef = useRef<string | null>(null);
   const latestOriginRef = useRef(routeOrigin);
@@ -268,7 +270,10 @@ export function MapNavScreen() {
     const hadPrevious = prevTargetIdRef.current !== null;
     prevTargetIdRef.current = targetId;
     completedKeyRef.current = null;
-    if (hadPrevious) setRoute(null);
+    if (hadPrevious) {
+      setRoute(null);
+      setPhase('preview');
+    }
   }, [targetId]);
 
   // Fetch the route for `targetId|rerouteNonce|originKind`. The key is marked
@@ -351,6 +356,9 @@ export function MapNavScreen() {
   }, [map, mapReady, route]);
 
   // Save the previous camera on mount and restore it when leaving map-nav.
+  // Padding is restored to zero, never to the captured value: the capture
+  // happens after `MapPlaceSheet` left its large bottom padding on the
+  // shared map, and restoring that would leave the home map shifted.
   useEffect(() => {
     if (map === null || !mapReady) return;
     const prev = {
@@ -358,7 +366,6 @@ export function MapNavScreen() {
       zoom: map.getZoom(),
       pitch: map.getPitch(),
       bearing: map.getBearing(),
-      padding: map.getPadding(),
     };
     return () => {
       map.easeTo({
@@ -366,52 +373,151 @@ export function MapNavScreen() {
         zoom: prev.zoom,
         pitch: prev.pitch,
         bearing: prev.bearing,
-        padding: prev.padding,
+        padding: { top: 0, bottom: 0, left: 0, right: 0 },
         duration: prefersReducedMotion() ? 0 : 450,
       });
     };
   }, [map, mapReady]);
 
-  // Follow my position and heading with the pitched navigation camera. Before
-  // the first fix, ease once to the fallback origin facing the target so the
-  // route is visible immediately.
+  // Phase 1 (preview) framing: flat 2D `fitBounds` overview of the whole
+  // route between the origin card and the preview sheet. Phase 2 (active)
+  // uses the heading-up follow camera below. Real user gestures take the
+  // camera over in either phase until the floating re-center button is tapped.
   const rawFix = engine?.fix ?? null;
-  const fallbackCamKeyRef = useRef<string | null>(null);
-  const routeOriginLat = routeOrigin.lat;
-  const routeOriginLng = routeOrigin.lng;
+  const [userControlled, setUserControlled] = useState(false);
+  const userControlledRef = useRef(false);
+  const framedKeyRef = useRef<string | null>(null);
+  const lastFollowRef = useRef<{ lat: number; lng: number; heading: number | null } | null>(null);
+
+  const frameRoute = useCallback(
+    (durationMs = 650) => {
+      if (map === null || !mapReady || target === null) return;
+      const origin = rawFix ?? routeOrigin;
+      const bounds = computeNavRouteBounds(origin, target, route?.coords);
+      framedKeyRef.current = `${target.id}|${originKind}|${route !== null ? 'routed' : 'initial'}`;
+      lastFollowRef.current = { lat: origin.lat, lng: origin.lng, heading: null };
+      // `cameraForBounds` adds its padding to the transform's existing
+      // padding, and `MapPlaceSheet` may have left a large bottom padding
+      // on the shared map — left in place, the route would be squeezed
+      // into a tiny strip. Zero the padding for the measurement, restore
+      // it synchronously in `finally` (before any animation starts, so no
+      // one-frame jump), then animate with explicit zero padding.
+      const prevPad = map.getPadding();
+      let cam: ReturnType<typeof map.cameraForBounds> | undefined;
+      try {
+        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+        cam = map.cameraForBounds(bounds, {
+          padding: { top: 190, bottom: 250, left: 56, right: 56 },
+          maxZoom: 17.6,
+        });
+      } finally {
+        map.setPadding(prevPad);
+      }
+      if (cam !== undefined) {
+        map.easeTo({
+          center: cam.center,
+          zoom: cam.zoom,
+          pitch: 0,
+          bearing: 0,
+          padding: { top: 0, bottom: 0, left: 0, right: 0 },
+          duration: prefersReducedMotion() ? 0 : durationMs,
+        });
+      } else {
+        map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+        map.fitBounds(bounds, {
+          padding: { top: 190, bottom: 250, left: 56, right: 56 },
+          pitch: 0,
+          bearing: 0,
+          maxZoom: 17.6,
+          linear: true,
+          duration: prefersReducedMotion() ? 0 : durationMs,
+        });
+      }
+    },
+    [map, mapReady, target, rawFix, routeOrigin, route, originKind],
+  );
+
+  // Phase 2 heading-up camera: centred on the user in the lower third
+  // (`padding.top`), tilted pitch 62, facing the live GPS heading when one
+  // exists, otherwise down the first route segment (or straight to target).
+  const easeToActiveCamera = useCallback(
+    (durationMs = 750) => {
+      if (map === null || !mapReady || target === null) return;
+      const origin = rawFix ?? routeOrigin;
+      const bearing = rawFix?.heading ?? computeInitialNavBearing(origin, target, route?.coords);
+      lastFollowRef.current = {
+        lat: origin.lat,
+        lng: origin.lng,
+        heading: rawFix?.heading ?? null,
+      };
+      map.easeTo({
+        center: [origin.lng, origin.lat],
+        zoom: 18.8,
+        pitch: 62,
+        bearing,
+        padding: { top: 240, bottom: 0, left: 0, right: 0 },
+        duration: prefersReducedMotion() ? 0 : durationMs,
+      });
+    },
+    [map, mapReady, target, rawFix, routeOrigin, route],
+  );
+
+  // Real user gestures (pan / zoom / pitch) hand the camera to the user;
+  // programmatic moves carry no `originalEvent` and are ignored.
   useEffect(() => {
-    if (map === null || !mapReady) return;
-    if (rawFix !== null) {
-      const heading =
-        rawFix.heading ??
-        (target !== null
-          ? bearingDeg({ lat: rawFix.lat, lng: rawFix.lng }, { lat: target.lat, lng: target.lng })
-          : 0);
-      easeToPreset(
-        map,
-        CAMERA_PRESETS.nav,
-        { lat: rawFix.lat, lng: rawFix.lng },
-        { bearing: heading, durationMs: rawFix.spoofed === true ? 0 : 450 },
-      );
+    if (map === null || !mapReady) return undefined;
+    const onUserGesture = (event: { originalEvent?: unknown }) => {
+      if (event.originalEvent === undefined) return;
+      userControlledRef.current = true;
+      setUserControlled(true);
+    };
+    map.on('dragstart', onUserGesture);
+    map.on('zoomstart', onUserGesture);
+    map.on('pitchstart', onUserGesture);
+    return () => {
+      map.off('dragstart', onUserGesture);
+      map.off('zoomstart', onUserGesture);
+      map.off('pitchstart', onUserGesture);
+    };
+  }, [map, mapReady]);
+
+  // Preview framing: once per destination + origin kind + route state, and
+  // only while previewing and the user has not taken the camera over.
+  useEffect(() => {
+    if (map === null || !mapReady || target === null || phase !== 'preview') return;
+    if (userControlledRef.current) return;
+    const frameKey = `${target.id}|${originKind}|${route !== null ? 'routed' : 'initial'}`;
+    if (framedKeyRef.current === frameKey) return;
+    framedKeyRef.current = frameKey;
+    frameRoute();
+  }, [map, mapReady, target, originKind, route, phase, frameRoute]);
+
+  // Active follow: while navigating and the user has not taken the camera
+  // over, glide with each fix — centre always, bearing from the GPS heading
+  // when one is present (otherwise the seeded route bearing is preserved).
+  useEffect(() => {
+    if (map === null || !mapReady || rawFix === null || phase !== 'active') return;
+    if (userControlledRef.current) return;
+    const heading = rawFix.heading ?? null;
+    const last = lastFollowRef.current;
+    if (
+      last !== null &&
+      last.lat === rawFix.lat &&
+      last.lng === rawFix.lng &&
+      last.heading === heading
+    ) {
       return;
     }
-    if (target === null) return;
-    const key = `${target.id}|${routeOriginLat},${routeOriginLng}`;
-    if (fallbackCamKeyRef.current === key) return;
-    fallbackCamKeyRef.current = key;
-    easeToPreset(
-      map,
-      CAMERA_PRESETS.nav,
-      { lat: routeOriginLat, lng: routeOriginLng },
-      {
-        bearing: bearingDeg(
-          { lat: routeOriginLat, lng: routeOriginLng },
-          { lat: target.lat, lng: target.lng },
-        ),
-        durationMs: 450,
-      },
-    );
-  }, [map, mapReady, rawFix, target, routeOriginLat, routeOriginLng]);
+    lastFollowRef.current = { lat: rawFix.lat, lng: rawFix.lng, heading };
+    map.easeTo({
+      center: [rawFix.lng, rawFix.lat],
+      zoom: 18.8,
+      pitch: 62,
+      ...(heading !== null ? { bearing: heading } : {}),
+      padding: { top: 240, bottom: 0, left: 0, right: 0 },
+      duration: rawFix.spoofed === true || prefersReducedMotion() ? 0 : 450,
+    });
+  }, [map, mapReady, rawFix, phase]);
 
   // Compute progress on every settled fix (or initial fix).
   const [nowMs, setNowMs] = useState(() => serverNow());
@@ -464,9 +570,10 @@ export function MapNavScreen() {
 
   const remainingMin = turnCard?.remainingMin ?? null;
   useEffect(() => {
-    if (mealIdParam === null || remainingMin === null || etaThrottleRef.current === null) return;
+    if (phase !== 'active' || mealIdParam === null || remainingMin === null) return;
+    if (etaThrottleRef.current === null) return;
     etaThrottleRef.current.report(remainingMin, serverNow());
-  }, [mealIdParam, remainingMin]);
+  }, [phase, mealIdParam, remainingMin]);
 
   // Arrival detection: dwelling at the nav place opens `/map-arrive?visit=`.
   useEffect(() => {
@@ -479,6 +586,23 @@ export function MapNavScreen() {
   }, [target, navigate]);
 
   const demoSetLocation = useMutation(trpc.demo.setLocation.mutationOptions());
+
+  const startNavigation = useCallback(() => {
+    setPhase('active');
+    userControlledRef.current = false;
+    setUserControlled(false);
+    easeToActiveCamera(750);
+  }, [easeToActiveCamera]);
+
+  const handleRecenter = useCallback(() => {
+    userControlledRef.current = false;
+    setUserControlled(false);
+    if (phase === 'preview') {
+      frameRoute();
+    } else {
+      easeToActiveCamera(750);
+    }
+  }, [phase, frameRoute, easeToActiveCamera]);
 
   const handleEnd = useCallback(() => {
     if (mealIdParam !== null) {
@@ -518,73 +642,138 @@ export function MapNavScreen() {
 
   return (
     <>
-      <div className="fl navcard" data-testid="nav-turn-card">
-        <span className="nv-turn">
-          <ManeuverIcon kind={turnCard?.kind ?? 'straight'} />
-        </span>
-        <span className="nv-main">
-          <b data-testid="nav-turn-title">{turnCard?.title ?? '規劃路線中…'}</b>
-          <span data-testid="nav-turn-sub">
-            {turnCard !== null ? turnCard.subtitle : (target?.name ?? '')}
-          </span>
-        </span>
-        <span className="nv-walk">步行</span>
-      </div>
+      {userControlled && target !== null ? (
+        <button
+          type="button"
+          className="bm-nav-recenter"
+          data-testid="nav-recenter"
+          onClick={handleRecenter}
+        >
+          <Icon name="locate" className="ic-s" />
+          置中
+        </button>
+      ) : null}
 
-      <div className="sheet notab nav2" data-screen="map-nav">
-        <div className="handle" />
-        <div className="nv-arr" data-testid="nav-sheet-summary">
-          <b>{turnCard !== null ? `${turnCard.remainingMin} 分鐘` : '— 分鐘'}</b>
-          <span>
-            {turnCard !== null
-              ? `· ${turnCard.remainingM} 公尺 · ${turnCard.etaHHMM} 抵達`
-              : '· 計算中…'}
-          </span>
-        </div>
-
-        {members.length > 0 && (
-          <div className="nv-etas" data-testid="nav-meal-etas">
-            {members.map((member) => {
-              const chip = etaChip(member, nowMs);
-              return (
-                <span
-                  key={member.ref}
-                  className={chip.kind === 'arrived' ? 'nv-eta here' : 'nv-eta'}
-                  data-eta-kind={chip.kind}
-                >
-                  <Creature
-                    species={member.species}
-                    colour={member.colour}
-                    hat={member.hat}
-                    acc={member.acc}
-                    size={22}
-                  />
-                  {member.name}{' '}
-                  {chip.kind === 'arrived' ? (
-                    <b>已到 ✓</b>
-                  ) : chip.kind === 'minutes' ? (
-                    <b>{chip.minutes} 分</b>
-                  ) : chip.kind === 'onTheWay' ? (
-                    <b>路上</b>
-                  ) : null}
-                </span>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="nv-act">
-          <button type="button" className="b line" onClick={handleEnd}>
-            結束
-          </button>
-          {demoOn && (
-            <button type="button" className="nv-demo" onClick={handleSimulateArrival}>
-              <Icon name="pin" className="ic-s" />
-              模擬抵達
+      {phase === 'preview' ? (
+        <>
+          <div className="fl bm-nav-route-card" data-testid="nav-route-card">
+            <span className="bm-nav-route-steps" aria-hidden="true">
+              <span className="bm-nav-dot origin" />
+              <span className="bm-nav-route-link" />
+              <span className="bm-nav-dot dest" />
+            </span>
+            <span className="bm-nav-route-places">
+              <span className="bm-nav-route-from">目前位置</span>
+              <span className="bm-nav-route-to">{target?.name ?? ''}</span>
+            </span>
+            <button type="button" className="rb" aria-label="返回" onClick={goBack}>
+              <Icon name="x" />
             </button>
-          )}
-        </div>
-      </div>
+          </div>
+
+          <div className="sheet notab bm-nav-preview" data-screen="map-nav">
+            <div className="handle" />
+            <div className="bm-nav-preview-head">
+              <span className="bm-nav-walk">步行</span>
+              <b className="bm-nav-preview-duration" data-testid="nav-preview-duration">
+                {turnCard !== null ? `${turnCard.remainingMin} 分鐘` : '— 分鐘'}
+              </b>
+              <span className="bm-nav-preview-distance">
+                {turnCard !== null ? `(${turnCard.remainingM} 公尺)` : ''}
+              </span>
+            </div>
+            <div className="bm-nav-preview-eta" data-testid="nav-preview-eta">
+              {turnCard !== null ? `預計 ${turnCard.etaHHMM} 抵達` : '規劃路線中…'}
+            </div>
+            <div className="bm-nav-preview-act">
+              <button
+                type="button"
+                className="b ink bm-nav-start-btn"
+                data-testid="nav-start"
+                onClick={startNavigation}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M12 2 19 21l-7-3.9L5 21z" fill="currentColor" />
+                </svg>
+                開始導航
+              </button>
+              <button type="button" className="b line" onClick={goBack}>
+                取消
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="fl navcard" data-testid="nav-turn-card">
+            <span className="nv-turn">
+              <ManeuverIcon kind={turnCard?.kind ?? 'straight'} />
+            </span>
+            <span className="nv-main">
+              <b data-testid="nav-turn-title">{turnCard?.title ?? '規劃路線中…'}</b>
+              <span data-testid="nav-turn-sub">
+                {turnCard !== null ? turnCard.subtitle : (target?.name ?? '')}
+              </span>
+            </span>
+            <span className="nv-walk">步行</span>
+          </div>
+
+          <div className="sheet notab nav2" data-screen="map-nav">
+            <div className="handle" />
+            <div className="nv-arr" data-testid="nav-sheet-summary">
+              <b>{turnCard !== null ? `${turnCard.remainingMin} 分鐘` : '— 分鐘'}</b>
+              <span>
+                {turnCard !== null
+                  ? `· ${turnCard.remainingM} 公尺 · ${turnCard.etaHHMM} 抵達`
+                  : '· 計算中…'}
+              </span>
+            </div>
+
+            {members.length > 0 && (
+              <div className="nv-etas" data-testid="nav-meal-etas">
+                {members.map((member) => {
+                  const chip = etaChip(member, nowMs);
+                  return (
+                    <span
+                      key={member.ref}
+                      className={chip.kind === 'arrived' ? 'nv-eta here' : 'nv-eta'}
+                      data-eta-kind={chip.kind}
+                    >
+                      <Creature
+                        species={member.species}
+                        colour={member.colour}
+                        hat={member.hat}
+                        acc={member.acc}
+                        size={22}
+                      />
+                      {member.name}{' '}
+                      {chip.kind === 'arrived' ? (
+                        <b>已到 ✓</b>
+                      ) : chip.kind === 'minutes' ? (
+                        <b>{chip.minutes} 分</b>
+                      ) : chip.kind === 'onTheWay' ? (
+                        <b>路上</b>
+                      ) : null}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="nv-act">
+              <button type="button" className="b line" onClick={handleEnd}>
+                結束
+              </button>
+              {demoOn && (
+                <button type="button" className="nv-demo" onClick={handleSimulateArrival}>
+                  <Icon name="pin" className="ic-s" />
+                  模擬抵達
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
