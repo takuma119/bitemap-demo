@@ -187,10 +187,11 @@ afterEach(() => {
 });
 
 describe('computeNearbyDetents', () => {
-  it('places full at 0, half at 44% and peek at 67% of the sheet height', () => {
-    expect(computeNearbyDetents(760)).toEqual({ fullY: 0, halfY: 334, peekY: 509 });
-    expect(computeNearbyDetents(1000)).toEqual({ fullY: 0, halfY: 440, peekY: 670 });
-    expect(computeNearbyDetents(300)).toEqual({ fullY: 0, halfY: 132, peekY: 201 });
+  it('places full at 0, half at 44% and peek 128 px from the bottom (floored at halfY + 80)', () => {
+    expect(computeNearbyDetents(760)).toEqual({ fullY: 0, halfY: 334, peekY: 632 });
+    expect(computeNearbyDetents(810)).toEqual({ fullY: 0, halfY: 356, peekY: 682 });
+    expect(computeNearbyDetents(1000)).toEqual({ fullY: 0, halfY: 440, peekY: 872 });
+    expect(computeNearbyDetents(300)).toEqual({ fullY: 0, halfY: 132, peekY: 212 });
   });
 
   it('falls back to the 760 px default at or below 200 px', () => {
@@ -198,7 +199,7 @@ describe('computeNearbyDetents', () => {
     expect(computeNearbyDetents(0)).toEqual(fallback);
     expect(computeNearbyDetents(200)).toEqual(fallback);
     expect(computeNearbyDetents(-50)).toEqual(fallback);
-    expect(computeNearbyDetents(201)).toEqual({ fullY: 0, halfY: 88, peekY: 135 });
+    expect(computeNearbyDetents(201)).toEqual({ fullY: 0, halfY: 88, peekY: 168 });
   });
 });
 
@@ -618,8 +619,8 @@ describe('<MapHalfSheet />', () => {
     expect(sheet).not.toBeNull();
     expect(sheet?.className).toContain('bm-sheet-detents');
     expect(sheet?.className).not.toContain('bm-half-full');
-    // jsdom has no measured height, so the 760 px fallback gives peek at 509 px.
-    expect((sheet as HTMLElement).style.transform).toBe('translateY(509px)');
+    // jsdom has no measured height, so the 760 px fallback gives peek at 632 px.
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(632px)');
     expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '展開一半' }));
@@ -628,7 +629,7 @@ describe('<MapHalfSheet />', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '收合為預覽' }));
     expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
-    expect((sheet as HTMLElement).style.transform).toBe('translateY(509px)');
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(632px)');
 
     fireEvent.click(screen.getByRole('button', { name: '展開一半' }));
     expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();

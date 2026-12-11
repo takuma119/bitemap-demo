@@ -645,3 +645,199 @@ describe('useSheetDrag onRelease', () => {
     expect(onRelease).not.toHaveBeenCalled();
   });
 });
+
+function setScrollTop(element: HTMLElement, value: number): void {
+  Object.defineProperty(element, 'scrollTop', {
+    value,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function dispatchTouch(
+  element: HTMLElement,
+  type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+  x: number,
+  y: number,
+): Event {
+  const touch = { identifier: 1, clientX: x, clientY: y };
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(event, { touches: [touch], changedTouches: [touch] });
+  act(() => {
+    element.dispatchEvent(event);
+  });
+  return event;
+}
+
+function renderTouchDrag(initialScrollTop: number) {
+  const scroller = document.createElement('div');
+  document.body.appendChild(scroller);
+  setScrollTop(scroller, initialScrollTop);
+  const scrollRef: { current: HTMLElement | null } = { current: scroller };
+  const onRelease = vi.fn();
+  const onPullUp = vi.fn();
+  const onPullDown = vi.fn();
+  let nowMs = 0;
+  const hook = renderHook(() =>
+    useSheetDrag({
+      mode: 'expanded',
+      restOffsetPx: 0,
+      dragBounds: { min: 0, max: 600 },
+      compensateLockOffset: true,
+      downwardOnly: true,
+      scrollRef,
+      onRelease,
+      onPullUp,
+      onPullDown,
+      now: () => nowMs,
+    }),
+  );
+  const touch = (
+    type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+    x: number,
+    y: number,
+  ): Event => {
+    nowMs += 16;
+    return dispatchTouch(scroller, type, x, y);
+  };
+  const cleanup = () => {
+    hook.unmount();
+    scroller.remove();
+  };
+  return { scroller, hook, onRelease, onPullUp, onPullDown, touch, cleanup };
+}
+
+describe('useSheetDrag touch handoff on the scroll container', () => {
+  it('pulls the sheet down from scrollTop 0, prevents the native scroll, and releases with the offset', () => {
+    const { hook, onRelease, onPullUp, onPullDown, touch, cleanup } = renderTouchDrag(0);
+    // A pointer drag may already be active; the touch takeover owns it.
+    const capture = { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() };
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(0, 200, capture)));
+
+    touch('touchstart', 0, 200);
+    const firstMove = touch('touchmove', 0, 260);
+    expect(firstMove.defaultPrevented).toBe(true);
+    expect(hook.result.current.isDragging).toBe(true);
+    // Zero jump: the pull origin resets to this frame's clientY.
+    expect(hook.result.current.offsetY).toBe(0);
+
+    const secondMove = touch('touchmove', 0, 320);
+    expect(secondMove.defaultPrevented).toBe(true);
+    expect(hook.result.current.offsetY).toBe(60);
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(60px)' });
+
+    // Pointer events no longer fight the touch drag.
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 100, capture)));
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(0, 100, capture)));
+    expect(hook.result.current.offsetY).toBe(60);
+    expect(onRelease).not.toHaveBeenCalled();
+
+    touch('touchend', 0, 320);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    const info = onRelease.mock.calls[0]?.[0] as {
+      currentOffsetY: number;
+      dy: number;
+      dx: number;
+      velocityY: number;
+    };
+    expect(info.currentOffsetY).toBe(60);
+    expect(info.dy).toBe(60);
+    expect(info.dx).toBe(0);
+    expect(info.velocityY).toBeGreaterThan(0);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+    expect(hook.result.current.isDragging).toBe(false);
+    expect(hook.result.current.offsetY).toBeNull();
+    cleanup();
+  });
+
+  it('releases a locked downward pull cleanly despite sideways drift (picks swipe)', () => {
+    const { hook, onRelease, onPullUp, onPullDown, touch, cleanup } = renderTouchDrag(0);
+    touch('touchstart', 100, 200);
+    // Horizontal wobble first (as on the picks row): no takeover yet.
+    const wobble = touch('touchmove', 180, 240);
+    expect(wobble.defaultPrevented).toBe(false);
+    expect(hook.result.current.isDragging).toBe(false);
+    // Downward travel now dominates from the touch start; the pull locks
+    // here, so pre-lock horizontal travel must not count against release.
+    const lockMove = touch('touchmove', 185, 300);
+    expect(lockMove.defaultPrevented).toBe(true);
+    expect(hook.result.current.isDragging).toBe(true);
+    expect(hook.result.current.offsetY).toBe(0);
+    // Thumb drifts sideways while pulling down (|dx| > |dy| since lock).
+    touch('touchmove', 260, 340);
+    expect(hook.result.current.offsetY).toBe(40);
+    touch('touchend', 260, 340);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    const info = onRelease.mock.calls[0]?.[0] as {
+      currentOffsetY: number;
+      dy: number;
+      dx: number;
+      velocityY: number;
+    };
+    expect(info.dy).toBe(40);
+    expect(info.dx).toBe(0);
+    expect(info.currentOffsetY).toBe(40);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+    cleanup();
+  });
+
+  it('keeps native scrolling at scrollTop 50 and on an upward swipe at the top', () => {
+    const scrolled = renderTouchDrag(50);
+    scrolled.touch('touchstart', 0, 200);
+    const downMove = scrolled.touch('touchmove', 0, 260);
+    expect(downMove.defaultPrevented).toBe(false);
+    expect(scrolled.hook.result.current.isDragging).toBe(false);
+    expect(scrolled.hook.result.current.offsetY).toBeNull();
+    scrolled.touch('touchend', 0, 260);
+    expect(scrolled.onRelease).not.toHaveBeenCalled();
+    scrolled.cleanup();
+
+    const atTop = renderTouchDrag(0);
+    atTop.touch('touchstart', 0, 200);
+    const upMove = atTop.touch('touchmove', 0, 140);
+    expect(upMove.defaultPrevented).toBe(false);
+    expect(atTop.hook.result.current.isDragging).toBe(false);
+    expect(atTop.hook.result.current.offsetY).toBeNull();
+    atTop.touch('touchend', 0, 140);
+    expect(atTop.onRelease).not.toHaveBeenCalled();
+    atTop.cleanup();
+  });
+
+  it('takes over mid-gesture after scrolling back to the top and reversing downward', () => {
+    const { scroller, hook, onRelease, touch, cleanup } = renderTouchDrag(50);
+    touch('touchstart', 0, 300);
+    const scrollMove = touch('touchmove', 0, 200);
+    expect(scrollMove.defaultPrevented).toBe(false);
+    expect(hook.result.current.isDragging).toBe(false);
+
+    setScrollTop(scroller, 0);
+    const reverseMove = touch('touchmove', 0, 220);
+    expect(reverseMove.defaultPrevented).toBe(true);
+    expect(hook.result.current.isDragging).toBe(true);
+    expect(hook.result.current.offsetY).toBe(0);
+
+    touch('touchmove', 0, 280);
+    expect(hook.result.current.offsetY).toBe(60);
+    touch('touchend', 0, 280);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    const info = onRelease.mock.calls[0]?.[0] as { currentOffsetY: number; dy: number };
+    expect(info.currentOffsetY).toBe(60);
+    expect(info.dy).toBe(60);
+    cleanup();
+  });
+
+  it('snaps back without releasing on touchcancel', () => {
+    const { hook, onRelease, touch, cleanup } = renderTouchDrag(0);
+    touch('touchstart', 0, 200);
+    touch('touchmove', 0, 260);
+    touch('touchmove', 0, 320);
+    expect(hook.result.current.offsetY).toBe(60);
+    touch('touchcancel', 0, 320);
+    expect(onRelease).not.toHaveBeenCalled();
+    expect(hook.result.current.isDragging).toBe(false);
+    expect(hook.result.current.offsetY).toBeNull();
+    cleanup();
+  });
+});

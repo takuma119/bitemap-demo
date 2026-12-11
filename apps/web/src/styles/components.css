@@ -966,6 +966,8 @@
 }
 .sheet.bm-sheet-dragging {
   transition: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .sheet.bm-sheet-collapsed {
   transform: translateY(calc(100% - 32px));
@@ -2207,6 +2209,11 @@
 :root:not([data-parity]) .sheet.half.bm-sheet-detents {
   z-index: 34;
 }
+/* Anywhere-swipe (peek/half): vertical gestures belong to the JS pointer
+   drag; horizontal pans (picks, chip rows) stay native. */
+:root:not([data-parity]) .sheet.half.bm-sheet-detents:not(.bm-half-full) {
+  touch-action: pan-x;
+}
 .sheet.half.bm-half-full {
   top: calc(var(--st-h) + 8px);
   max-height: none;
@@ -2224,6 +2231,20 @@
    end so the last rows can scroll into the visible area. */
 :root:not([data-parity]) .sheet.half:not(.bm-half-full) .half-sc {
   padding-bottom: calc(var(--tab-h) + var(--bm-half-rest-y, 310px) + 16px);
+}
+/* In peek/half the list does not scroll: a touch anywhere in it drags the
+   sheet instead of being stolen by native scrolling. */
+:root:not([data-parity]) .sheet.half.bm-sheet-detents:not(.bm-half-full) .half-sc {
+  overflow-y: hidden;
+  touch-action: pan-x;
+}
+/* In full the list scrolls normally; a pull-down at the very top (handled
+   in JS) drags the sheet back toward peek. */
+:root:not([data-parity]) .sheet.half.bm-sheet-detents.bm-half-full .half-sc {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 /* The 附近餐廳 title bar is a sheet drag area (like the handle). */
 .sheet.half .bm-nearby-head {
@@ -2259,6 +2280,9 @@
   margin: 0 -16px;
   padding: 0 16px 2px;
   scrollbar-width: none;
+}
+.sheet.half .picks {
+  overscroll-behavior-x: contain;
 }
 .picks::-webkit-scrollbar {
   display: none;

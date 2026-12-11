@@ -169,6 +169,12 @@ export interface UseSheetDragOptions {
   compensateLockOffset?: boolean;
   /** The caller's sheet element ref, used to measure the collapsed offset. */
   sheetRef?: { current: HTMLElement | null };
+  /**
+   * The caller's scroll container (`.half-sc`). When set, a non-passive
+   * touchmove handoff on it pulls the sheet down once the container is at
+   * its top, instead of losing the gesture to native scrolling.
+   */
+  scrollRef?: { current: HTMLElement | null };
   /** Clock for velocity samples; tests inject a fake one. */
   now?: () => number;
 }
@@ -209,6 +215,26 @@ interface ActiveDrag {
   lastNativeEvent: unknown;
 }
 
+/**
+ * An in-progress touch on the scroll container. `pullingSheet` flips once
+ * the container is at its top and the finger moves down; `pullStartX` and
+ * `pullStartY` both reset to that frame's clientX/clientY then, so the
+ * sheet glides from its rest offset with no jump even when the gesture
+ * began mid-list, and pre-takeover horizontal wobble (e.g. swiping on the
+ * picks row) never counts against the release.
+ */
+interface TouchPullState {
+  touchId: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  pullingSheet: boolean;
+  pullStartX: number;
+  pullStartY: number;
+  samples: PointerSample[];
+}
+
 /** The pointer fields the drag logic needs, from React or window events. */
 interface DragPointerInput {
   pointerId: number;
@@ -236,6 +262,8 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
     optionsRef.current = options;
   });
   const dragRef = useRef<ActiveDrag | null>(null);
+  const touchStateRef = useRef<TouchPullState | null>(null);
+  const touchPullingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const suppressTimerRef = useRef<number | undefined>(undefined);
   const collapsedOffsetRef = useRef(
@@ -283,6 +311,7 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
 
   const endDrag = useCallback(
     (decide: boolean, event: DragPointerInput): void => {
+      if (touchPullingRef.current) return;
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
       const detachWindowListeners = drag.detachWindowListeners;
@@ -333,6 +362,7 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
 
   const handlePointerMove = useCallback(
     (event: DragPointerInput): void => {
+      if (touchPullingRef.current) return;
       const drag = dragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
       // The same physical event can reach both the React handler (on the
@@ -382,6 +412,7 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
       const opts = optionsRef.current;
       if (!(opts.enabled ?? true)) return;
       if (event.button !== undefined && event.button > 0) return;
+      if (touchPullingRef.current) return;
       if (dragRef.current !== null) return;
       if (opts.canStartDrag !== undefined && !opts.canStartDrag(event)) return;
       const now = opts.now ?? defaultNow;
@@ -459,6 +490,172 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
     },
     [],
   );
+
+  // Touch handoff on the scroll container: in `full` mode the container
+  // has `overflow-y: auto; touch-action: pan-y`, so a downward swipe at its
+  // top is claimed by native scrolling and the pointer drag is cancelled.
+  // A non-passive touchmove listener takes the gesture over at the top
+  // instead: it prevents the native scroll (and pull-to-refresh) and drives
+  // the same offset/samples state the pointer path uses.
+  useEffect(() => {
+    if (!enabled) {
+      touchStateRef.current = null;
+      touchPullingRef.current = false;
+      return undefined;
+    }
+    const scroller = options.scrollRef?.current ?? null;
+    if (scroller === null) return undefined;
+
+    type TouchLike = { identifier: number; clientX: number; clientY: number };
+    const touchesOf = (event: TouchEvent): TouchLike[] => {
+      const list =
+        event.changedTouches !== null &&
+        event.changedTouches !== undefined &&
+        event.changedTouches.length > 0
+          ? event.changedTouches
+          : event.touches;
+      if (list === null || list === undefined) return [];
+      const found: TouchLike[] = [];
+      for (let index = 0; index < list.length; index += 1) {
+        const touch = list[index];
+        if (touch !== undefined) found.push(touch);
+      }
+      return found;
+    };
+    const baseAndBounds = (opts: UseSheetDragOptions) => ({
+      base:
+        opts.restOffsetPx !== undefined
+          ? opts.restOffsetPx
+          : opts.mode === 'collapsed'
+            ? collapsedOffsetRef.current
+            : 0,
+      bounds: opts.dragBounds ?? sheetDragBounds(opts.mode, collapsedOffsetRef.current),
+    });
+
+    const onTouchStart = (event: TouchEvent): void => {
+      if (touchStateRef.current !== null) return;
+      const opts = optionsRef.current;
+      if (!(opts.enabled ?? true)) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ) {
+        return;
+      }
+      const touch = touchesOf(event)[0];
+      if (touch === undefined) return;
+      const now = opts.now ?? defaultNow;
+      touchStateRef.current = {
+        touchId: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        lastX: touch.clientX,
+        lastY: touch.clientY,
+        pullingSheet: false,
+        pullStartX: touch.clientX,
+        pullStartY: touch.clientY,
+        samples: [{ y: touch.clientY, t: now() }],
+      };
+      touchPullingRef.current = false;
+    };
+
+    const onTouchMove = (event: TouchEvent): void => {
+      const state = touchStateRef.current;
+      if (state === null) return;
+      const opts = optionsRef.current;
+      if (!(opts.enabled ?? true)) return;
+      const touch = touchesOf(event).find((entry) => entry.identifier === state.touchId);
+      if (touch === undefined) return;
+      const now = opts.now ?? defaultNow;
+      if (!state.pullingSheet) {
+        const dy = touch.clientY - state.startY;
+        const dx = touch.clientX - state.startX;
+        const incDy = touch.clientY - state.lastY;
+        const incDx = touch.clientX - state.lastX;
+        const downTotal = dy > 0 && Math.abs(dy) >= Math.abs(dx);
+        const downStep = incDy > 0 && Math.abs(incDy) >= Math.abs(incDx);
+        if (scroller.scrollTop > 1 || (!downTotal && !downStep)) {
+          state.lastX = touch.clientX;
+          state.lastY = touch.clientY;
+          return;
+        }
+        // Take over: reset the pull origin to this frame so the sheet
+        // glides from its rest offset with no jump, and clear any pointer
+        // drag cleanly (no release decision) so the two never fight.
+        state.pullingSheet = true;
+        touchPullingRef.current = true;
+        state.pullStartX = touch.clientX;
+        state.pullStartY = touch.clientY;
+        state.samples = [{ y: touch.clientY, t: now() }];
+        const drag = dragRef.current;
+        if (drag !== null) {
+          const detach = drag.detachWindowListeners;
+          drag.detachWindowListeners = null;
+          dragRef.current = null;
+          detach?.();
+        }
+        measureCollapsedOffset(scroller);
+        collapsedOffsetRef.current = opts.collapsedOffsetPx ?? collapsedOffsetRef.current;
+        setIsDragging(true);
+      }
+      event.preventDefault();
+      state.samples.push({ y: touch.clientY, t: now() });
+      const { base, bounds } = baseAndBounds(opts);
+      setOffsetY(dragOffset(base, touch.clientY - state.pullStartY, bounds));
+      state.lastX = touch.clientX;
+      state.lastY = touch.clientY;
+    };
+
+    const finishTouch =
+      (cancelled: boolean) =>
+      (event: TouchEvent): void => {
+        const state = touchStateRef.current;
+        if (state === null) return;
+        const touch = touchesOf(event).find((entry) => entry.identifier === state.touchId);
+        if (touch === undefined && (event.changedTouches?.length ?? 0) > 0) return;
+        const endX = touch?.clientX ?? state.lastX;
+        const endY = touch?.clientY ?? state.lastY;
+        const wasPulling = state.pullingSheet;
+        const { pullStartX, pullStartY, samples } = state;
+        touchStateRef.current = null;
+        touchPullingRef.current = false;
+        if (!wasPulling) return;
+        const opts = optionsRef.current;
+        const dy = endY - pullStartY;
+        // The pull already locked as a vertical downward drag at takeover,
+        // so slight sideways thumb drift after that point must never read
+        // as a horizontal swipe and snap the sheet back on release.
+        const dx = dy > 0 ? 0 : endX - pullStartX;
+        if (Math.abs(dy) > SHEET_CLICK_SUPPRESS_PX) armClickSuppression();
+        setIsDragging(false);
+        setOffsetY(null);
+        if (cancelled) return;
+        const now = opts.now ?? defaultNow;
+        const velocityY = velocityFromSamples([...samples, { y: endY, t: now() }]);
+        if (opts.onRelease !== undefined) {
+          const { base, bounds } = baseAndBounds(opts);
+          opts.onRelease({ currentOffsetY: dragOffset(base, dy, bounds), dy, dx, velocityY });
+          return;
+        }
+        const decision = sheetReleaseDecision({ mode: opts.mode, dy, dx, velocityY });
+        if (decision === 'pull-up') opts.onPullUp?.();
+        if (decision === 'pull-down') opts.onPullDown?.();
+      };
+    const onTouchEnd = finishTouch(false);
+    const onTouchCancel = finishTouch(true);
+
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    scroller.addEventListener('touchend', onTouchEnd, { passive: true });
+    scroller.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    return () => {
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('touchend', onTouchEnd);
+      scroller.removeEventListener('touchcancel', onTouchCancel);
+    };
+  });
 
   const restOffsetPx = options.restOffsetPx;
   return useMemo<UseSheetDragResult>(() => {

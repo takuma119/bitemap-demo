@@ -52,19 +52,25 @@ export interface NearbyDetentMetrics {
   readonly peekY: number;
 }
 
+/** Visible height at peek: 82 px tab bar plus 46 px above it. */
+export const PEEK_VISIBLE_HEIGHT_PX = 128;
+
 /**
  * Detent translateY offsets for a sheet of `sheetHeightPx`: full shows the
- * whole sheet, half rests 44% down (~56% visible) and peek rests 67% down
- * (~33% visible, the default on `/` and `/map-half`). Heights at or below
- * 200 px fall back to the default so a stale measurement still snaps
- * sensibly instead of collapsing the stops together.
+ * whole sheet, half rests 44% down (~56% visible) and peek rests 128 px
+ * from the bottom (the default on `/` and `/map-half`): the 82 px tab bar
+ * plus 46 px above it (rounded top cap, handle and title), so only that
+ * cap shows above the tab bar. Short sheets floor peek at halfY + 80 so
+ * the stops never collapse together. Heights at or below 200 px fall back
+ * to the default so a stale measurement still snaps sensibly.
  */
 export function computeNearbyDetents(sheetHeightPx: number): NearbyDetentMetrics {
   const h = sheetHeightPx > 200 ? sheetHeightPx : DEFAULT_SHEET_HEIGHT_PX;
+  const halfY = Math.round(h * 0.44);
   return {
     fullY: 0,
-    halfY: Math.round(h * 0.44),
-    peekY: Math.round(h * 0.67),
+    halfY,
+    peekY: Math.max(halfY + 80, h - PEEK_VISIBLE_HEIGHT_PX),
   };
 }
 
@@ -394,7 +400,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   const autoFocusSearch =
     new URLSearchParams(location.search).get('focus') === 'search' || stateFocusSearch;
   const favoritesView = new URLSearchParams(location.search).get('view') === 'favorites';
-  // Three detents: peek (~33% visible) is the default on `/` and
+  // Three detents: peek (128 px from the bottom) is the default on `/` and
   // `/map-half`; search and favorites enter at full. Under `?parity=1` the
   // v5 half-sheet layout renders unchanged, so parity keeps the old
   // non-full starting point and the drag hook stays disabled there.
@@ -443,6 +449,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   const sheetDrag = useSheetDrag({
     mode: detent === 'full' ? 'expanded' : 'normal',
     sheetRef: sheetElementRef,
+    scrollRef,
     enabled: !parity,
     restOffsetPx: parity ? undefined : currentRestY,
     // Bounds are exactly the outer detents: pulling past full (0) or past
@@ -451,8 +458,24 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
     dragBounds: parity ? undefined : { min: 0, max: metrics.peekY },
     compensateLockOffset: true,
     downwardOnly: detent === 'full',
-    canStartDrag: (event) =>
-      event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
+    canStartDrag: (event) => {
+      // Text fields keep native focus and selection: never start a drag there.
+      const target = event.target instanceof Node ? event.target : null;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ) {
+        return false;
+      }
+      // In peek or half, any vertical swipe anywhere on the sheet resizes it.
+      if (detent !== 'full') return true;
+      // In full, dragging inside `.half-sc` only starts a sheet drag at the top.
+      const scroller = scrollRef.current;
+      if (scroller !== null && target !== null && scroller.contains(target)) {
+        return scroller.scrollTop <= 1;
+      }
+      return true;
+    },
     onRelease: ({ currentOffsetY, velocityY, dx, dy }) => {
       const next = resolveNearbySnap({
         current: detent,
@@ -778,6 +801,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
         }
         ref={sheetElementRef}
         onClickCapture={sheetDrag.onClickCapture}
+        {...(parity ? {} : sheetDrag.dragProps)}
       >
         <button
           type="button"
@@ -795,7 +819,6 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
           }
           aria-expanded
           style={{ touchAction: 'none' }}
-          {...sheetDrag.dragProps}
           onClick={() => {
             if (parity) {
               if (detent === 'full') {
@@ -812,7 +835,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
           <>
             {searchMode ? (
               <>
-                <div className="srow" {...sheetDrag.dragProps}>
+                <div className="srow">
                   <SearchBar
                     value={searchState.text}
                     placeholder="想吃什麼？搜尋店名、料理、地點"
@@ -889,10 +912,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
                 </div>
               </>
             ) : null}
-            <div
-              className={searchMode ? 'bm-nearby-head' : 'bm-nearby-head bm-nearby-head-clean'}
-              {...sheetDrag.dragProps}
-            >
+            <div className={searchMode ? 'bm-nearby-head' : 'bm-nearby-head bm-nearby-head-clean'}>
               <h2 className="bm-nearby-title">附近餐廳</h2>
               {embedded && detent === 'peek' ? null : embedded ? (
                 <button type="button" className="bm-nearby-back" onClick={() => setDetent('peek')}>
@@ -962,7 +982,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
             )}
           </>
         )}
-        <div className="half-sc" ref={scrollRef} {...sheetDrag.dragProps}>
+        <div className="half-sc" ref={scrollRef}>
           {favoritesView ? (
             favoriteRows
           ) : !parity && typing ? (
