@@ -1,0 +1,177 @@
+/**
+ * Shared types for the dev-only interactive visual review loop. Everything
+ * here mirrors the `/__dev-review/*` Vite plugin contract (see the brief):
+ * the shell subscribes to state events, autosaves a draft, and submits
+ * feedback/approvals through those endpoints. Dev-only: dynamically imported
+ * behind `import.meta.env.DEV`, so this never reaches production.
+ */
+
+export type ReviewStatus = 'idle' | 'working' | 'ready' | 'changes_requested' | 'approved';
+
+export type ReviewMode = 'use' | 'edit' | 'pin';
+
+export type PinCategory = 'change' | 'remove' | 'keep' | 'note';
+
+export type ReviewTheme = 'light' | 'dark';
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ElementIdentity {
+  selector: string;
+  tagName: string;
+  componentName: string | null;
+  componentChain: string[];
+  debugSource: string | null;
+  classes: string[];
+  testId: string | null;
+  textSnippet: string;
+}
+
+export interface LayoutEdit {
+  id: string;
+  route: string;
+  theme: ReviewTheme;
+  target: ElementIdentity;
+  before: Rect;
+  after: Rect;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+  note?: string;
+}
+
+export interface DeleteMark {
+  id: string;
+  route: string;
+  theme: ReviewTheme;
+  target: ElementIdentity;
+  rect: Rect;
+  note?: string;
+}
+
+export interface ReviewPin {
+  id: string;
+  number: number;
+  route: string;
+  theme: ReviewTheme;
+  x: number;
+  y: number;
+  category: PinCategory;
+  comment: string;
+  target: ElementIdentity | null;
+}
+
+export interface ReviewDraft {
+  round: number;
+  updatedAt: string;
+  generalNote: string;
+  edits: LayoutEdit[];
+  deletes: DeleteMark[];
+  pins: ReviewPin[];
+}
+
+export interface ReviewState {
+  status: ReviewStatus;
+  round: number;
+  agent: string | null;
+  summary: string;
+  updatedAt: string;
+  locked: boolean;
+  branch: string;
+  headSha: string | null;
+  approvedRound: number | null;
+}
+
+export interface GitInfo {
+  branch: string;
+  headSha: string | null;
+  isClean: boolean;
+  isMainBranch: boolean;
+}
+
+export interface ScreenshotRecord {
+  route: string;
+  theme?: ReviewTheme;
+  beforePath?: string | null;
+  annotatedPath?: string | null;
+}
+
+/** One screenshot pair posted with feedback (data URLs from the shell). */
+export interface ScreenshotInput {
+  route: string;
+  theme: ReviewTheme;
+  beforeDataUrl?: string | null;
+  annotatedDataUrl?: string | null;
+}
+
+export interface RoundRecord {
+  round: number;
+  createdAt: string;
+  agent: string | null;
+  summary: string;
+  branch: string;
+  commitSha: string | null;
+  parentSha: string | null;
+  diffStat: string;
+  filesChanged: string[];
+  status: 'ready' | 'changes_requested' | 'approved' | 'reverted';
+  feedbackJsonPath: string | null;
+  feedbackMdPath: string | null;
+  prSummaryPath: string | null;
+  approvedAt: string | null;
+  revertedFromRound: number | null;
+  screenshots: ScreenshotRecord[];
+}
+
+/** Which draft item is selected in the overlay/drawer (shared selection). */
+export type ReviewSelectionKind = 'edit' | 'delete' | 'pin';
+
+/** The selected draft item, or null when nothing is selected. */
+export type ReviewSelection = { kind: ReviewSelectionKind; id: string } | null;
+
+/** Response of `GET /__dev-review/state` and the SSE `state` event payload. */
+export interface ReviewBackendState {
+  state: ReviewState;
+  rounds: RoundRecord[];
+  draft: ReviewDraft;
+  git: GitInfo;
+}
+
+/** Default state when the backend is unreachable (isolated shell, restart). */
+export const IDLE_REVIEW_STATE: ReviewState = {
+  status: 'idle',
+  round: 0,
+  agent: null,
+  summary: '',
+  updatedAt: '',
+  locked: false,
+  branch: '',
+  headSha: null,
+  approvedRound: null,
+};
+
+/** Default git info when the backend is unreachable. */
+export const DEFAULT_GIT_INFO: GitInfo = {
+  branch: '',
+  headSha: null,
+  isClean: true,
+  isMainBranch: false,
+};
+
+/** An empty draft for `round` (round 0 until the backend assigns one). */
+export function emptyReviewDraft(round: number): ReviewDraft {
+  return {
+    round,
+    updatedAt: new Date().toISOString(),
+    generalNote: '',
+    edits: [],
+    deletes: [],
+    pins: [],
+  };
+}

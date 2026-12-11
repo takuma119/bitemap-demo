@@ -41,6 +41,34 @@ the OTP `123456` — `pnpm dev` sets `OTP_FIXED_CODE=123456` by default, and the
 **Dev Sign-In** button completes the whole flow for you. If you start the apps directly
 without `OTP_FIXED_CODE`, the dev server prints the generated 6-digit OTP to its stdout instead.
 
+### Interactive UI Review (Human + AI)
+
+When an AI agent edits the UI, it works in review rounds against the live preview at
+`http://127.0.0.1:5180`, so you watch every change arrive by HMR instead of reviewing
+screenshots after the fact. The agent starts a round with `pnpm review start "<summary>"`:
+the preview then shows an `Agent working…` status and locks editing controls so the two of
+you never collide (an **Unlock** override is there if you need it). When the agent finishes,
+it runs `pnpm review ready "<summary>"` and tells you the round is ready for review.
+
+Click **Review & Edit** on the preview, then pick a mode:
+
+- **Use (`U`)** — navigate the app normally, exactly as a user would.
+- **Edit (`E`)** — hover and select components (`↑` / `↓` walk to the parent / child),
+  drag to move or resize them with the 8 handles (`Shift` snaps to an 8 px grid), or mark
+  an element for removal with `Del` / `Backspace`. Undo / Redo covers every change.
+- **Pin (`P`)** — drop numbered comment pins (`Change`, `Remove`, `Keep`, `Note`) tied to
+  the exact React component and route, so the agent knows precisely what you mean.
+
+**Send Feedback** captures before and annotated screenshots plus structured feedback
+(component, deltas, pins) for the agent — including a 1-click **Copy Agent Prompt** — and
+starts the next round. **Approve** instead when the UI is ready: the agent then runs the full
+checks and opens the PR. Open **History** at any time to inspect earlier rounds, compare
+their screenshots and diffs, or non-destructively revert to an earlier round.
+
+The loop is dev-only: rounds live in the gitignored `.dev-review/` directory and never ship
+in the production build. Agents follow the same protocol — see
+[AGENTS.md](AGENTS.md#interactive-ui-review-loop-human--ai).
+
 ## Resetting local data
 
 ```bash

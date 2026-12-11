@@ -16,3 +16,4 @@ e2e/playwright-report/
 .claude/settings.local.json
 .claude/channel/
 .test-media/
+.dev-review/

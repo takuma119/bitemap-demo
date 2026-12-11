@@ -21,6 +21,7 @@ export default tseslint.config(
       'e2e/test-results/**',
       'e2e/playwright-report/**',
       '.ds-worktrees/**',
+      '.dev-review/**',
     ],
   },
   js.configs.recommended,

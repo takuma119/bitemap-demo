@@ -1,13 +1,29 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+// @ts-expect-error -- the dev-review plugin is a plain .mjs module with no type declarations.
+import * as devReviewPluginModule from '../../scripts/dev-review-plugin.mjs';
+
+const devReviewPlugin = (
+  devReviewPluginModule as unknown as {
+    devReviewPlugin: (options: { repoRoot: string; webPort: number }) => PluginOption;
+  }
+).devReviewPlugin;
 
 const webPort = Number(process.env.WEB_PORT ?? 5180);
 const apiPort = Number(process.env.PORT ?? 5181);
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Dev-only UI review loop (SSE + /__dev-review/* REST). apply: 'serve'
+    // inside the plugin keeps production builds untouched.
+    devReviewPlugin({
+      repoRoot: fileURLToPath(new URL('../..', import.meta.url)),
+      webPort,
+    }),
+  ],
   // Playwright starts several dev servers from this same checkout (one per e2e
   // project, each on its own web port). Vite counts the proxy config in its
   // optimizer hash, so a shared cache is re-optimized on every run and pages

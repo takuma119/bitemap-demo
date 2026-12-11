@@ -1,0 +1,1253 @@
+/**
+ * Core engine for the dev-only UI review loop (`pnpm review`).
+ *
+ * Pure Node ESM with zero npm dependencies. All state lives in
+ * `<repoRoot>/.dev-review/` (gitignored): `state.json` (current round
+ * status), `rounds.json` (one `RoundRecord` per checkpoint commit),
+ * `draft.json` (the reviewer's in-progress annotations saved by the
+ * dev-phone UI), and `rounds/round-N/` per-round artifacts (screenshots,
+ * `feedback.json` / `feedback.md`, `pr-summary.md`).
+ *
+ * Every git invocation goes through `execFileSync('git', args, ...)` with an
+ * argument array — never a shell string — so paths and summaries can never
+ * be interpreted by a shell. This module is dev tooling only; nothing here
+ * runs in production.
+ */
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
+
+const REVIEW_DIR_NAME = '.dev-review';
+const VALID_STATUSES = ['idle', 'working', 'ready', 'changes_requested', 'approved'];
+const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.json', '.md']);
+const MAX_DIFF_LINES = 200;
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Resolves an explicit round number: absent (`undefined`/`null`) falls
+ * back, anything else must be a positive integer.
+ */
+function resolveRoundNumber(value, fallback) {
+  if (value === undefined || value === null) return fallback;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`Invalid round: expected a positive integer, received ${String(value)}.`);
+  }
+  return value;
+}
+
+/** Absolute path of the review data directory for a repo root. */
+export function getReviewDir(repoRoot) {
+  return path.join(repoRoot, REVIEW_DIR_NAME);
+}
+
+function roundsRoot(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'rounds');
+}
+
+function roundDir(repoRoot, roundNum) {
+  return path.join(roundsRoot(repoRoot), `round-${roundNum}`);
+}
+
+/** Repo-relative POSIX path for a per-round artifact (stored in records). */
+function roundRelPath(roundNum, fileName) {
+  return `${REVIEW_DIR_NAME}/rounds/round-${roundNum}/${fileName}`;
+}
+
+function ensureReviewDir(repoRoot) {
+  mkdirSync(roundsRoot(repoRoot), { recursive: true });
+}
+
+/**
+ * Runs git and returns trimmed stdout, or null when the command fails
+ * (not a repo, unborn HEAD, detached HEAD probes, ...). Never throws.
+ */
+function gitOut(repoRoot, args) {
+  try {
+    return execFileSync('git', args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** Runs git and throws a readable Error (with git's stderr) on failure. */
+function git(repoRoot, args) {
+  try {
+    return execFileSync('git', args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch (error) {
+    const stderr = error?.stderr ? String(error.stderr).trim() : '';
+    const detail = stderr || error?.message || 'git command failed';
+    throw new Error(`git ${args.join(' ')} failed: ${detail}`, { cause: error });
+  }
+}
+
+/** Exit code of a git command (0 = success), using execFileSync throughout. */
+function gitStatus(repoRoot, args) {
+  try {
+    execFileSync('git', args, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return 0;
+  } catch (error) {
+    return typeof error?.status === 'number' ? error.status : 1;
+  }
+}
+
+/**
+ * Snapshot of the repo's git state. Handles detached HEAD (branch null),
+ * unborn branches with no commits yet (headSha null, branch from the HEAD
+ * symref), and non-repo directories. `isClean` ignores `.dev-review/`
+ * entirely so review bookkeeping never blocks revert/checkpoint flows in
+ * repos without the gitignore entry.
+ */
+export function getGitInfo(repoRoot) {
+  let branch = gitOut(repoRoot, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  if (!branch) {
+    const abbreviated = gitOut(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    branch = abbreviated && abbreviated !== 'HEAD' ? abbreviated : null;
+  }
+  const headSha = gitOut(repoRoot, ['rev-parse', 'HEAD']);
+  const porcelain = gitOut(repoRoot, ['status', '--porcelain']);
+  let isClean = true;
+  if (porcelain === null) {
+    isClean = true;
+  } else if (porcelain !== '') {
+    isClean = porcelain
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .every((line) => {
+        const filePath = line.slice(3).split(' -> ').pop() ?? '';
+        return filePath === REVIEW_DIR_NAME || filePath.startsWith(`${REVIEW_DIR_NAME}/`);
+      });
+  }
+  return {
+    branch,
+    headSha,
+    isClean,
+    isMainBranch: branch === 'main' || branch === 'master',
+  };
+}
+
+function readJsonFile(filePath, fallback) {
+  try {
+    if (!existsSync(filePath)) return fallback;
+    return JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+/** Atomic JSON write: temp file in the same directory, then rename. */
+function writeJsonAtomic(filePath, data) {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Temp file may not exist; the original error is the useful one.
+    }
+    throw error;
+  }
+}
+
+function writeTextAtomic(filePath, text) {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmpPath, text, 'utf8');
+    renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // See writeJsonAtomic.
+    }
+    throw error;
+  }
+}
+
+function defaultState(gitInfo) {
+  return {
+    status: 'idle',
+    round: 0,
+    agent: null,
+    summary: '',
+    updatedAt: nowIso(),
+    locked: false,
+    branch: gitInfo?.branch ?? null,
+    headSha: gitInfo?.headSha ?? null,
+    approvedRound: null,
+  };
+}
+
+function normalizeState(raw, gitInfo) {
+  const base = defaultState(gitInfo);
+  if (!isPlainObject(raw)) return base;
+  return {
+    status: VALID_STATUSES.includes(raw.status) ? raw.status : 'idle',
+    round: toFiniteNumber(raw.round) ?? 0,
+    agent: typeof raw.agent === 'string' ? raw.agent : null,
+    summary: typeof raw.summary === 'string' ? raw.summary : '',
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
+    locked: raw.locked === true,
+    branch: gitInfo?.branch ?? (typeof raw.branch === 'string' ? raw.branch : null),
+    headSha: gitInfo?.headSha ?? (typeof raw.headSha === 'string' ? raw.headSha : null),
+    approvedRound: toFiniteNumber(raw.approvedRound),
+  };
+}
+
+/**
+ * Reads `.dev-review/state.json`, normalized with safe defaults and merged
+ * with the repo's fresh branch/HEAD so callers never act on stale git info.
+ */
+export function readState(repoRoot) {
+  const gitInfo = getGitInfo(repoRoot);
+  const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'state.json'), null);
+  return normalizeState(raw, gitInfo);
+}
+
+function writeState(repoRoot, state) {
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'state.json'), state);
+}
+
+function normalizeRound(raw) {
+  if (!isPlainObject(raw)) return null;
+  const round = toFiniteNumber(raw.round);
+  if (round === null) return null;
+  return {
+    round,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso(),
+    agent: typeof raw.agent === 'string' ? raw.agent : null,
+    summary: typeof raw.summary === 'string' ? raw.summary : '',
+    branch: typeof raw.branch === 'string' ? raw.branch : null,
+    commitSha: typeof raw.commitSha === 'string' ? raw.commitSha : null,
+    parentSha: typeof raw.parentSha === 'string' ? raw.parentSha : null,
+    diffStat: typeof raw.diffStat === 'string' ? raw.diffStat : '',
+    filesChanged: Array.isArray(raw.filesChanged)
+      ? raw.filesChanged.filter((f) => typeof f === 'string')
+      : [],
+    status: VALID_STATUSES.includes(raw.status) ? raw.status : 'ready',
+    feedbackJsonPath: typeof raw.feedbackJsonPath === 'string' ? raw.feedbackJsonPath : null,
+    feedbackMdPath: typeof raw.feedbackMdPath === 'string' ? raw.feedbackMdPath : null,
+    prSummaryPath: typeof raw.prSummaryPath === 'string' ? raw.prSummaryPath : null,
+    approvedAt: typeof raw.approvedAt === 'string' ? raw.approvedAt : null,
+    revertedFromRound: toFiniteNumber(raw.revertedFromRound),
+    screenshots: Array.isArray(raw.screenshots) ? raw.screenshots : [],
+  };
+}
+
+/** Reads `.dev-review/rounds.json` as normalized records sorted by round. */
+export function readRounds(repoRoot) {
+  const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'rounds.json'), []);
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(normalizeRound)
+    .filter((record) => record !== null)
+    .sort((a, b) => a.round - b.round);
+}
+
+function writeRounds(repoRoot, rounds) {
+  const sorted = [...rounds].sort((a, b) => a.round - b.round);
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'rounds.json'), sorted);
+}
+
+function maxRoundIn(rounds) {
+  return rounds.reduce((max, record) => Math.max(max, record.round), 0);
+}
+
+function normalizeDraft(raw, fallbackRound = 0) {
+  const source = isPlainObject(raw) ? raw : {};
+  return {
+    round: toFiniteNumber(source.round) ?? fallbackRound,
+    updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : nowIso(),
+    generalNote: typeof source.generalNote === 'string' ? source.generalNote : '',
+    edits: Array.isArray(source.edits) ? source.edits : [],
+    deletes: Array.isArray(source.deletes) ? source.deletes : [],
+    pins: Array.isArray(source.pins) ? source.pins : [],
+  };
+}
+
+/** Reads `.dev-review/draft.json`, normalized to the canonical draft shape. */
+export function readDraft(repoRoot) {
+  const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'draft.json'), null);
+  if (raw === null) return normalizeDraft(null, readState(repoRoot).round);
+  return normalizeDraft(raw, readState(repoRoot).round);
+}
+
+/** Writes the draft atomically and returns the normalized draft. */
+export function saveDraft(repoRoot, draft) {
+  ensureReviewDir(repoRoot);
+  const normalized = normalizeDraft(draft, readState(repoRoot).round);
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'draft.json'), normalized);
+  return normalized;
+}
+
+function emptyDraft(round) {
+  return {
+    round,
+    updatedAt: nowIso(),
+    generalNote: '',
+    edits: [],
+    deletes: [],
+    pins: [],
+  };
+}
+
+/**
+ * Diff summary (`--stat` text) and changed-file list between two commits.
+ * Empty results when either side is missing or git cannot diff them.
+ */
+function computeDiff(repoRoot, fromSha, toSha) {
+  if (!fromSha || !toSha || fromSha === toSha) return { diffStat: '', filesChanged: [] };
+  const diffStat = gitOut(repoRoot, ['diff', '--stat', fromSha, toSha]) ?? '';
+  const names = gitOut(repoRoot, ['diff', '--name-only', fromSha, toSha]) ?? '';
+  return {
+    diffStat,
+    filesChanged: names.split('\n').filter((line) => line.trim() !== ''),
+  };
+}
+
+/**
+ * Begins (or resumes) a working round: sets `status: 'working'` and
+ * `locked: true` so the dev phone knows the UI is being edited. Resuming
+ * while already working keeps the current round number.
+ */
+export function startRound(repoRoot, { summary = '', agent = 'ai-agent' } = {}) {
+  const gitInfo = getGitInfo(repoRoot);
+  const state = readState(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const round =
+    state.status === 'working' && state.round > 0
+      ? state.round
+      : Math.max(state.round, maxRoundIn(rounds)) + 1;
+  const nextState = {
+    ...state,
+    status: 'working',
+    locked: true,
+    round,
+    summary,
+    agent,
+    updatedAt: nowIso(),
+    branch: gitInfo.branch,
+    headSha: gitInfo.headSha,
+  };
+  ensureReviewDir(repoRoot);
+  writeState(repoRoot, nextState);
+  return { state: nextState, git: gitInfo };
+}
+
+/**
+ * Marks the current round ready for review. Unless `noCommit` is set, all
+ * working-tree changes (excluding `.dev-review/`) are staged and committed
+ * as a `chore(review): round N` checkpoint first; on `main`/`master` that
+ * is refused outright. The round record captures the checkpoint commit,
+ * its parent, and the diff against the previous round.
+ */
+export function readyRound(repoRoot, { summary = '', agent = null, noCommit = false } = {}) {
+  let gitInfo = getGitInfo(repoRoot);
+  if (!noCommit && gitInfo.isMainBranch) {
+    throw new Error(
+      `Refusing to create a review checkpoint commit on '${gitInfo.branch}'. ` +
+        'Switch to a feature branch (e.g. git checkout -b feat/...) or pass --no-commit for local-only review.',
+    );
+  }
+
+  const state = readState(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const roundNum =
+    state.status === 'working' && state.round > 0
+      ? state.round
+      : Math.max(state.round, maxRoundIn(rounds)) + 1;
+
+  const previous = [...rounds]
+    .filter((record) => record.round !== roundNum)
+    .sort((a, b) => b.round - a.round)[0];
+  const parentSha = previous?.commitSha ?? gitInfo.headSha ?? null;
+
+  if (!noCommit && !gitInfo.isClean) {
+    git(repoRoot, ['add', '-A', '--', '.', ':!.dev-review']);
+    const stagedStatus = gitStatus(repoRoot, ['diff', '--cached', '--quiet']);
+    if (stagedStatus !== 0) {
+      const message = `chore(review): round ${roundNum}${summary ? ` — ${summary}` : ''}`;
+      git(repoRoot, ['commit', '-m', message]);
+    }
+  }
+
+  gitInfo = getGitInfo(repoRoot);
+  const commitSha = gitInfo.headSha;
+
+  let { diffStat, filesChanged } = computeDiff(repoRoot, parentSha, commitSha);
+  if (!parentSha || !commitSha || parentSha === commitSha) {
+    const headParent = commitSha ? gitOut(repoRoot, ['rev-parse', 'HEAD~1']) : null;
+    if (headParent && commitSha) {
+      ({ diffStat, filesChanged } = computeDiff(repoRoot, headParent, commitSha));
+    }
+  }
+
+  const effectiveSummary = summary || state.summary || '';
+  const resolvedAgent = agent ?? state.agent;
+  const existing = rounds.find((record) => record.round === roundNum);
+  const record = {
+    round: roundNum,
+    createdAt: existing?.createdAt ?? nowIso(),
+    agent: resolvedAgent ?? 'ai-agent',
+    summary: effectiveSummary,
+    branch: gitInfo.branch,
+    commitSha,
+    parentSha,
+    diffStat,
+    filesChanged,
+    status: 'ready',
+    feedbackJsonPath: existing?.feedbackJsonPath ?? null,
+    feedbackMdPath: existing?.feedbackMdPath ?? null,
+    prSummaryPath: existing?.prSummaryPath ?? null,
+    approvedAt: existing?.approvedAt ?? null,
+    revertedFromRound: existing?.revertedFromRound ?? null,
+    screenshots: existing?.screenshots ?? [],
+  };
+
+  const nextRounds = [...rounds.filter((entry) => entry.round !== roundNum), record].sort(
+    (a, b) => a.round - b.round,
+  );
+  const nextState = {
+    ...state,
+    status: 'ready',
+    locked: false,
+    round: roundNum,
+    summary: effectiveSummary,
+    agent: resolvedAgent,
+    updatedAt: nowIso(),
+    branch: gitInfo.branch,
+    headSha: gitInfo.headSha,
+  };
+
+  ensureReviewDir(repoRoot);
+  writeRounds(repoRoot, nextRounds);
+  writeState(repoRoot, nextState);
+  return { state: nextState, round: record, git: gitInfo };
+}
+
+/** Manually unlocks a working round without a checkpoint (dev-phone escape hatch). */
+export function unlockReview(repoRoot) {
+  const gitInfo = getGitInfo(repoRoot);
+  const state = readState(repoRoot);
+  const nextState = {
+    ...state,
+    status: 'ready',
+    locked: false,
+    summary: state.summary || 'Unlocked manually',
+    updatedAt: nowIso(),
+    branch: gitInfo.branch,
+    headSha: gitInfo.headSha,
+  };
+  ensureReviewDir(repoRoot);
+  writeState(repoRoot, nextState);
+  return { state: nextState };
+}
+
+function firstString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return '';
+}
+
+function targetOf(item) {
+  return isPlainObject(item?.target) ? item.target : null;
+}
+
+function componentNameOf(item) {
+  const target = targetOf(item);
+  return (
+    firstString(
+      item?.component,
+      item?.componentName,
+      item?.name,
+      target?.componentName,
+      target?.component,
+      target?.name,
+      target?.tagName,
+    ) || 'Unknown component'
+  );
+}
+
+function selectorOf(item) {
+  const target = targetOf(item);
+  return firstString(
+    item?.selector,
+    item?.cssSelector,
+    item?.path,
+    target?.selector,
+    target?.cssSelector,
+    target?.path,
+  );
+}
+
+function formatRect(rect) {
+  if (typeof rect === 'string') return rect;
+  if (!isPlainObject(rect)) return null;
+  const x = rect.x ?? rect.left;
+  const y = rect.y ?? rect.top;
+  const width = rect.width ?? rect.w;
+  const height = rect.height ?? rect.h;
+  const parts = [];
+  if (typeof x === 'number') parts.push(`x=${x}`);
+  if (typeof y === 'number') parts.push(`y=${y}`);
+  if (typeof width === 'number') parts.push(`w=${width}`);
+  if (typeof height === 'number') parts.push(`h=${height}`);
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+function rectCoord(rect, keys) {
+  if (!isPlainObject(rect)) return null;
+  for (const key of keys) {
+    if (typeof rect[key] === 'number') return rect[key];
+  }
+  return null;
+}
+
+function deltaOf(edit, key, fromKeys, toKeys) {
+  if (typeof edit?.[key] === 'number') return edit[key];
+  const from = rectCoord(edit?.beforeRect ?? edit?.before, fromKeys);
+  const to = rectCoord(edit?.afterRect ?? edit?.after, toKeys);
+  return from !== null && to !== null ? to - from : null;
+}
+
+function formatDelta(value) {
+  return value === null ? '?' : String(value);
+}
+
+function screenshotPathsOf(shot) {
+  if (typeof shot === 'string') return shot === '' ? [] : [shot];
+  if (!isPlainObject(shot)) return [];
+  const paths = [];
+  const before = firstString(shot.beforePath, shot.path);
+  const annotated = firstString(shot.annotatedPath);
+  if (before) paths.push(before);
+  if (annotated) paths.push(annotated);
+  return paths;
+}
+
+/**
+ * Renders a submission (`feedback.json` shape written by `submitFeedback`)
+ * as concise Markdown: one section per route (derived from each item's
+ * `route`, or from an explicit `routes` array), with layout moves, removals,
+ * numbered pins and screenshots. Field aliases (`componentName`, `kind`,
+ * `before`/`after` rects, ...) are tolerated so both UI drafts and payloads
+ * render the same way.
+ */
+export function buildFeedbackMarkdown(feedback) {
+  const source = isPlainObject(feedback) ? feedback : {};
+  const round = toFiniteNumber(source.round) ?? 0;
+  const branch = firstString(source.branch) || 'unknown';
+  const commitSha = firstString(source.commitSha) || 'unknown';
+  const submittedAt = firstString(source.createdAt, source.timestamp, source.submittedAt);
+  const generalNote = firstString(source.generalNote, source.note, source.summary);
+
+  const edits = [];
+  const deletes = [];
+  const pins = [];
+  const screenshots = [];
+
+  const collect = (items, kind) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (!isPlainObject(item) && typeof item !== 'string') continue;
+      kind.push(item);
+    }
+  };
+
+  if (Array.isArray(source.routes)) {
+    for (const routeEntry of source.routes) {
+      if (!isPlainObject(routeEntry)) continue;
+      const route = firstString(routeEntry.route, routeEntry.path);
+      const tag = (items) =>
+        (Array.isArray(items) ? items : []).map((item) =>
+          isPlainObject(item) && !item.route ? { ...item, route } : item,
+        );
+      collect(tag(routeEntry.edits), edits);
+      collect(tag(routeEntry.deletes), deletes);
+      collect(tag(routeEntry.pins), pins);
+      collect(tag(routeEntry.screenshots), screenshots);
+    }
+  }
+  collect(source.edits, edits);
+  collect(source.deletes, deletes);
+  collect(source.pins, pins);
+  collect(source.screenshots, screenshots);
+
+  const routeOf = (item) =>
+    isPlainObject(item) && typeof item.route === 'string' && item.route !== ''
+      ? item.route
+      : 'General';
+
+  const routeOrder = [];
+  const byRoute = new Map();
+  const bucketFor = (route) => {
+    if (!byRoute.has(route)) {
+      byRoute.set(route, { edits: [], deletes: [], pins: [], screenshots: [] });
+      routeOrder.push(route);
+    }
+    return byRoute.get(route);
+  };
+  for (const edit of edits) bucketFor(routeOf(edit)).edits.push(edit);
+  for (const deletion of deletes) bucketFor(routeOf(deletion)).deletes.push(deletion);
+  for (const pin of pins) bucketFor(routeOf(pin)).pins.push(pin);
+  for (const shot of screenshots) bucketFor(routeOf(shot)).screenshots.push(shot);
+
+  const lines = [];
+  lines.push(`# UI review feedback — round ${round}`);
+  lines.push('');
+  lines.push(`- Round: ${round}`);
+  lines.push(`- Branch: \`${branch}\``);
+  lines.push(`- Commit: \`${commitSha}\``);
+  if (submittedAt) lines.push(`- Submitted: ${submittedAt}`);
+  lines.push('');
+  lines.push('## Overall note');
+  lines.push('');
+  lines.push(generalNote || '_(none)_');
+
+  let pinCounter = 0;
+  for (const route of routeOrder) {
+    const bucket = byRoute.get(route);
+    lines.push('');
+    lines.push(`## Route \`${route}\``);
+
+    if (bucket.edits.length > 0) {
+      lines.push('');
+      lines.push('### Layout moves & resizes');
+      lines.push('');
+      for (const edit of bucket.edits) {
+        const item = isPlainObject(edit) ? edit : {};
+        const dx = deltaOf(item, 'dx', ['x', 'left'], ['x', 'left']);
+        const dy = deltaOf(item, 'dy', ['y', 'top'], ['y', 'top']);
+        const dw = deltaOf(item, 'dw', ['width', 'w'], ['width', 'w']);
+        const dh = deltaOf(item, 'dh', ['height', 'h'], ['height', 'h']);
+        const debugSource = firstString(
+          item.debugSource,
+          item.source,
+          targetOf(item)?.debugSource,
+          targetOf(item)?.source,
+        );
+        const selector = selectorOf(item);
+        let line = `- **${componentNameOf(item)}**`;
+        if (debugSource) line += ` (${debugSource})`;
+        if (selector) line += ` \`${selector}\``;
+        line += ` — dx ${formatDelta(dx)}, dy ${formatDelta(dy)}, dw ${formatDelta(dw)}, dh ${formatDelta(dh)}`;
+        lines.push(line);
+        const before = formatRect(item.beforeRect ?? item.before);
+        const after = formatRect(item.afterRect ?? item.after);
+        if (before) lines.push(`  - Before: \`${before}\``);
+        if (after) lines.push(`  - After: \`${after}\``);
+      }
+    }
+
+    if (bucket.deletes.length > 0) {
+      lines.push('');
+      lines.push('### Marked for removal');
+      lines.push('');
+      for (const deletion of bucket.deletes) {
+        const item = isPlainObject(deletion) ? deletion : {};
+        const selector = selectorOf(item);
+        const snippet = firstString(
+          item.textSnippet,
+          item.snippet,
+          item.text,
+          targetOf(item)?.textSnippet,
+          targetOf(item)?.snippet,
+          targetOf(item)?.text,
+        );
+        const reason = firstString(item.reason, item.note);
+        let line = `- **${componentNameOf(item)}**`;
+        if (selector) line += ` \`${selector}\``;
+        if (snippet) line += ` — "${snippet}"`;
+        if (reason) line += ` — ${reason}`;
+        lines.push(line);
+      }
+    }
+
+    if (bucket.pins.length > 0) {
+      lines.push('');
+      lines.push('### Comment pins');
+      lines.push('');
+      for (const pin of bucket.pins) {
+        const item = isPlainObject(pin) ? pin : {};
+        pinCounter += 1;
+        const rawNumber = toFiniteNumber(item.number);
+        const pinNumber = rawNumber !== null && rawNumber > 0 ? rawNumber : pinCounter;
+        const rawType = firstString(item.type, item.kind, item.category, item.label) || 'Note';
+        const type = rawType.charAt(0).toUpperCase() + rawType.slice(1);
+        const selector = selectorOf(item);
+        const note = firstString(item.note, item.text, item.comment, item.message);
+        const x = typeof item.x === 'number' ? item.x : rectCoord(item.coords, ['x']);
+        const y = typeof item.y === 'number' ? item.y : rectCoord(item.coords, ['y']);
+        let line = `${pinNumber}. #${pinNumber} [${type}] **${componentNameOf(item)}**`;
+        if (selector) line += ` \`${selector}\``;
+        if (x !== null && y !== null) line += ` at (${x}, ${y})`;
+        if (note) line += ` — ${note}`;
+        lines.push(line);
+      }
+    }
+
+    const shotLines = [];
+    for (const shot of bucket.screenshots) {
+      for (const shotPath of screenshotPathsOf(shot)) {
+        shotLines.push(`- \`${shotPath}\``);
+      }
+    }
+    if (shotLines.length > 0) {
+      lines.push('');
+      lines.push('### Screenshots');
+      lines.push('');
+      lines.push(...shotLines);
+    }
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * One-paragraph prompt the developer can paste into any AI agent chat to
+ * pick up the latest review feedback.
+ */
+export function buildAgentPrompt({ round, feedbackMdPath, feedbackJsonPath, summaryCounts } = {}) {
+  const counts = isPlainObject(summaryCounts) ? summaryCounts : {};
+  const parts = [];
+  if (typeof counts.edits === 'number') parts.push(`${counts.edits} layout moves`);
+  if (typeof counts.deletes === 'number') parts.push(`${counts.deletes} removals`);
+  if (typeof counts.pins === 'number') parts.push(`${counts.pins} comment pins`);
+  if (typeof counts.screenshots === 'number') parts.push(`${counts.screenshots} screenshots`);
+  const countsText = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+  return (
+    `Please address the UI review feedback for round ${round}${countsText}: ` +
+    `read \`${feedbackMdPath}\` (machine-readable copy: \`${feedbackJsonPath}\`) ` +
+    `and the screenshots under \`.dev-review/rounds/round-${round}/\`, make the requested changes, ` +
+    `then run \`pnpm review ready "<summary of your changes>"\` to checkpoint the round for re-review.`
+  );
+}
+
+function slugifyRoute(route) {
+  const slug = String(route ?? '')
+    .replace(/[?#].*$/, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return slug || 'home';
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function decodePngDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1 || !dataUrl.startsWith('data:')) return null;
+  const header = dataUrl.slice(0, comma);
+  if (!header.includes(';base64')) return null;
+  try {
+    const buffer = Buffer.from(dataUrl.slice(comma + 1), 'base64');
+    if (buffer.length < PNG_SIGNATURE.length) return null;
+    return buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) ? buffer : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Unique screenshot file path inside `roundDirPath`; appends `-2`, `-3`, ...
+ * on collision so repeated submissions of the same route never overwrite.
+ */
+function uniquePngPath(dirPath, baseName, taken) {
+  let candidate = path.join(dirPath, `${baseName}.png`);
+  let counter = 2;
+  while (existsSync(candidate) || taken.has(candidate)) {
+    candidate = path.join(dirPath, `${baseName}-${counter}.png`);
+    counter += 1;
+  }
+  taken.add(candidate);
+  return candidate;
+}
+
+function toRepoPosixPath(repoRoot, absolutePath) {
+  return path.relative(repoRoot, absolutePath).split(path.sep).join('/');
+}
+
+/**
+ * Records a review submission: saves any base64 screenshots into
+ * `rounds/round-N/`, writes `feedback.json` + `feedback.md`, flips the
+ * round/state to `changes_requested`, and resets the draft for the next
+ * round. Returns the paths plus a ready-to-paste agent prompt.
+ */
+export function submitFeedback(repoRoot, payload = {}) {
+  const source = isPlainObject(payload) ? payload : {};
+  const state = readState(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const gitInfo = getGitInfo(repoRoot);
+  const roundNum = resolveRoundNumber(source.round, state.round > 0 ? state.round : 1);
+
+  ensureReviewDir(repoRoot);
+  const dirPath = roundDir(repoRoot, roundNum);
+  mkdirSync(dirPath, { recursive: true });
+
+  const taken = new Set();
+  const savedScreenshots = [];
+  const inputShots = Array.isArray(source.screenshots) ? source.screenshots : [];
+  inputShots.forEach((shot, index) => {
+    if (!isPlainObject(shot)) return;
+    const route = typeof shot.route === 'string' ? shot.route : '';
+    const theme = typeof shot.theme === 'string' ? shot.theme : null;
+    const slug = slugifyRoute(route || `shot-${index + 1}`);
+    let beforePath = null;
+    let annotatedPath = null;
+
+    const beforeBytes = decodePngDataUrl(shot.beforeDataUrl ?? shot.before);
+    if (beforeBytes) {
+      const filePath = uniquePngPath(dirPath, `before-${slug}`, taken);
+      writeFileSync(filePath, beforeBytes);
+      beforePath = toRepoPosixPath(repoRoot, filePath);
+    } else if (typeof shot.beforePath === 'string' && shot.beforePath !== '') {
+      beforePath = shot.beforePath.split(path.sep).join('/');
+    }
+
+    const annotatedBytes = decodePngDataUrl(shot.annotatedDataUrl ?? shot.annotated);
+    if (annotatedBytes) {
+      const filePath = uniquePngPath(dirPath, `annotated-${slug}`, taken);
+      writeFileSync(filePath, annotatedBytes);
+      annotatedPath = toRepoPosixPath(repoRoot, filePath);
+    } else if (typeof shot.annotatedPath === 'string' && shot.annotatedPath !== '') {
+      annotatedPath = shot.annotatedPath.split(path.sep).join('/');
+    }
+
+    if (beforePath !== null || annotatedPath !== null) {
+      savedScreenshots.push({ route, theme, beforePath, annotatedPath });
+    }
+  });
+
+  const edits = Array.isArray(source.edits) ? source.edits : [];
+  const deletes = Array.isArray(source.deletes) ? source.deletes : [];
+  const pins = Array.isArray(source.pins) ? source.pins : [];
+  const feedback = {
+    round: roundNum,
+    branch: gitInfo.branch,
+    commitSha: gitInfo.headSha,
+    createdAt: nowIso(),
+    generalNote: typeof source.generalNote === 'string' ? source.generalNote : '',
+    edits,
+    deletes,
+    pins,
+    screenshots: savedScreenshots,
+  };
+
+  const feedbackJsonPath = roundRelPath(roundNum, 'feedback.json');
+  const feedbackMdPath = roundRelPath(roundNum, 'feedback.md');
+  writeJsonAtomic(path.join(dirPath, 'feedback.json'), feedback);
+  writeTextAtomic(path.join(dirPath, 'feedback.md'), buildFeedbackMarkdown(feedback));
+
+  const existing = rounds.find((record) => record.round === roundNum);
+  let record;
+  if (existing) {
+    record = {
+      ...existing,
+      status: 'changes_requested',
+      feedbackJsonPath,
+      feedbackMdPath,
+      screenshots: savedScreenshots,
+    };
+  } else {
+    const previous = [...rounds].sort((a, b) => b.round - a.round)[0];
+    record = {
+      round: roundNum,
+      createdAt: nowIso(),
+      agent: state.agent,
+      summary: state.summary || '',
+      branch: gitInfo.branch,
+      commitSha: gitInfo.headSha,
+      parentSha: previous?.commitSha ?? null,
+      diffStat: '',
+      filesChanged: [],
+      status: 'changes_requested',
+      feedbackJsonPath,
+      feedbackMdPath,
+      prSummaryPath: null,
+      approvedAt: null,
+      revertedFromRound: null,
+      screenshots: savedScreenshots,
+    };
+  }
+  const nextRounds = [...rounds.filter((entry) => entry.round !== roundNum), record].sort(
+    (a, b) => a.round - b.round,
+  );
+
+  const nextState = {
+    ...state,
+    status: 'changes_requested',
+    locked: false,
+    round: roundNum,
+    updatedAt: nowIso(),
+    branch: gitInfo.branch,
+    headSha: gitInfo.headSha,
+  };
+
+  writeRounds(repoRoot, nextRounds);
+  writeState(repoRoot, nextState);
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'draft.json'), emptyDraft(roundNum + 1));
+
+  const agentPrompt = buildAgentPrompt({
+    round: roundNum,
+    feedbackMdPath,
+    feedbackJsonPath,
+    summaryCounts: {
+      edits: edits.length,
+      deletes: deletes.length,
+      pins: pins.length,
+      screenshots: savedScreenshots.length,
+    },
+  });
+
+  return {
+    round: roundNum,
+    state: nextState,
+    feedbackJsonPath,
+    feedbackMdPath,
+    screenshots: savedScreenshots,
+    agentPrompt,
+  };
+}
+
+/**
+ * Approves a round: marks it approved, writes `pr-summary.md` (branch,
+ * approved commit, rounds completed, files changed, developer note) for
+ * the eventual PR description, updates state, and clears the draft.
+ */
+export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
+  const state = readState(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const gitInfo = getGitInfo(repoRoot);
+  const target = resolveRoundNumber(round, state.round > 0 ? state.round : 1);
+  const approvedAt = nowIso();
+
+  const existing = rounds.find((record) => record.round === target);
+  const record = existing
+    ? { ...existing, status: 'approved', approvedAt }
+    : {
+        round: target,
+        createdAt: approvedAt,
+        agent: state.agent,
+        summary: state.summary || '',
+        branch: gitInfo.branch,
+        commitSha: gitInfo.headSha,
+        parentSha: null,
+        diffStat: '',
+        filesChanged: [],
+        status: 'approved',
+        feedbackJsonPath: null,
+        feedbackMdPath: null,
+        prSummaryPath: null,
+        approvedAt,
+        revertedFromRound: null,
+        screenshots: [],
+      };
+
+  const nextRounds = [...rounds.filter((entry) => entry.round !== target), record].sort(
+    (a, b) => a.round - b.round,
+  );
+
+  const completed = nextRounds.filter((entry) => entry.round <= target);
+  const filesChanged = [];
+  for (const entry of completed) {
+    for (const file of entry.filesChanged) {
+      if (!filesChanged.includes(file)) filesChanged.push(file);
+    }
+  }
+  const approvedCommitSha = record.commitSha || gitInfo.headSha || 'unknown';
+  const branch = record.branch || gitInfo.branch || 'unknown';
+
+  const lines = [
+    `# Review round ${target} approved`,
+    '',
+    `- Branch: \`${branch}\``,
+    `- Approved commit: \`${approvedCommitSha}\``,
+    `- Approved at: ${approvedAt}`,
+    `- Rounds completed: ${completed.length} (${completed.map((entry) => entry.round).join(', ')})`,
+    '',
+    '## Files changed',
+    '',
+    ...(filesChanged.length > 0
+      ? filesChanged.map((file) => `- \`${file}\``)
+      : ['_(none recorded)_']),
+    '',
+    '## Developer note',
+    '',
+    note || '_(none)_',
+    '',
+  ];
+  const prSummary = lines.join('\n');
+  const prSummaryPath = roundRelPath(target, 'pr-summary.md');
+
+  ensureReviewDir(repoRoot);
+  mkdirSync(roundDir(repoRoot, target), { recursive: true });
+  writeTextAtomic(path.join(roundDir(repoRoot, target), 'pr-summary.md'), prSummary);
+
+  record.prSummaryPath = prSummaryPath;
+  const finalRounds = [...nextRounds.filter((entry) => entry.round !== target), record].sort(
+    (a, b) => a.round - b.round,
+  );
+
+  const nextState = {
+    ...state,
+    status: 'approved',
+    locked: false,
+    round: target,
+    approvedRound: target,
+    updatedAt: approvedAt,
+    branch: gitInfo.branch,
+    headSha: gitInfo.headSha,
+  };
+
+  writeRounds(repoRoot, finalRounds);
+  writeState(repoRoot, nextState);
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'draft.json'), emptyDraft(target + 1));
+
+  return { round: target, state: nextState, prSummaryPath, prSummary };
+}
+
+/** Removes now-empty parent directories after a file deletion (best effort). */
+function pruneEmptyDirs(repoRoot, absoluteDir) {
+  const root = path.resolve(repoRoot);
+  let current = path.resolve(absoluteDir);
+  while (current !== root && current.startsWith(root + path.sep)) {
+    try {
+      rmSync(current, { recursive: false });
+    } catch {
+      return;
+    }
+    current = path.dirname(current);
+  }
+}
+
+/**
+ * Non-destructively reverts the working tree to an earlier round's commit
+ * as a NEW checkpoint commit on the current feature branch: tracked files
+ * added after the target are removed, target contents are restored, and
+ * the result is staged and committed (`chore(review): revert UI to round
+ * N`). Refuses on main/master and on a dirty tree.
+ */
+export function revertToRound(repoRoot, targetRound) {
+  const gitInfo = getGitInfo(repoRoot);
+  if (gitInfo.isMainBranch) {
+    throw new Error(
+      `Refusing to revert UI on '${gitInfo.branch}'. Switch to a feature branch (e.g. git checkout -b feat/...) before reverting to an earlier review round.`,
+    );
+  }
+  if (!gitInfo.isClean) {
+    throw new Error(
+      'Refusing to revert UI with uncommitted changes. Commit or stash your work (or run `pnpm review ready`) before reverting to an earlier review round.',
+    );
+  }
+
+  const rounds = readRounds(repoRoot);
+  const state = readState(repoRoot);
+  const target = rounds.find((record) => record.round === Number(targetRound) && record.commitSha);
+  if (!target) {
+    throw new Error(
+      `Round ${targetRound} not found (or has no checkpoint commit to revert to). Run \`pnpm review history\` to list rounds.`,
+    );
+  }
+  const targetSha = target.commitSha;
+  const existsStatus = gitStatus(repoRoot, ['cat-file', '-e', `${targetSha}^{commit}`]);
+  if (existsStatus !== 0) {
+    throw new Error(
+      `Round ${targetRound} commit ${targetSha} is not present in this repo; cannot revert to it.`,
+    );
+  }
+
+  const preRevertHead = gitInfo.headSha;
+
+  const trackedNow = (gitOut(repoRoot, ['ls-files']) ?? '')
+    .split('\n')
+    .filter(
+      (line) =>
+        line.trim() !== '' && line !== REVIEW_DIR_NAME && !line.startsWith(`${REVIEW_DIR_NAME}/`),
+    );
+  const targetFiles = new Set(
+    (gitOut(repoRoot, ['ls-tree', '-r', '--name-only', targetSha]) ?? '')
+      .split('\n')
+      .filter((line) => line.trim() !== ''),
+  );
+  for (const file of trackedNow) {
+    if (!targetFiles.has(file)) {
+      const absolute = path.join(repoRoot, file);
+      rmSync(absolute, { force: true });
+      pruneEmptyDirs(repoRoot, path.dirname(absolute));
+    }
+  }
+
+  git(repoRoot, ['checkout', targetSha, '--', '.']);
+  git(repoRoot, ['add', '-A', '--', '.', ':!.dev-review']);
+  const stagedStatus = gitStatus(repoRoot, ['diff', '--cached', '--quiet']);
+  if (stagedStatus !== 0) {
+    git(repoRoot, ['commit', '-m', `chore(review): revert UI to round ${targetRound}`]);
+  }
+
+  const afterGit = getGitInfo(repoRoot);
+  const newRoundNum = Math.max(state.round, maxRoundIn(rounds)) + 1;
+  const { diffStat, filesChanged } = computeDiff(repoRoot, preRevertHead, afterGit.headSha);
+  const record = {
+    round: newRoundNum,
+    createdAt: nowIso(),
+    agent: state.agent,
+    summary: `Reverted to round ${targetRound}`,
+    branch: afterGit.branch,
+    commitSha: afterGit.headSha,
+    parentSha: preRevertHead,
+    diffStat,
+    filesChanged,
+    status: 'ready',
+    feedbackJsonPath: null,
+    feedbackMdPath: null,
+    prSummaryPath: null,
+    approvedAt: null,
+    revertedFromRound: Number(targetRound),
+    screenshots: [],
+  };
+  const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
+  const nextState = {
+    ...state,
+    status: 'ready',
+    locked: false,
+    round: newRoundNum,
+    summary: record.summary,
+    updatedAt: nowIso(),
+    branch: afterGit.branch,
+    headSha: afterGit.headSha,
+  };
+
+  ensureReviewDir(repoRoot);
+  writeRounds(repoRoot, nextRounds);
+  writeState(repoRoot, nextState);
+
+  return {
+    newRound: newRoundNum,
+    commitSha: afterGit.headSha,
+    state: nextState,
+    rounds: nextRounds,
+  };
+}
+
+/**
+ * Diff for one round: record metadata plus the full patch between parent
+ * and checkpoint commits, capped at 200 lines.
+ */
+export function getRoundDiff(repoRoot, roundNum) {
+  const rounds = readRounds(repoRoot);
+  const record = rounds.find((entry) => entry.round === Number(roundNum));
+  if (!record) {
+    throw new Error(`Round ${roundNum} not found. Run \`pnpm review history\` to list rounds.`);
+  }
+  let diffText = '';
+  if (record.parentSha && record.commitSha && record.parentSha !== record.commitSha) {
+    const patch = gitOut(repoRoot, ['diff', record.parentSha, record.commitSha]) ?? '';
+    diffText = patch.split('\n').slice(0, MAX_DIFF_LINES).join('\n');
+  }
+  return {
+    round: record.round,
+    commitSha: record.commitSha,
+    parentSha: record.parentSha,
+    diffStat: record.diffStat,
+    filesChanged: record.filesChanged,
+    diffText,
+  };
+}
+
+/**
+ * Resolves a caller-supplied asset path strictly inside
+ * `<repoRoot>/.dev-review/rounds/`. Accepts repo-relative forms starting
+ * with `.dev-review/rounds/` or `rounds/`, or a bare subpath under
+ * `rounds/`. Rejects absolute paths, `..` traversal, disallowed
+ * extensions (only `.png`/`.json`/`.md`), and symlink escapes. Throws on
+ * any violation; returns the absolute resolved path otherwise.
+ */
+export function resolveSafeAssetPath(repoRoot, relPath) {
+  if (typeof relPath !== 'string' || relPath.trim() === '') {
+    throw new Error('Unsafe review asset path: path is empty.');
+  }
+  if (path.isAbsolute(relPath) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(relPath)) {
+    throw new Error(`Unsafe review asset path: absolute paths are not allowed (${relPath}).`);
+  }
+  const normalized = relPath.split(path.sep).join('/');
+  const segments = normalized.split('/').filter((segment) => segment !== '' && segment !== '.');
+  if (segments.includes('..')) {
+    throw new Error(
+      `Unsafe review asset path: parent-directory traversal is not allowed (${relPath}).`,
+    );
+  }
+
+  let subSegments = segments;
+  if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'rounds') {
+    subSegments = segments.slice(2);
+  } else if (segments[0] === 'rounds') {
+    subSegments = segments.slice(1);
+  }
+  if (subSegments.length === 0) {
+    throw new Error(
+      `Unsafe review asset path: path must name a file under .dev-review/rounds/ (${relPath}).`,
+    );
+  }
+  const fileName = subSegments[subSegments.length - 1];
+  const extension = path.extname(fileName).toLowerCase();
+  if (!ALLOWED_ASSET_EXTENSIONS.has(extension)) {
+    throw new Error(
+      `Unsafe review asset path: only .png, .json and .md assets can be served (${relPath}).`,
+    );
+  }
+
+  const root = path.resolve(roundsRoot(repoRoot));
+  const resolved = path.resolve(root, ...subSegments);
+  if (resolved === root || !resolved.startsWith(root + path.sep)) {
+    throw new Error(`Unsafe review asset path: path escapes .dev-review/rounds/ (${relPath}).`);
+  }
+
+  if (existsSync(resolved)) {
+    const realRoot = existsSync(root) ? realpathSync(root) : root;
+    const realTarget = realpathSync(resolved);
+    if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+      throw new Error(
+        `Unsafe review asset path: symlink escapes .dev-review/rounds/ (${relPath}).`,
+      );
+    }
+  }
+  return resolved;
+}

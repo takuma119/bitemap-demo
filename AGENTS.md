@@ -113,7 +113,7 @@ label and say so in the PR.
   iPhone 17 Pro preview when making UI changes:** start or keep `pnpm dev` running and share
   `http://127.0.0.1:5180` (or the active `WEB_PORT`) with the developer so they can inspect your
   changes updating live in real time via Vite HMR (with 1-click **Dev Sign-In** and Light/Dark
-  toggle).
+  toggle). Drive every UI round with the Interactive UI Review Loop below (`pnpm review`).
 - Mock data (`rules.md` §20–21): places and people are fictional, at real coordinates. Every
   mock row carries `is_mock = 1`; every list/map/search/rank/count query respects the per-user
   示範資料 toggle and global `MOCK_WORLD` (places always show). The mock driver acts only
@@ -123,6 +123,97 @@ label and say so in the PR.
 Ports are strict (web 5180, server 5181): if a port is busy, the dev servers fail instead of
 shifting. Check with `ss -ltn`, and override with `WEB_PORT=… PORT=… pnpm dev` / `pnpm e2e`.
 
+## Interactive UI Review Loop (Human + AI)
+
+UI changes are reviewed live in the iPhone 17 Pro preview, not from screenshots alone. The
+loop below is dev-only and portable: any local or external AI agent and any human collaborator
+drive it with `pnpm review`. Follow it for every UI change.
+
+**Always inform the developer first:** keep `pnpm dev` running for the whole round, share the
+live preview URL (`http://127.0.0.1:5180`, or the active `WEB_PORT`), and say clearly whether
+you are actively editing or the round is ready for their review. Never edit UI silently.
+
+### The portable agent protocol (`pnpm review`)
+
+1. **Before editing UI:** run `pnpm review start "<short summary>"` (add `--agent <name>` to
+   sign the round). This locks the preview's **Review & Edit** controls and shows a live
+   `Agent working…` status, so the developer can watch HMR updates arrive without colliding
+   with your edits.
+2. **Edit UI live:** make the change following `design/v5-prototype/` and
+   `.claude/spec/design.md` — design tokens only, never raw hex in app components.
+3. **Hand off for review:** run `pnpm review ready "<short summary>"`. On a feature branch this
+   creates a checkpoint commit (excluding `.dev-review/`) and unlocks the developer's
+   **Review & Edit** button. `pnpm review ready` refuses to commit on `main`; pass `--no-commit`
+   only for a local-only status update that must not create a commit.
+4. **Wait for, then consume, feedback:** tell the developer the round is ready at
+   `http://127.0.0.1:5180`. Either block on `pnpm review wait` (returns when the developer
+   clicks **Send Feedback** or **Approve**) or read the round files with `pnpm review read`:
+   `.dev-review/rounds/round-N/feedback.md` and `feedback.json`, plus the captured
+   `before.png` and `annotated.png` screenshots.
+5. **Iterate cleanly:** apply the feedback in real React/CSS — layout move/resize deltas
+   (`dx, dy, dw, dh`), removals, and numbered pin comments (`Change` / `Remove` / `Keep` /
+   `Note`) — using BiteMap tokens, then loop back to step 1 (`pnpm review start` → edit →
+   `pnpm review ready`).
+6. **Approval and PR:** once the developer clicks **Approve** (the round status becomes
+   `approved` and `pr-summary.md` is generated), run `pnpm check` and `pnpm e2e`, then open the
+   PR per the branching and pull-request rules above. Never commit directly to `main`.
+
+| Command                         | What it does                                                                |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `pnpm review start "<summary>"` | Start a round; lock Review & Edit and show `Agent working…`                 |
+| `pnpm review ready "<summary>"` | Checkpoint-commit the round (feature branches) and unlock Review & Edit     |
+| `pnpm review wait`              | Block until the developer sends feedback or approves                        |
+| `pnpm review status`            | Show the current round, its status and summary                              |
+| `pnpm review read`              | Print the latest round's feedback (pins, deltas, screenshots)               |
+| `pnpm review history`           | List rounds with their statuses and summaries                               |
+| `pnpm review revert <round>`    | Non-destructively revert to an earlier round as a new round                 |
+| `pnpm review unlock`            | Unlock Review & Edit without the developer's override (agent recovery only) |
+
+Guardrails: `.dev-review/` is gitignored and strictly dev-only (gated on
+`import.meta.env.DEV`); never commit `.dev-review/` artifacts. The loop must leave Playwright
+E2E and parity untouched: the preview frame is bypassed at 394 px, with `?raw=1` / `?parity=1`
+/ `?dev_phone=0`, and on `/__gallery` (see `apps/web/src/dev-phone/detect.ts`), and no review
+state may leak into those surfaces.
+
+## High-efficiency multi-agent workflow (`worker` & `loom`)
+
+Collaborators using `worker` (headless parallel worktree workers) and `loom` (shared cross-agent
+memory) should follow these practices so agents finish in minutes instead of contending on CPU:
+
+### Do (fast path)
+
+- **Recall `loom` memory first, write back durable lessons:** before starting a feature or
+  architectural change, query `loom` (`memory_search` / `memory_list` for scope `bitemap` and
+  `global`) so you don't repeat solved pitfalls. Save durable rulings and recurring traps back
+  to `loom` rather than harness-private folders.
+- **Parallelize independent slices across disjoint worktrees:** split features into non-overlapping
+  file ownership (e.g. backend/scripts, web UI, docs/tests) and launch `worker start` in parallel
+  (up to 4 concurrent workers). Specify exact file ownership and interface contracts in each
+  worker's brief to prevent merge conflicts on `worker land`.
+- **Scope every parallel worker's verification (`-v`) to its owned files/package:**
+  - Good: `npx prettier --check <files> && npx eslint <files> && npx vitest run <test-files>`
+  - Good: `pnpm --filter @bitemap/web typecheck && pnpm --filter @bitemap/web test`
+  - Also tell the worker in its brief to run only scoped checks during its turn.
+- **Run the full monorepo `pnpm check` (and `pnpm e2e`) ONCE after landing** all parallel
+  workers onto the feature branch.
+- **Keep `pnpm e2e` single-stream and bounded:** run E2E after `pnpm check` passes, with at most
+  3 Chromium browsers machine-wide (`--workers=1` if running in a worktree). After a full
+  `pnpm e2e`, check `git status` and discard any regenerated `design/new-screens/place-*.png`
+  unless your PR is intentionally updating parity shots.
+
+### Avoid (common slowdowns & traps)
+
+- **Never pass full-monorepo `pnpm check`, `pnpm test`, or `eslint .` as `-v` on parallel
+  workers:** each worker runs checks during its turn and `worker`'s `-v` wrapper re-runs them
+  again — running heavy `@bitemap/server` SQLite/rate-limit/oracle tests and full-repo
+  type-checked ESLint 2× per worker causes 10–20 minute CPU bottlenecks.
+- **Never run two parallel `pnpm e2e` workers at the same time** (port and Chromium contention
+  causes timeouts and orphaned Playwright servers).
+- **Never leave finished worktrees around:** `worker land` or `worker drop` promptly so disk
+  space stays healthy.
+- **Never edit a running script/harness in place** while workers are active; wait until
+  `worker ps` shows no running tasks.
+
 ## Quick commands
 
 ```bash
@@ -131,6 +222,14 @@ pnpm setup                                      # migrate + seed the mock world 
 pnpm dev                                        # one-command dev: auto-seeds DB if missing, OTP 123456
 pnpm check                                      # format:check + lint + typecheck + test + build
 pnpm e2e                                        # Playwright journeys (Chromium)
+pnpm review start "<summary>"                   # start an interactive UI review round
+pnpm review ready "<summary>"                   # hand the round off for human review
+pnpm review wait                                # block until feedback or approval
+pnpm review status                              # show the current review round
+pnpm review read                                # print the latest round's feedback
+pnpm review history                             # list review rounds
+pnpm review revert <round>                      # revert to an earlier round (new round)
+pnpm review unlock                              # unlock Review & Edit (agent recovery)
 pnpm format                                     # prettier --write .
 ```
 

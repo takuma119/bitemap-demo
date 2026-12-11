@@ -19,8 +19,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 
 import './DevPhoneShell.css';
+import { IframeReviewOverlay } from './IframeReviewOverlay';
+import { ReviewDrawer } from './ReviewDrawer';
+import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewTypes';
+import type {
+  DeleteMark,
+  GitInfo,
+  LayoutEdit,
+  ReviewBackendState,
+  ReviewDraft,
+  ReviewMode,
+  ReviewPin,
+  ReviewSelection,
+  ReviewState,
+  RoundRecord,
+} from './reviewTypes';
 
 type ResolvedTheme = 'light' | 'dark';
+type DrawerTab = 'review' | 'history';
 
 /** Logical iPhone 17 Pro screen the iframe renders at. */
 const SCREEN_WIDTH = 402;
@@ -50,6 +66,14 @@ const HEALTH_URL = '/api/trpc/health.ping';
 const HEALTH_POLL_MS = 3_000;
 const ROUTE_SYNC_POLL_MS = 300;
 const CLOCK_TICK_MS = 15_000;
+/** Visual-review backend (Vite dev plugin) endpoints. */
+const REVIEW_EVENTS_URL = '/__dev-review/events';
+const REVIEW_STATE_URL = '/__dev-review/state';
+const REVIEW_DRAFT_URL = '/__dev-review/draft';
+const REVIEW_UNLOCK_URL = '/__dev-review/unlock';
+const REVIEW_AUTOSAVE_DEBOUNCE_MS = 600;
+const FILE_ACTIVITY_WINDOW_MS = 3_000;
+const MAX_HISTORY_DEPTH = 100;
 
 interface SessionSummary {
   userId: string;
@@ -176,6 +200,29 @@ export function DevPhoneShell(): ReactElement {
   const [clockLabel, setClockLabel] = useState(() => formatClockTime(new Date()));
   const [signInState, setSignInState] = useState<SignInState>('idle');
   const [signInMessage, setSignInMessage] = useState<string | null>(null);
+
+  // Visual review loop state (all optional: defaults render an idle shell
+  // when the /__dev-review backend is absent, e.g. isolated preview).
+  const [reviewState, setReviewState] = useState<ReviewState>(IDLE_REVIEW_STATE);
+  const [rounds, setRounds] = useState<RoundRecord[]>([]);
+  const [gitInfo, setGitInfo] = useState<GitInfo>(DEFAULT_GIT_INFO);
+  const [draft, setDraft] = useState<ReviewDraft>(() => emptyReviewDraft(0));
+  const [reviewActive, setReviewActive] = useState(false);
+  const [reviewMode, setReviewMode] = useState<ReviewMode>('edit');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('review');
+  const [selected, setSelected] = useState<ReviewSelection>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const [fileActive, setFileActive] = useState(false);
+  const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const draftRef = useRef<ReviewDraft>(draft);
+  const pastRef = useRef<ReviewDraft[]>([]);
+  const futureRef = useRef<ReviewDraft[]>([]);
+  const lastSavedRef = useRef<string>(JSON.stringify(draft));
+  const fileTimerRef = useRef<number | null>(null);
+  const [prevAgentLocked, setPrevAgentLocked] = useState(false);
 
   const scale =
     fitMode && stageSize.width > 0 && stageSize.height > 0
@@ -420,6 +467,282 @@ export function DevPhoneShell(): ReactElement {
     }
   }, [navigateIframeHome]);
 
+  /** Applies a backend state payload; adopts its draft when safe to do so. */
+  const applyBackendState = useCallback((payload: ReviewBackendState): void => {
+    if (payload.state !== null && typeof payload.state === 'object') {
+      setReviewState(payload.state);
+    }
+    if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
+    if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
+    if (payload.draft === null || typeof payload.draft !== 'object') return;
+    const local = draftRef.current;
+    const localJson = JSON.stringify(local);
+    const serverJson = JSON.stringify(payload.draft);
+    const roundChanged = payload.draft.round !== local.round;
+    if (!roundChanged && localJson !== lastSavedRef.current) return;
+    if (localJson === serverJson) return;
+    draftRef.current = payload.draft;
+    lastSavedRef.current = serverJson;
+    setDraft(payload.draft);
+    if (roundChanged) {
+      pastRef.current = [];
+      futureRef.current = [];
+      setCanUndo(false);
+      setCanRedo(false);
+    }
+  }, []);
+
+  // Visual-review backend: initial state fetch + SSE subscription.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(REVIEW_STATE_URL, { credentials: 'same-origin', cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: unknown) => {
+        if (!cancelled && data !== null) applyBackendState(data as ReviewBackendState);
+      })
+      .catch(() => undefined);
+
+    let source: EventSource | null = null;
+    try {
+      source = new EventSource(REVIEW_EVENTS_URL);
+    } catch {
+      source = null;
+    }
+    if (source !== null) {
+      source.onmessage = (event: MessageEvent<string>) => {
+        let parsed: {
+          type?: string;
+          state?: ReviewState;
+          rounds?: RoundRecord[];
+          draft?: ReviewDraft;
+          git?: GitInfo;
+        };
+        try {
+          parsed = JSON.parse(event.data) as typeof parsed;
+        } catch {
+          return;
+        }
+        if (parsed.type === 'state' && parsed.state !== undefined) {
+          applyBackendState({
+            state: parsed.state,
+            rounds: parsed.rounds ?? [],
+            draft: parsed.draft ?? draftRef.current,
+            git: parsed.git ?? DEFAULT_GIT_INFO,
+          });
+        } else if (parsed.type === 'file-activity') {
+          setFileActive(true);
+          if (fileTimerRef.current !== null) window.clearTimeout(fileTimerRef.current);
+          fileTimerRef.current = window.setTimeout(
+            () => setFileActive(false),
+            FILE_ACTIVITY_WINDOW_MS,
+          );
+        }
+      };
+    }
+    return () => {
+      cancelled = true;
+      source?.close();
+      if (fileTimerRef.current !== null) window.clearTimeout(fileTimerRef.current);
+    };
+  }, [applyBackendState]);
+
+  // Debounced draft autosave (skips until the draft actually diverges).
+  useEffect(() => {
+    const serialized = JSON.stringify(draft);
+    if (serialized === lastSavedRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      lastSavedRef.current = serialized;
+      fetch(REVIEW_DRAFT_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: serialized,
+      }).catch(() => {
+        lastSavedRef.current = '';
+      });
+    }, REVIEW_AUTOSAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
+
+  // Agent lock: while working, review exits cleanly (draft preserved).
+  // Render-phase adjustment (React's documented prop→state sync pattern).
+  const agentLocked = reviewState.locked || reviewState.status === 'working';
+  if (agentLocked !== prevAgentLocked) {
+    setPrevAgentLocked(agentLocked);
+    if (agentLocked && reviewActive) setReviewActive(false);
+  }
+
+  /** Commits a structural draft change with one undo step. */
+  const commitDraft = useCallback((updater: (draft: ReviewDraft) => ReviewDraft): void => {
+    const prev = draftRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    pastRef.current = [...pastRef.current.slice(-(MAX_HISTORY_DEPTH - 1)), prev];
+    futureRef.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
+    const stamped: ReviewDraft = { ...next, updatedAt: new Date().toISOString() };
+    draftRef.current = stamped;
+    setDraft(stamped);
+  }, []);
+
+  const undoReview = useCallback((): void => {
+    const past = pastRef.current;
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    if (prev === undefined) return;
+    pastRef.current = past.slice(0, -1);
+    futureRef.current = [...futureRef.current, draftRef.current];
+    setCanUndo(pastRef.current.length > 0);
+    setCanRedo(true);
+    draftRef.current = prev;
+    setDraft(prev);
+  }, []);
+
+  const redoReview = useCallback((): void => {
+    const future = futureRef.current;
+    if (future.length === 0) return;
+    const next = future[future.length - 1];
+    if (next === undefined) return;
+    futureRef.current = future.slice(0, -1);
+    pastRef.current = [...pastRef.current, draftRef.current];
+    setCanRedo(futureRef.current.length > 0);
+    setCanUndo(true);
+    draftRef.current = next;
+    setDraft(next);
+  }, []);
+
+  const addEdit = useCallback(
+    (edit: LayoutEdit): void => commitDraft((d) => ({ ...d, edits: [...d.edits, edit] })),
+    [commitDraft],
+  );
+  const updateEdit = useCallback(
+    (edit: LayoutEdit): void =>
+      commitDraft((d) => ({
+        ...d,
+        edits: d.edits.map((e) => (e.id === edit.id ? edit : e)),
+      })),
+    [commitDraft],
+  );
+  const removeEdit = useCallback(
+    (id: string): void => commitDraft((d) => ({ ...d, edits: d.edits.filter((e) => e.id !== id) })),
+    [commitDraft],
+  );
+  const addDelete = useCallback(
+    (del: DeleteMark): void => commitDraft((d) => ({ ...d, deletes: [...d.deletes, del] })),
+    [commitDraft],
+  );
+  const removeDelete = useCallback(
+    (id: string): void =>
+      commitDraft((d) => ({ ...d, deletes: d.deletes.filter((x) => x.id !== id) })),
+    [commitDraft],
+  );
+  const addPin = useCallback(
+    (pin: ReviewPin): void => commitDraft((d) => ({ ...d, pins: [...d.pins, pin] })),
+    [commitDraft],
+  );
+  const updatePin = useCallback(
+    (pin: ReviewPin): void =>
+      commitDraft((d) => ({
+        ...d,
+        pins: d.pins.map((p) => (p.id === pin.id ? pin : p)),
+      })),
+    [commitDraft],
+  );
+  const removePin = useCallback(
+    (id: string): void => commitDraft((d) => ({ ...d, pins: d.pins.filter((p) => p.id !== id) })),
+    [commitDraft],
+  );
+  const resetAllReview = useCallback((): void => {
+    commitDraft((d) =>
+      d.edits.length === 0 && d.deletes.length === 0 && d.pins.length === 0
+        ? d
+        : { ...d, edits: [], deletes: [], pins: [] },
+    );
+    setSelected(null);
+  }, [commitDraft]);
+
+  /** Round-note edits autosave but do not flood the undo stack. */
+  const changeGeneralNote = useCallback((note: string): void => {
+    const prev = draftRef.current;
+    if (prev.generalNote === note) return;
+    const next: ReviewDraft = {
+      ...prev,
+      generalNote: note,
+      updatedAt: new Date().toISOString(),
+    };
+    draftRef.current = next;
+    setDraft(next);
+  }, []);
+
+  /** Shared selection setter that ignores no-op reselections (loop guard). */
+  const handleSelect = useCallback((selection: ReviewSelection): void => {
+    setSelected((prev) =>
+      prev?.kind === selection?.kind && prev?.id === selection?.id ? prev : selection,
+    );
+  }, []);
+
+  /** Navigates the iframe (SPA pushState when possible, else reload). */
+  const navigateIframeTo = useCallback((route: string): void => {
+    const frame = iframeRef.current;
+    const target = iframeSrcFor(route);
+    try {
+      const frameWindow = frame?.contentWindow;
+      if (frameWindow !== null && frameWindow !== undefined) {
+        frameWindow.history.pushState(null, '', target);
+        const popStateCtor = (frameWindow as unknown as { PopStateEvent?: typeof PopStateEvent })
+          .PopStateEvent;
+        const popstate =
+          popStateCtor !== undefined ? new popStateCtor('popstate') : new PopStateEvent('popstate');
+        frameWindow.dispatchEvent(popstate);
+        return;
+      }
+    } catch {
+      /* mid-navigation: fall through to a full load */
+    }
+    try {
+      if (frame?.contentWindow) frame.contentWindow.location.href = target;
+      else if (frame !== null) frame.src = target;
+    } catch {
+      if (frame !== null) frame.src = target;
+    }
+  }, []);
+
+  const unlockReview = useCallback((): void => {
+    fetch(REVIEW_UNLOCK_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: unknown) => {
+        const state = (data as { state?: ReviewState } | null)?.state;
+        if (state !== undefined) setReviewState(state);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const copyAgentPrompt = useCallback((): void => {
+    if (agentPrompt === null) return;
+    const clipboard = navigator.clipboard;
+    if (clipboard === undefined) return;
+    clipboard
+      .writeText(agentPrompt)
+      .then(() => setPromptCopied(true))
+      .catch(() => setPromptCopied(false));
+  }, [agentPrompt]);
+
+  const toggleReviewActive = useCallback((): void => {
+    setReviewActive((current) => {
+      if (!current) {
+        setDrawerTab('review');
+        setDrawerOpen(true);
+      }
+      return !current;
+    });
+  }, []);
+
   const onIframeLoad = useCallback((): void => {
     attachThemeObserver();
     syncFromIframe();
@@ -437,6 +760,43 @@ export function DevPhoneShell(): ReactElement {
             <span className="bm-devphone-dot" aria-hidden="true" />
             {healthy ? 'Live' : 'Reconnecting…'}
           </span>
+          {reviewState.status === 'working' ? (
+            <>
+              <span
+                className="bm-devphone-agent is-working"
+                role="status"
+                title={reviewState.summary !== '' ? reviewState.summary : 'Agent working'}
+              >
+                <span className="bm-devphone-dot" aria-hidden="true" />
+                Agent working…
+              </span>
+              <button type="button" className="bm-devphone-btn" onClick={unlockReview}>
+                Unlock
+              </button>
+            </>
+          ) : reviewState.status === 'ready' ? (
+            <span className="bm-devphone-agent is-ready" role="status">
+              Ready · Round {reviewState.round}
+            </span>
+          ) : reviewState.status === 'changes_requested' ? (
+            <span className="bm-devphone-agent is-changes" role="status">
+              Changes requested · Round {reviewState.round}
+            </span>
+          ) : reviewState.status === 'approved' ? (
+            <span className="bm-devphone-agent is-ready" role="status">
+              Approved · Round {reviewState.round}
+            </span>
+          ) : (
+            <span className="bm-devphone-agent is-idle" role="status">
+              Idle
+            </span>
+          )}
+          {fileActive ? (
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              Updating…
+            </span>
+          ) : null}
           <span className="bm-devphone-route" title={routePath}>
             {routePath}
           </span>
@@ -465,6 +825,34 @@ export function DevPhoneShell(): ReactElement {
           <button type="button" className="bm-devphone-btn" onClick={openRawView}>
             Raw view
           </button>
+          <button
+            type="button"
+            className={`bm-devphone-btn bm-devphone-review-btn${reviewActive ? ' is-active' : ''}${reviewState.status === 'ready' && !reviewActive ? ' is-ready' : ''}`}
+            aria-pressed={reviewActive}
+            disabled={reviewState.locked}
+            title={
+              reviewState.locked ? 'Locked while AI agent is editing UI' : 'Review & edit the UI'
+            }
+            onClick={toggleReviewActive}
+          >
+            Review &amp; Edit
+          </button>
+          <button
+            type="button"
+            className="bm-devphone-btn"
+            aria-pressed={drawerOpen && drawerTab === 'history'}
+            onClick={() => {
+              if (drawerOpen && drawerTab === 'history') {
+                setDrawerOpen(false);
+              } else {
+                setDrawerTab('history');
+                setDrawerOpen(true);
+              }
+            }}
+          >
+            History
+            {rounds.length > 0 ? <span className="bm-devphone-count">{rounds.length}</span> : null}
+          </button>
           {signInMessage !== null ? (
             <span
               className={`bm-devphone-feedback is-${signInState}`}
@@ -476,47 +864,171 @@ export function DevPhoneShell(): ReactElement {
           ) : null}
         </div>
       </div>
-      <main className="bm-devphone-stage" ref={stageRef}>
-        <div
-          className="bm-devphone-scalebox"
-          style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
-        >
-          <div className="bm-devphone-phone" style={{ transform: `scale(${scale})` }}>
-            <span className="bm-devphone-hw bm-devphone-hw-action" aria-hidden="true" />
-            <span className="bm-devphone-hw bm-devphone-hw-vol-up" aria-hidden="true" />
-            <span className="bm-devphone-hw bm-devphone-hw-vol-down" aria-hidden="true" />
-            <span className="bm-devphone-hw bm-devphone-hw-power" aria-hidden="true" />
-            <span className="bm-devphone-hw bm-devphone-hw-camera" aria-hidden="true" />
-            <div className="bm-devphone-frame">
-              <div className="bm-devphone-bezel">
-                <div className="bm-devphone-screen">
-                  <iframe
-                    ref={iframeRef}
-                    className="bm-devphone-iframe"
-                    src={iframeSrc}
-                    title="BiteMap — iPhone 17 Pro preview"
-                    width={SCREEN_WIDTH}
-                    height={SCREEN_HEIGHT}
-                    onLoad={onIframeLoad}
-                  />
-                  <div className="bm-devphone-island" aria-hidden="true">
-                    <span className="bm-devphone-lens" />
+      {reviewActive ? (
+        <div className="bm-devphone-toolbar bm-devphone-subbar-row">
+          <div
+            className="bm-devphone-pill bm-devphone-subbar"
+            role="toolbar"
+            aria-label="Review tools"
+          >
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              aria-pressed={reviewMode === 'use'}
+              onClick={() => setReviewMode('use')}
+            >
+              Use <span className="bm-devphone-kbd">(U)</span>
+            </button>
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              aria-pressed={reviewMode === 'edit'}
+              onClick={() => setReviewMode('edit')}
+            >
+              Edit <span className="bm-devphone-kbd">(E)</span>
+            </button>
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              aria-pressed={reviewMode === 'pin'}
+              onClick={() => setReviewMode('pin')}
+            >
+              Pin <span className="bm-devphone-kbd">(P)</span>
+            </button>
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              disabled={!canUndo}
+              onClick={undoReview}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              disabled={!canRedo}
+              onClick={redoReview}
+            >
+              Redo
+            </button>
+            <button type="button" className="bm-devphone-btn" onClick={resetAllReview}>
+              Reset All
+            </button>
+            {agentPrompt !== null ? (
+              <button type="button" className="bm-devphone-btn is-accent" onClick={copyAgentPrompt}>
+                {promptCopied ? 'Copied ✓' : 'Copy Prompt'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="bm-devphone-btn"
+              aria-pressed={drawerOpen && drawerTab === 'review'}
+              onClick={() => {
+                if (drawerOpen && drawerTab === 'review') {
+                  setDrawerOpen(false);
+                } else {
+                  setDrawerTab('review');
+                  setDrawerOpen(true);
+                }
+              }}
+            >
+              Review Panel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="bm-devphone-workspace">
+        <main className="bm-devphone-stage" ref={stageRef}>
+          <div
+            className="bm-devphone-scalebox"
+            style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+          >
+            <div className="bm-devphone-phone" style={{ transform: `scale(${scale})` }}>
+              <span className="bm-devphone-hw bm-devphone-hw-action" aria-hidden="true" />
+              <span className="bm-devphone-hw bm-devphone-hw-vol-up" aria-hidden="true" />
+              <span className="bm-devphone-hw bm-devphone-hw-vol-down" aria-hidden="true" />
+              <span className="bm-devphone-hw bm-devphone-hw-power" aria-hidden="true" />
+              <span className="bm-devphone-hw bm-devphone-hw-camera" aria-hidden="true" />
+              <div className="bm-devphone-frame">
+                <div className="bm-devphone-bezel">
+                  <div className="bm-devphone-screen">
+                    <iframe
+                      ref={iframeRef}
+                      className="bm-devphone-iframe"
+                      src={iframeSrc}
+                      title="BiteMap — iPhone 17 Pro preview"
+                      width={SCREEN_WIDTH}
+                      height={SCREEN_HEIGHT}
+                      onLoad={onIframeLoad}
+                    />
+                    <IframeReviewOverlay
+                      iframeRef={iframeRef}
+                      scale={scale}
+                      reviewActive={reviewActive}
+                      mode={reviewMode}
+                      onModeChange={setReviewMode}
+                      routePath={routePath}
+                      theme={theme}
+                      edits={draft.edits}
+                      deletes={draft.deletes}
+                      pins={draft.pins}
+                      selected={selected}
+                      onSelect={handleSelect}
+                      onAddEdit={addEdit}
+                      onUpdateEdit={updateEdit}
+                      onRemoveEdit={removeEdit}
+                      onAddDelete={addDelete}
+                      onRemoveDelete={removeDelete}
+                      onAddPin={addPin}
+                      onUpdatePin={updatePin}
+                      onRemovePin={removePin}
+                      onUndo={undoReview}
+                      onRedo={redoReview}
+                    />
+                    <div className="bm-devphone-island" aria-hidden="true">
+                      <span className="bm-devphone-lens" />
+                    </div>
+                    <div className="bm-devphone-statusbar" aria-hidden="true">
+                      <span className="bm-devphone-clock">{clockLabel}</span>
+                      <span className="bm-devphone-status-icons">
+                        <CellularIcon />
+                        <WifiIcon />
+                        <BatteryIcon />
+                      </span>
+                    </div>
+                    <div className="bm-devphone-home-indicator" aria-hidden="true" />
                   </div>
-                  <div className="bm-devphone-statusbar" aria-hidden="true">
-                    <span className="bm-devphone-clock">{clockLabel}</span>
-                    <span className="bm-devphone-status-icons">
-                      <CellularIcon />
-                      <WifiIcon />
-                      <BatteryIcon />
-                    </span>
-                  </div>
-                  <div className="bm-devphone-home-indicator" aria-hidden="true" />
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </main>
+        </main>
+        {drawerOpen ? (
+          <ReviewDrawer
+            tab={drawerTab}
+            onTabChange={setDrawerTab}
+            onClose={() => setDrawerOpen(false)}
+            draft={draft}
+            rounds={rounds}
+            git={gitInfo}
+            theme={theme}
+            currentRoute={routePath}
+            selected={selected}
+            onSelect={handleSelect}
+            onNavigate={navigateIframeTo}
+            onGeneralNoteChange={changeGeneralNote}
+            onUpdatePin={updatePin}
+            onRemovePin={removePin}
+            onRemoveEdit={removeEdit}
+            onRemoveDelete={removeDelete}
+            onAfterRevert={reloadIframe}
+            onAgentPrompt={(prompt) => {
+              setAgentPrompt(prompt);
+              setPromptCopied(false);
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

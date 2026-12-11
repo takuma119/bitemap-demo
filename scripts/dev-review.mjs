@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+/**
+ * Portable CLI for the dev-only UI review loop (`pnpm review ...`).
+ *
+ * Commands: start / ready / wait / status / read / history / revert /
+ * unlock / help. The repo root is the current working directory (or
+ * `$DEV_REVIEW_ROOT` when set); review state lives in
+ * `<repoRoot>/.dev-review/`. All logic lives in `dev-review-core.mjs`.
+ * Execution is guarded to direct `node scripts/dev-review.mjs` runs.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  buildAgentPrompt,
+  getGitInfo,
+  getReviewDir,
+  readRounds,
+  readState,
+  readyRound,
+  revertToRound,
+  startRound,
+  unlockReview,
+} from './dev-review-core.mjs';
+
+const HELP = `BiteMap dev UI review loop
+
+Usage: pnpm review <command> [args]
+
+Commands:
+  start "<summary>" [--agent <name>]        Begin a working round (locks the UI for editing)
+  ready "<summary>" [--agent <name>]        Checkpoint-commit and mark the round ready for review
+      [--no-commit] [--screenshot]          --no-commit: local-only review, no commit (main-safe)
+  wait [--timeout <seconds>]                Block until feedback is submitted or the round is approved
+  status [--json]                           Show current round status
+  read [round] [--json]                     Print feedback.md (or feedback.json) for a round
+  history [--json]                          List all rounds
+  revert <round>                            Restore an earlier round as a new checkpoint commit
+  unlock                                  Unlock a working round without committing
+  help                                      Show this help
+
+State lives in .dev-review/ (gitignored). Run from the repo root.`;
+
+function repoRoot() {
+  const override = process.env.DEV_REVIEW_ROOT?.trim();
+  return override ? path.resolve(override) : process.cwd();
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {
+    json: false,
+    noCommit: false,
+    screenshot: false,
+    agent: undefined,
+    timeout: undefined,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--json') {
+      flags.json = true;
+    } else if (arg === '--no-commit') {
+      flags.noCommit = true;
+    } else if (arg === '--screenshot') {
+      flags.screenshot = true;
+    } else if (arg === '--agent') {
+      i += 1;
+      flags.agent = argv[i];
+    } else if (arg.startsWith('--agent=')) {
+      flags.agent = arg.slice('--agent='.length);
+    } else if (arg === '--timeout') {
+      i += 1;
+      flags.timeout = argv[i];
+    } else if (arg.startsWith('--timeout=')) {
+      flags.timeout = arg.slice('--timeout='.length);
+    } else if (arg.startsWith('--')) {
+      throw new Error(`Unknown flag ${arg}. Run \`pnpm review help\` for usage.`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  return { positional, flags };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function shortSha(sha) {
+  return typeof sha === 'string' && sha !== '' ? sha.slice(0, 7) : '(no commit)';
+}
+
+async function cmdWait(root, flags) {
+  const parsed = flags.timeout === undefined ? 3600 : Number(flags.timeout);
+  const timeoutSeconds = Number.isFinite(parsed) && parsed >= 0 ? parsed : 3600;
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  for (;;) {
+    const state = readState(root);
+    if (state.status === 'changes_requested' || state.status === 'approved') {
+      const rounds = readRounds(root);
+      const record = rounds.find((entry) => entry.round === state.round);
+      if (state.status === 'approved') {
+        const prPath =
+          record?.prSummaryPath ?? `.dev-review/rounds/round-${state.round}/pr-summary.md`;
+        console.log(`Round ${state.round} approved.`);
+        console.log(`PR summary: ${prPath}`);
+      } else {
+        const feedbackPath =
+          record?.feedbackMdPath ?? `.dev-review/rounds/round-${state.round}/feedback.md`;
+        const prompt = buildAgentPrompt({
+          round: state.round,
+          feedbackMdPath: feedbackPath,
+          feedbackJsonPath:
+            record?.feedbackJsonPath ?? `.dev-review/rounds/round-${state.round}/feedback.json`,
+          summaryCounts: undefined,
+        });
+        console.log(`Feedback ready for round ${state.round}.`);
+        console.log(`Read: ${feedbackPath}`);
+        console.log(prompt);
+      }
+      return 0;
+    }
+    if (Date.now() >= deadline) {
+      console.error(
+        `Timed out after ${timeoutSeconds}s waiting for review feedback (status: ${state.status}). ` +
+          'Submit feedback from the dev phone or approve the round, then run `pnpm review wait` again.',
+      );
+      return 2;
+    }
+    await sleep(500);
+  }
+}
+
+function cmdStatus(root, flags) {
+  const state = readState(root);
+  if (flags.json) {
+    console.log(
+      JSON.stringify({ state, rounds: readRounds(root), git: getGitInfo(root) }, null, 2),
+    );
+    return 0;
+  }
+  console.log(`Round:    ${state.round}`);
+  console.log(`Status:   ${state.status}`);
+  console.log(`Locked:   ${state.locked}`);
+  console.log(`Branch:   ${state.branch ?? '(detached)'}`);
+  console.log(`Head:     ${shortSha(state.headSha)}`);
+  if (state.agent) console.log(`Agent:    ${state.agent}`);
+  if (state.summary) console.log(`Summary:  ${state.summary}`);
+  if (state.approvedRound !== null) console.log(`Approved: round ${state.approvedRound}`);
+  return 0;
+}
+
+function cmdRead(root, positional, flags) {
+  const state = readState(root);
+  const rounds = readRounds(root);
+  const requested = positional.length > 0 ? Number(positional[0]) : undefined;
+  const roundNum = requested ?? (rounds.length > 0 ? rounds.at(-1).round : state.round);
+  if (!roundNum || roundNum <= 0) {
+    console.error('No review rounds yet. Run `pnpm review start "<summary>"` first.');
+    return 1;
+  }
+  const dir = path.join(getReviewDir(root), 'rounds', `round-${roundNum}`);
+  if (flags.json) {
+    const jsonPath = path.join(dir, 'feedback.json');
+    if (!existsSync(jsonPath)) {
+      console.error(`No feedback.json for round ${roundNum}.`);
+      return 1;
+    }
+    console.log(readFileSync(jsonPath, 'utf8').trimEnd());
+    return 0;
+  }
+  const mdPath = path.join(dir, 'feedback.md');
+  if (existsSync(mdPath)) {
+    console.log(readFileSync(mdPath, 'utf8').trimEnd());
+    return 0;
+  }
+  const prPath = path.join(dir, 'pr-summary.md');
+  if (existsSync(prPath)) {
+    console.log(readFileSync(prPath, 'utf8').trimEnd());
+    return 0;
+  }
+  const record = rounds.find((entry) => entry.round === roundNum);
+  if (!record) {
+    console.error(`Round ${roundNum} not found. Run \`pnpm review history\` to list rounds.`);
+    return 1;
+  }
+  console.error(
+    `Round ${roundNum} has no feedback yet (status: ${record.status}). ` +
+      'Review it in the dev phone and submit feedback first.',
+  );
+  return 1;
+}
+
+function cmdHistory(root, flags) {
+  const rounds = readRounds(root);
+  if (flags.json) {
+    console.log(JSON.stringify(rounds, null, 2));
+    return 0;
+  }
+  if (rounds.length === 0) {
+    console.log('No review rounds yet.');
+    return 0;
+  }
+  const header = ['ROUND', 'STATUS', 'COMMIT', 'SUMMARY'];
+  const rows = rounds.map((record) => [
+    String(record.round),
+    record.status,
+    shortSha(record.commitSha),
+    record.summary || '',
+  ]);
+  const widths = header.map((title, idx) =>
+    Math.max(title.length, ...rows.map((row) => row[idx].length)),
+  );
+  const formatRow = (cols) =>
+    cols
+      .map((col, idx) => col.padEnd(widths[idx]))
+      .join('  ')
+      .trimEnd();
+  console.log(formatRow(header));
+  for (const row of rows) console.log(formatRow(row));
+  return 0;
+}
+
+async function main(argv) {
+  const [command, ...rest] = argv;
+  if (command === undefined || command === 'help' || command === '--help' || command === '-h') {
+    console.log(HELP);
+    return command === undefined ? 2 : 0;
+  }
+
+  const root = repoRoot();
+  const { positional, flags } = parseArgs(rest);
+  const summary = positional.join(' ').trim();
+
+  switch (command) {
+    case 'start': {
+      const options = { summary };
+      if (flags.agent !== undefined) options.agent = flags.agent;
+      const { state } = startRound(root, options);
+      console.log(
+        `Round ${state.round} started (working, locked). Agent: ${state.agent ?? 'ai-agent'}`,
+      );
+      if (state.summary) console.log(`Summary: ${state.summary}`);
+      console.log('Edit the UI, then run `pnpm review ready "<summary>"`.');
+      return 0;
+    }
+    case 'ready': {
+      const result = readyRound(root, {
+        summary,
+        agent: flags.agent ?? null,
+        noCommit: flags.noCommit,
+      });
+      console.log(
+        `Round ${result.round.round} ready (${shortSha(result.round.commitSha)}) on ${result.git.branch ?? '(detached HEAD)'}.`,
+      );
+      if (result.round.filesChanged.length > 0) {
+        console.log(`Files changed: ${result.round.filesChanged.join(', ')}`);
+      }
+      console.log('Open the dev phone to review, then `pnpm review wait` for feedback.');
+      return 0;
+    }
+    case 'wait':
+      return cmdWait(root, flags);
+    case 'status':
+      return cmdStatus(root, flags);
+    case 'read':
+      return cmdRead(root, positional, flags);
+    case 'history':
+      return cmdHistory(root, flags);
+    case 'revert': {
+      const target = Number(positional[0]);
+      if (!Number.isFinite(target)) {
+        console.error('Usage: pnpm review revert <round>');
+        return 2;
+      }
+      const result = revertToRound(root, target);
+      console.log(
+        `Reverted to round ${target} as new round ${result.newRound} (${shortSha(result.commitSha)}).`,
+      );
+      return 0;
+    }
+    case 'unlock': {
+      const { state } = unlockReview(root);
+      console.log(`Round ${state.round} unlocked (status: ${state.status}).`);
+      return 0;
+    }
+    default:
+      console.error(`Unknown command ${command}.`);
+      console.error(HELP);
+      return 2;
+  }
+}
+
+const isMain =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (error) => {
+      console.error(error?.message ?? String(error));
+      process.exit(1);
+    },
+  );
+}
