@@ -4,6 +4,7 @@
  * deduped via persisted `table:<day>:<slot>:<i>` job rows.
  */
 import {
+  CUISINE_KEYS,
   MINUTE_MS,
   MOCK_MOVE_START_HOUR,
   MOCK_OPEN_TABLES_MAX,
@@ -17,6 +18,7 @@ import {
   taipeiDayStart,
   taipeiMinute,
   type Clock,
+  type CuisineKey,
   type MockIntentSlot,
 } from '@bitemap/shared';
 
@@ -98,6 +100,18 @@ export async function topUpOpenTables(deps: OpenTableDeps): Promise<void> {
     .filter((id) => id !== '');
   if (spotIds.length === 0) return;
 
+  const placeRows = h.sqlite.prepare('SELECT id, category FROM places ORDER BY id').all() as DbRow[];
+  const places = placeRows
+    .map((r) => ({
+      id: typeof r['id'] === 'string' ? r['id'] : '',
+      category: typeof r['category'] === 'string' ? r['category'] : '',
+    }))
+    .filter(
+      (p) => p.id !== '' && (CUISINE_KEYS as readonly string[]).includes(p.category),
+    );
+  const usedPlaceIds = new Set<string>();
+  const usedCategories = new Set<string>();
+
   const activeHosts = new Set(
     (
       h.sqlite
@@ -110,6 +124,7 @@ export async function topUpOpenTables(deps: OpenTableDeps): Promise<void> {
   );
 
   const steps = Math.floor((maxAt - minAt) / GRID_MS) + 1;
+  const stepsPerTable = Math.max(1, Math.floor(steps / target));
 
   for (let i = 0; i < target; i += 1) {
     const key = `table:${day}:${slot}:${i}`;
@@ -121,7 +136,31 @@ export async function topUpOpenTables(deps: OpenTableDeps): Promise<void> {
 
     const hostId = eligibleHosts[Math.floor(rng() * eligibleHosts.length)]!;
     const spotId = spotIds[Math.floor(rng() * spotIds.length)]!;
-    const meetAt = minAt + Math.floor(rng() * steps) * GRID_MS;
+
+    // Pick a distinct real place, preferring a category not yet used in this
+    // loop so consecutive demo tables show different cuisines.
+    let pickedPlace: { id: string; category: string } | null = null;
+    if (places.length > 0) {
+      const unused = places.filter((p) => !usedPlaceIds.has(p.id));
+      const freshCategory = unused.filter((p) => !usedCategories.has(p.category));
+      const pool = freshCategory.length > 0 ? freshCategory : unused.length > 0 ? unused : places;
+      pickedPlace = pool[Math.floor(rng() * pool.length)]!;
+      usedPlaceIds.add(pickedPlace.id);
+      usedCategories.add(pickedPlace.category);
+    }
+    const foodKeyCategory =
+      pickedPlace !== null && (CUISINE_KEYS as readonly string[]).includes(pickedPlace.category)
+        ? (pickedPlace.category as CuisineKey)
+        : null;
+    const useFixedPlace = pickedPlace !== null && i % 3 !== 2;
+
+    // Spread meet times across the slot: partition the available steps
+    // across the target tables so they do not land on the same meetAt.
+    const meetStep =
+      steps >= target
+        ? i * stepsPerTable + Math.floor(rng() * stepsPerTable)
+        : Math.floor(rng() * steps);
+    const meetAt = minAt + meetStep * GRID_MS;
     const capacity = 4 + Math.floor(rng() * 3); // 4..6
     const approvalRequired = rng() < 0.5;
     const extraGuests = Math.floor(rng() * 3); // 0..2 → total 1..3
@@ -130,8 +169,9 @@ export async function topUpOpenTables(deps: OpenTableDeps): Promise<void> {
       const created = await callerFor(hostId).meals.create({
         meetAt,
         meet: { spotId },
-        mode: 'swipe',
-        foodKeys: [],
+        mode: useFixedPlace ? 'fixed' : 'swipe',
+        ...(useFixedPlace && pickedPlace !== null ? { placeId: pickedPlace.id } : {}),
+        foodKeys: foodKeyCategory !== null ? [foodKeyCategory] : [],
         inviteUserIds: [],
         openToNearby: true,
         approvalRequired,

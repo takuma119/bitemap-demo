@@ -12,14 +12,15 @@ import {
   type MealTableSummary,
 } from '@bitemap/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
-import { Button, Creature, Icon, Page, Row, Tag, Tip, foodIconUrl } from '../../ui';
+import { Button, Creature, Icon, Page, Row, Tip, foodIconUrl } from '../../ui';
 import { chatClock } from './time';
 
 type MealSlot = 'breakfast' | 'brunch' | 'lunch' | 'afternoon_tea' | 'dinner';
@@ -130,6 +131,38 @@ function asAccKey(value: string | null | undefined): AccKey | null {
     : null;
 }
 
+const CUISINE_KEY_SET = new Set<string>(CUISINES.map((entry) => entry.key));
+
+function asCuisineKey(value: string | null | undefined): CuisineKey | null {
+  return typeof value === 'string' && CUISINE_KEY_SET.has(value) ? (value as CuisineKey) : null;
+}
+
+function resolveTicketFoodKey(params: {
+  placeCategory?: string | null;
+  cuisines?: readonly string[];
+  foodKeys?: readonly string[];
+  placeName?: string | null;
+  title?: string;
+  meetAt: number;
+}): CuisineKey {
+  const byPlaceCat = asCuisineKey(params.placeCategory);
+  if (byPlaceCat !== null) return byPlaceCat;
+  for (const c of params.cuisines ?? []) {
+    const valid = asCuisineKey(c);
+    if (valid !== null) return valid;
+  }
+  for (const fk of params.foodKeys ?? []) {
+    const valid = asCuisineKey(fk);
+    if (valid !== null) return valid;
+  }
+  const text = `${params.placeName ?? ''} ${params.title ?? ''}`;
+  for (const entry of CUISINES) {
+    if (text.includes(entry.zh)) return entry.key;
+  }
+  const slot = inferMealSlot(params.meetAt, params.title);
+  return asCuisineKey(MEAL_SLOT_META[slot].foodKey) ?? CUISINES[0]!.key;
+}
+
 interface TableSeatAvatar {
   species: MealTableSummary['host']['species'];
   colour: MealTableSummary['host']['colour'];
@@ -142,44 +175,252 @@ function foodZh(key: string): string {
   return CUISINES.find((cuisine) => cuisine.key === key)?.zh ?? key;
 }
 
-function mealDateTime(at: number): string {
+function mealTimeOnly(at: number): string {
   return new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei',
-    month: '2-digit',
-    day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
   }).format(at);
 }
 
+function mealDateOnly(at: number): string {
+  return new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(at);
+}
+
+const TAIPEI_WEEKDAYS_ZH = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+function taipeiYmd(at: number): { y: number; m: number; d: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(at);
+  let y = 0;
+  let m = 1;
+  let d = 1;
+  for (const part of parts) {
+    if (part.type === 'year') y = Number(part.value);
+    if (part.type === 'month') m = Number(part.value);
+    if (part.type === 'day') d = Number(part.value);
+  }
+  return { y, m, d };
+}
+
+function mealStubDate(at: number, nowMs?: number): { rel?: string; md: string } {
+  const now = nowMs ?? (Number(import.meta.env.VITE_FIXED_NOW_MS) || Date.now());
+  const md = mealDateOnly(at);
+  const target = taipeiYmd(at);
+  const today = taipeiYmd(now);
+  const diffDays = Math.round(
+    (Date.UTC(target.y, target.m - 1, target.d) - Date.UTC(today.y, today.m - 1, today.d)) /
+      86_400_000,
+  );
+  if (diffDays === 0) return { rel: '今天', md };
+  if (diffDays === 1) return { rel: '明天', md };
+  const weekday = new Date(Date.UTC(target.y, target.m - 1, target.d)).getUTCDay();
+  return { rel: TAIPEI_WEEKDAYS_ZH[weekday], md };
+}
+
+function TicketCheckIcon() {
+  return (
+    <svg
+      className="bm-ticket-check-ic"
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8Z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+function dateTimeLabel(at: number): string {
+  const date = mealStubDate(at);
+  const time = mealTimeOnly(at);
+  return date.rel !== undefined ? `${date.rel} ${date.md} · ${time}` : `${date.md} · ${time}`;
+}
+
+type SlotFilter = 'all' | 'lunch' | 'afternoon' | 'dinner';
+
+function slotFilterForMeet(meetAt: number, title?: string): Exclude<SlotFilter, 'all'> | null {
+  const slot = inferMealSlot(meetAt, title);
+  if (slot === 'lunch') return 'lunch';
+  if (slot === 'afternoon_tea') return 'afternoon';
+  if (slot === 'dinner') return 'dinner';
+  return null;
+}
+
+function slotDividerLabel(meetAt: number, title?: string): string {
+  const slot = inferMealSlot(meetAt, title);
+  if (slot === 'breakfast') return '早餐時段';
+  if (slot === 'brunch') return '早午餐時段';
+  if (slot === 'lunch') return '午餐時段';
+  if (slot === 'afternoon_tea') return '下午茶';
+  return '晚餐時段';
+}
+
+type VoucherVariant = 'host' | 'joined' | 'public' | 'history';
+
+interface TicketAvatar {
+  key: string;
+  species: MealTableSummary['host']['species'];
+  colour: MealTableSummary['host']['colour'];
+  hat: HatKey | null;
+  acc: AccKey | null;
+}
+
+interface MealVoucherCardProps {
+  variant: VoucherVariant;
+  foodKey: string;
+  primaryTitle: string;
+  placeFacts: string | null;
+  dateTimeText: string;
+  meetLabel: string;
+  hostLine: string | null;
+  avatars: TicketAvatar[];
+  overflowCount: number;
+  emptySeatsToShow: number;
+  memberSummary: string;
+  memberAriaLabel: string;
+  undecided: boolean;
+  pendingRequests?: number;
+  stampState?: string | null;
+  spotsLeft?: number;
+  requested?: boolean;
+  onOpen: () => void;
+}
+
+function MealVoucherCard(props: MealVoucherCardProps) {
+  const {
+    variant,
+    foodKey,
+    primaryTitle,
+    placeFacts,
+    dateTimeText,
+    meetLabel,
+    hostLine,
+    avatars,
+    overflowCount,
+    emptySeatsToShow,
+    memberSummary,
+    memberAriaLabel,
+    undecided,
+    pendingRequests = 0,
+    stampState = null,
+    spotsLeft = 0,
+    requested = false,
+    onOpen,
+  } = props;
+  const ctaLabel =
+    variant === 'host'
+      ? '管理飯局'
+      : variant === 'joined'
+        ? '進入飯局'
+        : variant === 'public'
+          ? requested
+            ? '已申請'
+            : '領券入座'
+          : '查看飯局';
+  const ctaClass = variant === 'public' && requested ? 'bm-voucher-cta is-muted' : 'bm-voucher-cta';
+  return (
+    <button type="button" className={`bm-voucher is-${variant}`} onClick={onOpen}>
+      <span className="bm-voucher-main">
+        <span className="bm-voucher-top">
+          <span className="bm-voucher-head">
+            <b className={undecided ? 'bm-voucher-title is-undecided' : 'bm-voucher-title'}>
+              {primaryTitle}
+            </b>
+            {placeFacts ? <span className="bm-voucher-facts">{placeFacts}</span> : null}
+          </span>
+          <span className="bm-voucher-food" aria-hidden="true">
+            <img className="fi" src={foodIconUrl(foodKey)} alt="" draggable={false} />
+          </span>
+        </span>
+        <span className="bm-voucher-meta">
+          <span className="bm-voucher-datetime">
+            <Icon name="calendar" className="ic-s" />
+            <span>{dateTimeText}</span>
+          </span>
+          <span className="bm-voucher-loc">
+            <Icon name="pin" className="ic-s bm-voucher-pin" />
+            <span>集合地點：{meetLabel}</span>
+          </span>
+          {hostLine ? <span className="bm-voucher-host">{hostLine}</span> : null}
+        </span>
+        <span className="bm-voucher-seats" aria-label={memberAriaLabel}>
+          <span className="bm-voucher-seat-row">
+            {avatars.slice(0, 3).map((av) => (
+              <span key={av.key} className="bm-seat-filled">
+                <Creature
+                  species={av.species}
+                  colour={av.colour}
+                  hat={av.hat ?? null}
+                  acc={av.acc ?? null}
+                  size={22}
+                />
+              </span>
+            ))}
+            {overflowCount > 0 ? <span className="bm-voucher-more">+{overflowCount}</span> : null}
+            {emptySeatsToShow > 0
+              ? Array.from({ length: emptySeatsToShow }).map((_, i) => (
+                  <span key={`empty-${i}`} className="bm-seat-empty" aria-hidden="true">
+                    +
+                  </span>
+                ))
+              : null}
+          </span>
+          <span className="bm-voucher-count">{memberSummary}</span>
+        </span>
+      </span>
+      <span className="bm-voucher-stub">
+        {variant === 'host' && pendingRequests > 0 ? (
+          <span className="bm-voucher-req-badge">{pendingRequests} 待審</span>
+        ) : null}
+        {variant === 'host' ? (
+          <span className="bm-voucher-stamp is-host">
+            <TicketCheckIcon />
+            <span>主揪</span>
+            {stampState ? <span>{stampState}</span> : null}
+          </span>
+        ) : variant === 'joined' ? (
+          <span className="bm-voucher-stamp is-joined">
+            <TicketCheckIcon />
+            {stampState ? <span>{stampState}</span> : null}
+          </span>
+        ) : variant === 'public' ? (
+          requested ? (
+            <span className="bm-voucher-quota is-muted">已申請</span>
+          ) : spotsLeft > 0 ? (
+            <span className="bm-voucher-quota">
+              <span className="bm-voucher-quota-dot" aria-hidden="true" />剩 {spotsLeft} 席
+            </span>
+          ) : (
+            <span className="bm-voucher-quota is-muted">已額滿</span>
+          )
+        ) : (
+          <span className="bm-voucher-history-status">{stampState}</span>
+        )}
+        <span className={ctaClass}>{ctaLabel}</span>
+      </span>
+    </button>
+  );
+}
+
 interface MealsHomeState {
   toast?: string;
-}
-
-function MealSlotTile({ slot }: { slot: MealSlot }) {
-  const meta = MEAL_SLOT_META[slot];
-  return (
-    <span
-      className="tile bm-meal-slot-tile"
-      style={{ '--cat': meta.tint } as CSSProperties}
-      aria-hidden="true"
-    >
-      <img className="fi" src={foodIconUrl(meta.foodKey)} alt="" draggable={false} />
-    </span>
-  );
-}
-
-function CuisineTile({ entry }: { entry: (typeof CUISINES)[number] }) {
-  return (
-    <span
-      className="tile bm-meal-slot-tile"
-      style={{ '--cat': `var(${entry.tint})` } as CSSProperties}
-      aria-hidden="true"
-    >
-      <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
-    </span>
-  );
 }
 
 function HomeMealRow({ item, featured = false }: { item: MealListItem; featured?: boolean }) {
@@ -190,7 +431,7 @@ function HomeMealRow({ item, featured = false }: { item: MealListItem; featured?
     enabled: true,
     retry: false,
   });
-  const state =
+  const statusLabel =
     item.state === 'choosing'
       ? '投票中'
       : item.state === 'decided'
@@ -200,111 +441,93 @@ function HomeMealRow({ item, featured = false }: { item: MealListItem; featured?
           : item.state === 'expired'
             ? '已過期'
             : '已取消';
-  const slot = inferMealSlot(item.meetAt, item.title);
-  const isPublic = item.openToNearby ?? detail.data?.openToNearby ?? false;
-  const members = (detail.data?.members ?? []).slice(0, 3);
+  const place = detail.data?.place ?? null;
+  const foodKey = resolveTicketFoodKey({
+    placeCategory: place?.category,
+    foodKeys: detail.data?.foodKeys,
+    placeName: item.placeName ?? place?.name,
+    title: item.title,
+    meetAt: item.meetAt,
+  });
   const optionCount = detail.data?.options.length ?? 0;
-  const placeLabel =
-    item.placeName ?? (optionCount > 0 ? `${optionCount} 家候選投票中` : '見面再決定餐廳');
+  const decidedPlaceName = item.placeName ?? place?.name ?? null;
+  const primaryTitle =
+    decidedPlaceName ??
+    (optionCount > 0 ? (item.title.trim().length > 0 ? item.title : '共同選店') : '見面再決定');
+  const hostMember = detail.data?.members.find((m) => m.role === 'host') ?? null;
+  const hostLabel =
+    detail.data?.me.role === 'host'
+      ? '我發起'
+      : hostMember !== null
+        ? `${hostMember.name} 發起`
+        : null;
+  const placeFactsParts: string[] = [];
+  if (place !== null) {
+    placeFactsParts.push(foodZh(place.category));
+    if (place.priceMin !== null && place.priceMax !== null) {
+      placeFactsParts.push(`$${place.priceMin}–${place.priceMax}`);
+    } else if (place.priceMin !== null) {
+      placeFactsParts.push(`$${place.priceMin}+`);
+    } else if (place.priceMax !== null) {
+      placeFactsParts.push(`$${place.priceMax}`);
+    }
+    if (place.walkMinFromMeet > 0) {
+      placeFactsParts.push(`步行 ${place.walkMinFromMeet} 分`);
+    }
+  } else if (optionCount > 0) {
+    placeFactsParts.push(`${optionCount} 家候選餐廳`);
+    const cuisineKey = detail.data?.foodKeys.find((key) => key !== 'any');
+    if (cuisineKey !== undefined) {
+      placeFactsParts.push(foodZh(cuisineKey));
+    }
+  }
+  const placeFacts = placeFactsParts.length > 0 ? placeFactsParts.join(' · ') : null;
+  const memberList = detail.data?.members ?? [];
+  const avatars: TicketAvatar[] = memberList.slice(0, 3).map((m) => ({
+    key: m.ref,
+    species: m.species,
+    colour: m.colour,
+    hat: m.hat ?? null,
+    acc: m.acc ?? null,
+  }));
+  const overflowCount =
+    detail.data?.members !== undefined && item.joinedCount > 3
+      ? Math.max(0, item.joinedCount - Math.min(3, memberList.length))
+      : 0;
 
+  const myRole = detail.data?.me.role ?? item.myRole;
+  const variant: VoucherVariant = featured ? (myRole === 'host' ? 'host' : 'joined') : 'history';
+  const stampState =
+    item.state === 'choosing'
+      ? '投票中'
+      : item.state === 'decided'
+        ? '已決定'
+        : item.state === 'done'
+          ? variant === 'host'
+            ? '已成局'
+            : variant === 'joined'
+              ? '已入座'
+              : '成局'
+          : statusLabel;
   return (
-    <button
-      type="button"
-      className={featured ? 'row bm-home-meal-card bm-mine-featured' : 'row bm-home-meal-card'}
-      onClick={() => void navigate(`/meal?id=${encodeURIComponent(item.id)}`)}
-    >
-      {featured ? (
-        <span className="bm-mine-ribbon">
-          <span className="bm-mine-badge">
-            <span className="bm-mine-dot" aria-hidden="true" />
-            我的飯局
-          </span>
-          <span className="bm-mine-ribbon-side">
-            {isPublic ? <span className="bm-meal-visibility">公開飯局</span> : null}
-            <Tag
-              variant={
-                item.state === 'choosing'
-                  ? 'coral'
-                  : item.state === 'cancelled'
-                    ? 'solid-coral'
-                    : item.state === 'expired'
-                      ? 'line'
-                      : 'leaf'
-              }
-            >
-              {state}
-            </Tag>
-          </span>
-        </span>
-      ) : null}
-      <span className="bm-home-meal-head">
-        <MealSlotTile slot={slot} />
-        <span className="tx">
-          <b>{item.title}</b>
-          <small className="bm-home-meal-time">
-            <Icon name="calendar" className="ic-s" />
-            {mealDateTime(item.meetAt)}
-          </small>
-        </span>
-        {featured ? null : (
-          <span className="bm-home-meal-head-side">
-            {isPublic ? <span className="bm-meal-visibility">公開飯局</span> : null}
-            <Tag
-              variant={
-                item.state === 'choosing'
-                  ? 'coral'
-                  : item.state === 'cancelled'
-                    ? 'solid-coral'
-                    : item.state === 'expired'
-                      ? 'line'
-                      : 'leaf'
-              }
-            >
-              {state}
-            </Tag>
-          </span>
-        )}
-      </span>
-      <span className="bm-home-meal-meta">
-        <span className="bm-home-meal-meta-row">
-          <span className="bm-home-meal-meta-k">
-            <Icon name="pin" className="ic-s" />
-            集合地點
-          </span>
-          <span className="bm-home-meal-meta-v">{item.meetLabel}</span>
-        </span>
-        <span className="bm-home-meal-meta-row">
-          <span className="bm-home-meal-meta-k">
-            <Icon name="bowl" className="ic-s" />
-            用餐店家
-          </span>
-          <span className="bm-home-meal-meta-v">{placeLabel}</span>
-        </span>
-      </span>
-      <span className="bm-home-meal-foot">
-        <span className="bm-home-meal-members" aria-label={`${item.joinedCount} 位成員`}>
-          {members.length > 0 ? (
-            <span className="bm-avatar-stack">
-              {members.map((member) => (
-                <Creature
-                  key={member.ref}
-                  species={member.species}
-                  colour={member.colour}
-                  hat={member.hat}
-                  acc={member.acc}
-                  size={22}
-                />
-              ))}
-            </span>
-          ) : null}
-          <span>{item.joinedCount} 位成員</span>
-        </span>
-        <span className="bm-home-meal-cta">
-          {featured ? '進入飯局' : '查看飯局'}
-          <Icon name="chev" className="ic-s" />
-        </span>
-      </span>
-    </button>
+    <MealVoucherCard
+      variant={variant}
+      foodKey={foodKey}
+      primaryTitle={primaryTitle}
+      placeFacts={placeFacts}
+      dateTimeText={dateTimeLabel(item.meetAt)}
+      meetLabel={item.meetLabel}
+      hostLine={hostLabel}
+      avatars={avatars}
+      overflowCount={overflowCount}
+      emptySeatsToShow={0}
+      memberSummary={`${item.joinedCount} 人`}
+      memberAriaLabel={`${item.joinedCount} 位成員`}
+      undecided={primaryTitle === '見面再決定'}
+      pendingRequests={detail.data?.requests.length ?? 0}
+      stampState={stampState}
+      onOpen={() => void navigate(`/meal?id=${encodeURIComponent(item.id)}`)}
+    />
   );
 }
 
@@ -320,30 +543,38 @@ function InviteCard({
   const where = invite.placeName ?? invite.meetLabel;
   const note = invite.note === null ? null : `「${invite.note}」`;
   return (
-    <div className="card st st-invite bm-meal-invite">
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+    <div className="card st st-invite bm-meal-invite bm-invite-voucher">
+      <div className="bm-invite-voucher-top">
         <Creature
           species={invite.from.species}
           colour={invite.from.colour}
           hat={invite.from.hat}
           acc={invite.from.acc}
-          size={40}
+          size={24}
         />
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <b style={{ fontSize: 16 }}>{invite.from.name} 邀你</b>
-          <small className="muted">
-            {chatClock(invite.meetAt)} {where}
-            {note === null ? '' : ` · ${note}`}
-          </small>
+        <span>
+          <b>{invite.from.name}</b> 遞給你一張餐券
         </span>
       </div>
-      <div className="b2">
-        <Button variant="ink" sm disabled={pending} onClick={() => onRespond('accept')}>
-          好啊
-        </Button>
-        <Button variant="line" sm disabled={pending} onClick={() => onRespond('decline')}>
-          這次不了
-        </Button>
+      <div className="bm-invite-voucher-body">
+        <span className="bm-invite-voucher-main">
+          <b>{where}</b>
+          <span>{dateTimeLabel(invite.meetAt)}</span>
+          {note === null ? null : <span className="bm-invite-voucher-note">{note}</span>}
+        </span>
+        <span className="bm-invite-voucher-stub">
+          <Button variant="ink" sm disabled={pending} onClick={() => onRespond('accept')}>
+            收下入座
+          </Button>
+          <button
+            type="button"
+            className="bm-invite-decline"
+            disabled={pending}
+            onClick={() => onRespond('decline')}
+          >
+            這次不了
+          </button>
+        </span>
       </div>
     </div>
   );
@@ -351,85 +582,49 @@ function InviteCard({
 
 function JoinableTableCard({ table, onOpen }: { table: MealTableSummary; onOpen: () => void }) {
   const explicitTitle = getTableTitle(table);
-  const slot = inferMealSlot(table.meetAt, explicitTitle);
-  const title = explicitTitle ?? MEAL_SLOT_META[slot].defaultTitle;
+  const foodKey = resolveTicketFoodKey({
+    cuisines: table.cuisines,
+    placeName: table.placeName,
+    title: explicitTitle,
+    meetAt: table.meetAt,
+  });
+  const spotsLeft = Math.max(0, table.capacity - table.joinedCount);
   const rawSeats: readonly TableSeatAvatar[] =
     table.seats && table.seats.length > 0 ? table.seats : [table.host];
-  const seats = rawSeats.slice(0, 3);
-  const spotsLeft = Math.max(0, table.capacity - table.joinedCount);
-  const firstCuisine = table.cuisines?.[0];
-  const cuisineEntry =
-    firstCuisine === undefined ? undefined : CUISINES.find((entry) => entry.key === firstCuisine);
+  const avatars: TicketAvatar[] = rawSeats.slice(0, 3).map((seat, idx) => ({
+    key: `${table.id}-seat-${idx}`,
+    species: seat.species,
+    colour: seat.colour,
+    hat: asHatKey(seat.hat),
+    acc: asAccKey(seat.acc),
+  }));
+  const overflowCount = Math.max(0, table.joinedCount - Math.min(3, rawSeats.length));
+  const candidateCount = table.candidatePlaceIds?.length ?? 0;
+  const primaryTitle =
+    table.placeName ?? (candidateCount > 0 ? (explicitTitle ?? '共同選店') : '見面再決定');
+  const cuisineNames = (table.cuisines ?? []).map((key) => foodZh(key));
+  const placeFacts = cuisineNames.length > 0 ? cuisineNames.join(' · ') : null;
+  const requested = table.myStatus === 'requested';
 
   return (
-    <button type="button" className="row bm-home-meal-card bm-nearby-meal-card" onClick={onOpen}>
-      <span className="bm-home-meal-head">
-        {cuisineEntry !== undefined ? (
-          <CuisineTile entry={cuisineEntry} />
-        ) : (
-          <MealSlotTile slot={slot} />
-        )}
-        <span className="tx">
-          <b>{title}</b>
-          <small className="bm-home-meal-time">
-            <Icon name="calendar" className="ic-s" />
-            {mealDateTime(table.meetAt)}
-          </small>
-        </span>
-        <span className="bm-home-meal-head-side">
-          <span className="bm-meal-visibility">公開飯局</span>
-          <Tag variant={table.myStatus === 'requested' ? 'line' : 'leaf'}>
-            {table.myStatus === 'requested' ? '已申請' : `剩 ${spotsLeft} 名額`}
-          </Tag>
-        </span>
-      </span>
-      <span className="bm-home-meal-meta">
-        <span className="bm-home-meal-meta-row">
-          <span className="bm-home-meal-meta-k">
-            <Icon name="pin" className="ic-s" />
-            集合地點
-          </span>
-          <span className="bm-home-meal-meta-v">{table.meetLabel}</span>
-        </span>
-        <span className="bm-home-meal-meta-row">
-          <span className="bm-home-meal-meta-k">
-            <Icon name="bowl" className="ic-s" />
-            用餐店家
-          </span>
-          <span className="bm-home-meal-meta-v">{table.placeName ?? '見面再決定餐廳'}</span>
-        </span>
-      </span>
-      <span className="bm-home-meal-foot">
-        <span
-          className="bm-home-meal-members"
-          aria-label={`${table.joinedCount}/${table.capacity} 人`}
-        >
-          <span className="bm-avatar-stack">
-            {seats.map((seat, idx) => (
-              <Creature
-                key={`${table.id}-seat-${idx}`}
-                species={seat.species}
-                colour={seat.colour}
-                hat={asHatKey(seat.hat)}
-                acc={asAccKey(seat.acc)}
-                size={22}
-              />
-            ))}
-          </span>
-          <span className="bm-nearby-quota-inline">
-            {table.joinedCount}/{table.capacity} 人 · {table.approvalRequired ? '需同意' : '直接加入'}
-          </span>
-        </span>
-        <span
-          className={
-            table.myStatus === 'requested' ? 'bm-home-meal-cta requested' : 'bm-home-meal-cta'
-          }
-        >
-          {table.myStatus === 'requested' ? '已申請' : '查看並加入'}
-          <Icon name="chev" className="ic-s" />
-        </span>
-      </span>
-    </button>
+    <MealVoucherCard
+      variant="public"
+      foodKey={foodKey}
+      primaryTitle={primaryTitle}
+      placeFacts={placeFacts}
+      dateTimeText={dateTimeLabel(table.meetAt)}
+      meetLabel={table.meetLabel}
+      hostLine={`${table.host.name} 發起`}
+      avatars={avatars}
+      overflowCount={overflowCount}
+      emptySeatsToShow={spotsLeft > 0 ? Math.min(2, spotsLeft) : 0}
+      memberSummary={`${table.joinedCount}/${table.capacity} 人`}
+      memberAriaLabel={`${table.joinedCount}/${table.capacity} 人`}
+      undecided={primaryTitle === '見面再決定'}
+      spotsLeft={spotsLeft}
+      requested={requested}
+      onOpen={onOpen}
+    />
   );
 }
 
@@ -460,6 +655,9 @@ function UnifiedMealFeed({
   const NEARBY_PAGE_SIZE = 5;
   const [nearbyPage, setNearbyPage] = useState(0);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [selectedSlot, setSelectedSlot] = useState<SlotFilter>('all');
+  const [instantJoinOnly, setInstantJoinOnly] = useState(false);
+  const [mineExpanded, setMineExpanded] = useState(false);
 
   useEffect(() => {
     if (!filterSheetOpen) return undefined;
@@ -475,8 +673,18 @@ function UnifiedMealFeed({
     );
     setNearbyPage(0);
   };
-  const clearCuisines = () => {
+  const clearFilters = () => {
     setSelectedCuisines([]);
+    setSelectedSlot('all');
+    setInstantJoinOnly(false);
+    setNearbyPage(0);
+  };
+  const selectSlot = (slot: SlotFilter) => {
+    setSelectedSlot(slot);
+    setNearbyPage(0);
+  };
+  const toggleInstantJoin = () => {
+    setInstantJoinOnly((prev) => !prev);
     setNearbyPage(0);
   };
   const joinable = useQuery({
@@ -494,14 +702,20 @@ function UnifiedMealFeed({
   const intents = joinable.data?.friendIntents ?? [];
   const myMealIds = new Set(activeItems.map((item) => item.id));
   const nearbyTables = tables.filter((table) => !myMealIds.has(table.id));
-  const filteredMine =
-    selectedCuisines.length === 0
-      ? activeItems
-      : activeItems.filter((item) => myMealMatchesCuisines(item, selectedCuisines));
-  const filteredTables =
-    selectedCuisines.length === 0
-      ? nearbyTables
-      : nearbyTables.filter((table) => tableMatchesCuisines(table, selectedCuisines));
+  const activeFilterCount =
+    selectedCuisines.length + (selectedSlot !== 'all' ? 1 : 0) + (instantJoinOnly ? 1 : 0);
+  const filteredMine = activeItems.filter(
+    (item) =>
+      myMealMatchesCuisines(item, selectedCuisines) &&
+      (selectedSlot === 'all' || slotFilterForMeet(item.meetAt, item.title) === selectedSlot),
+  );
+  const filteredTables = nearbyTables.filter(
+    (table) =>
+      tableMatchesCuisines(table, selectedCuisines) &&
+      (selectedSlot === 'all' ||
+        slotFilterForMeet(table.meetAt, getTableTitle(table)) === selectedSlot) &&
+      (!instantJoinOnly || !table.approvalRequired),
+  );
   const filteredIntents =
     selectedCuisines.length === 0
       ? intents
@@ -515,13 +729,28 @@ function UnifiedMealFeed({
     clampedPage * NEARBY_PAGE_SIZE,
     (clampedPage + 1) * NEARBY_PAGE_SIZE,
   );
+  const visibleMine =
+    mineExpanded || filteredMine.length <= 2 ? filteredMine : filteredMine.slice(0, 2);
+  const slotGroups: { label: string; tables: MealTableSummary[] }[] = [];
+  for (const table of visibleTables) {
+    const label = slotDividerLabel(table.meetAt, getTableTitle(table));
+    const group = slotGroups.find((entry) => entry.label === label);
+    if (group !== undefined) {
+      group.tables.push(table);
+    } else {
+      slotGroups.push({ label, tables: [table] });
+    }
+  }
+  const showSlotDividers = slotGroups.length >= 2;
+  const slotChipLabel =
+    selectedSlot === 'lunch' ? '午餐' : selectedSlot === 'afternoon' ? '下午茶' : '晚餐';
 
   return (
     <>
       <div className="bm-mobile-filter-bar">
         <button
           type="button"
-          className={selectedCuisines.length > 0 ? 'bm-filter-trigger active' : 'bm-filter-trigger'}
+          className={activeFilterCount > 0 ? 'bm-filter-trigger active' : 'bm-filter-trigger'}
           aria-haspopup="dialog"
           aria-expanded={filterSheetOpen}
           onClick={() => setFilterSheetOpen(true)}
@@ -544,11 +773,11 @@ function UnifiedMealFeed({
             <circle cx="7" cy="17" r="2" />
           </svg>
           篩選
-          {selectedCuisines.length > 0 ? (
-            <span className="bm-filter-trigger-badge">{selectedCuisines.length}</span>
+          {activeFilterCount > 0 ? (
+            <span className="bm-filter-trigger-badge">{activeFilterCount}</span>
           ) : null}
         </button>
-        {selectedCuisines.length > 0 ? (
+        {activeFilterCount > 0 ? (
           <>
             {CUISINES.filter((entry) => selectedCuisines.includes(entry.key)).map((entry) => (
               <button
@@ -563,73 +792,138 @@ function UnifiedMealFeed({
                 <Icon name="x" className="ic-s" />
               </button>
             ))}
-            <button type="button" className="bm-filter-reset" onClick={clearCuisines}>
+            {selectedSlot !== 'all' ? (
+              <button
+                type="button"
+                className="bm-active-filter-chip"
+                aria-label={`移除${slotChipLabel}篩選`}
+                onClick={() => selectSlot('all')}
+              >
+                {slotChipLabel}
+                <Icon name="x" className="ic-s" />
+              </button>
+            ) : null}
+            {instantJoinOnly ? (
+              <button
+                type="button"
+                className="bm-active-filter-chip"
+                aria-label="移除直接入座篩選"
+                onClick={toggleInstantJoin}
+              >
+                直接入座
+                <Icon name="x" className="ic-s" />
+              </button>
+            ) : null}
+            <button type="button" className="bm-filter-reset" onClick={clearFilters}>
               重設
             </button>
           </>
         ) : null}
       </div>
-      {filterSheetOpen ? (
-        <div className="bm-filter-sheet-backdrop" onClick={() => setFilterSheetOpen(false)}>
-          <div
-            className="bm-filter-sheet"
-            role="dialog"
-            aria-modal="true"
-            aria-label="選擇料理類型"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="bm-sheet-handle" aria-hidden="true" />
-            <div className="bm-filter-sheet-head">
-              <div className="bm-filter-sheet-title">
-                <b>選擇料理類型</b>
-                <small>可多選，一次看所有分類</small>
-              </div>
-              <button
-                type="button"
-                className="bm-filter-sheet-close"
-                aria-label="關閉料理篩選"
-                onClick={() => setFilterSheetOpen(false)}
+      {filterSheetOpen
+        ? createPortal(
+            <div className="bm-filter-sheet-backdrop" onClick={() => setFilterSheetOpen(false)}>
+              <div
+                className="bm-filter-sheet"
+                role="dialog"
+                aria-modal="true"
+                aria-label="選擇料理類型"
+                onClick={(e) => e.stopPropagation()}
               >
-                <Icon name="x" className="ic-s" />
-              </button>
-            </div>
-            <div className="bm-filter-sheet-grid">
-              {CUISINES.map((entry) => {
-                const selected = selectedCuisines.includes(entry.key);
-                return (
+                <div className="bm-sheet-handle" aria-hidden="true" />
+                <div className="bm-filter-sheet-head">
+                  <div className="bm-filter-sheet-title">
+                    <b>選擇料理類型</b>
+                    <small>可多選，一次看所有分類</small>
+                  </div>
                   <button
-                    key={entry.key}
                     type="button"
-                    className={selected ? 'bm-cuisine-grid-tile selected' : 'bm-cuisine-grid-tile'}
-                    aria-pressed={selected}
-                    onClick={() => toggleCuisine(entry.key)}
+                    className="bm-filter-sheet-close"
+                    aria-label="關閉料理篩選"
+                    onClick={() => setFilterSheetOpen(false)}
                   >
-                    {selected ? (
-                      <span className="bm-cuisine-grid-check" aria-hidden="true">
-                        <Icon name="check" className="ic-s" />
-                      </span>
-                    ) : null}
-                    <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
-                    <span>{entry.zh}</span>
+                    <Icon name="x" className="ic-s" />
                   </button>
-                );
-              })}
-            </div>
-            <div className="bm-filter-sheet-foot">
-              <Button
-                variant="line"
-                disabled={selectedCuisines.length === 0}
-                onClick={clearCuisines}
-              >
-                重設
-              </Button>
-              <Button variant="ink" onClick={() => setFilterSheetOpen(false)}>
-                {`顯示 ${totalFilteredCount} 場飯局`}
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+                </div>
+                <div className="bm-filter-sheet-body">
+                  <div className="bm-filter-section-label">用餐時段</div>
+                  <div className="bm-filter-pill-row">
+                    {(
+                      [
+                        ['all', '全部'],
+                        ['lunch', '午餐'],
+                        ['afternoon', '下午茶'],
+                        ['dinner', '晚餐'],
+                      ] as [SlotFilter, string][]
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={
+                          selectedSlot === value ? 'bm-filter-pill selected' : 'bm-filter-pill'
+                        }
+                        aria-pressed={selectedSlot === value}
+                        onClick={() => selectSlot(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bm-filter-section-label">入座條件</div>
+                  <div className="bm-filter-pill-row">
+                    <button
+                      type="button"
+                      className={instantJoinOnly ? 'bm-filter-pill selected' : 'bm-filter-pill'}
+                      aria-pressed={instantJoinOnly}
+                      onClick={toggleInstantJoin}
+                    >
+                      直接入座（免審核）
+                    </button>
+                  </div>
+                  <div className="bm-filter-section-label">料理類型</div>
+                  <div className="bm-filter-sheet-grid">
+                    {CUISINES.map((entry) => {
+                      const selected = selectedCuisines.includes(entry.key);
+                      return (
+                        <button
+                          key={entry.key}
+                          type="button"
+                          className={
+                            selected ? 'bm-cuisine-grid-tile selected' : 'bm-cuisine-grid-tile'
+                          }
+                          aria-pressed={selected}
+                          onClick={() => toggleCuisine(entry.key)}
+                        >
+                          {selected ? (
+                            <span className="bm-cuisine-grid-check" aria-hidden="true">
+                              <Icon name="check" className="ic-s" />
+                            </span>
+                          ) : null}
+                          <img
+                            className="fi"
+                            src={foodIconUrl(entry.key)}
+                            alt=""
+                            draggable={false}
+                          />
+                          <span>{entry.zh}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="bm-filter-sheet-foot">
+                  <Button variant="line" disabled={activeFilterCount === 0} onClick={clearFilters}>
+                    重設
+                  </Button>
+                  <Button variant="ink" onClick={() => setFilterSheetOpen(false)}>
+                    {`顯示 ${totalFilteredCount} 張餐券`}
+                  </Button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {activeIsError ? (
         <Tip>
           飯局載入失敗，請再試一次{' '}
@@ -669,7 +963,7 @@ function UnifiedMealFeed({
       !activeIsError &&
       !joinable.isError &&
       !(activeItems.length === 0 && nearbyTables.length === 0 && intents.length === 0) &&
-      selectedCuisines.length > 0 &&
+      activeFilterCount > 0 &&
       filteredMine.length === 0 &&
       filteredTables.length === 0 &&
       filteredIntents.length === 0 ? (
@@ -678,7 +972,7 @@ function UnifiedMealFeed({
             <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
           </span>
           <span>沒有符合所選料理的飯局</span>
-          <Button variant="line" sm onClick={clearCuisines}>
+          <Button variant="line" sm onClick={clearFilters}>
             顯示全部
           </Button>
         </div>
@@ -687,16 +981,51 @@ function UnifiedMealFeed({
       filteredTables.length === 0 &&
       filteredIntents.length === 0 ? null : (
         <div className="bm-unified-meal-list">
-          {clampedPage === 0
-            ? filteredMine.map((item) => <HomeMealRow key={item.id} item={item} featured />)
-            : null}
-          {visibleTables.map((table) => (
-            <JoinableTableCard
-              key={table.id}
-              table={table}
-              onOpen={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
-            />
-          ))}
+          {clampedPage === 0 && filteredMine.length > 0 ? (
+            <>
+              {visibleMine.map((item) => (
+                <HomeMealRow key={item.id} item={item} featured />
+              ))}
+              {filteredMine.length > 2 && !mineExpanded ? (
+                <button
+                  type="button"
+                  className="bm-voucher-stack-toggle"
+                  onClick={() => setMineExpanded(true)}
+                >
+                  還有 {filteredMine.length - 2} 張我的餐券 · 展開全部
+                </button>
+              ) : null}
+              {mineExpanded && filteredMine.length > 2 ? (
+                <button
+                  type="button"
+                  className="bm-voucher-stack-toggle"
+                  onClick={() => setMineExpanded(false)}
+                >
+                  收合我的餐券
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {showSlotDividers
+            ? slotGroups.map((group) => (
+                <div key={group.label} className="bm-slot-group">
+                  <div className="bm-slot-divider">{group.label}</div>
+                  {group.tables.map((table) => (
+                    <JoinableTableCard
+                      key={table.id}
+                      table={table}
+                      onOpen={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
+                    />
+                  ))}
+                </div>
+              ))
+            : visibleTables.map((table) => (
+                <JoinableTableCard
+                  key={table.id}
+                  table={table}
+                  onOpen={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
+                />
+              ))}
           {filteredIntents.length > 0 ? (
             <div className="rows bm-meal-joinable">
               {filteredIntents.map((intent) => (
@@ -908,15 +1237,33 @@ export function MealsHomeScreen() {
         ) : null}
         {(invites.data?.items ?? []).length === 0 ? null : (
           <>
-            <div className="sec-t">飯局邀請</div>
-            {(invites.data?.items ?? []).map((invite) => (
-              <InviteCard
-                key={invite.inviteId}
-                invite={invite}
-                pending={respond.isPending && respond.variables?.inviteId === invite.inviteId}
-                onRespond={(action) => respond.mutate({ inviteId: invite.inviteId, action })}
-              />
-            ))}
+            <div className="sec-t">
+              飯局邀請
+              {(invites.data?.items ?? []).length > 1
+                ? ` (${(invites.data?.items ?? []).length})`
+                : ''}
+            </div>
+            {(invites.data?.items ?? []).length > 1 ? (
+              <div className="bm-invite-carousel">
+                {(invites.data?.items ?? []).map((invite) => (
+                  <InviteCard
+                    key={invite.inviteId}
+                    invite={invite}
+                    pending={respond.isPending && respond.variables?.inviteId === invite.inviteId}
+                    onRespond={(action) => respond.mutate({ inviteId: invite.inviteId, action })}
+                  />
+                ))}
+              </div>
+            ) : (
+              (invites.data?.items ?? []).map((invite) => (
+                <InviteCard
+                  key={invite.inviteId}
+                  invite={invite}
+                  pending={respond.isPending && respond.variables?.inviteId === invite.inviteId}
+                  onRespond={(action) => respond.mutate({ inviteId: invite.inviteId, action })}
+                />
+              ))
+            )}
           </>
         )}
         <UnifiedMealFeed

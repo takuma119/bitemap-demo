@@ -33,7 +33,7 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
     'aria-pressed',
     'true',
   );
-  await cuisineDialog.getByRole('button', { name: /顯示 .* 場飯局/ }).click();
+  await cuisineDialog.getByRole('button', { name: /顯示 .* 張餐券/ }).click();
   await expect(cuisineDialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: '移除拉麵篩選' })).toBeVisible();
   await expect(page.getByRole('button', { name: '重設', exact: true })).toBeVisible();
@@ -41,16 +41,17 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
   await expect(page.getByRole('button', { name: '重設', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '移除拉麵篩選' })).toHaveCount(0);
 
-  // A private meal of mine shows as an elevated featured card with the
-  // 我的飯局 ribbon, and never renders the 私人飯局 label.
+  // My meal shows as a dining voucher with the ticket-check stamp, and never
+  // renders the 私人飯局 or 公開飯局 label.
   await createMeal(page);
   await page.reload();
   await expect(page.getByRole('button', { name: '探索附近飯局' })).toHaveCount(0);
-  const featured = page.locator('.bm-mine-featured').first();
+  const featured = page.locator('.bm-voucher.is-host, .bm-voucher.is-joined').first();
   await expect(featured).toBeVisible();
-  await expect(featured.getByText('我的飯局', { exact: true })).toBeVisible();
-  await expect(featured.getByText('進入飯局', { exact: true })).toBeVisible();
+  await expect(featured.getByText(/管理飯局|進入飯局/)).toBeVisible();
+  await expect(featured.locator('.bm-ticket-check-ic')).toBeVisible();
   await expect(page.getByText('私人飯局', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('公開飯局', { exact: true })).toHaveCount(0);
 
   await page.getByRole('button', { name: '聊天' }).click();
   await expect(page.getByRole('textbox', { name: '搜尋聊天室' })).toBeVisible();
