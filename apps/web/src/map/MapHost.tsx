@@ -23,6 +23,7 @@ import {
   pitchForBrowseZoom,
   prefersReducedMotion,
 } from './cameras';
+import { CompassService, requestCompassPermission } from './compass';
 import {
   MapContext,
   type MapEngine,
@@ -116,6 +117,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const compassRef = useRef<CompassService | null>(null);
   const demoSourceRef = useRef<DemoLocationSource | null>(null);
   const latestDemoRef = useRef<DemoLocationState | null>(null);
   // Camera ownership: following the user until they drag/zoom/pitch the map
@@ -127,6 +129,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [fix, setFix] = useState<GeoFix | null>(null);
+  const [compassHeading, setCompassHeading] = useState<number | null>(null);
+  const heading = compassHeading ?? fix?.heading ?? null;
   const [permission, setPermission] = useState<GeoPermission>('prompt');
   const [now, setNow] = useState(() => readFixedNowMs() ?? Date.now());
 
@@ -415,6 +419,20 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     demoSourceRef.current?.setDemo(demoState);
   }, [demoState]);
 
+  // Gyro/compass heading while a map is visible; GPS heading is the fallback
+  // (see `heading` above). The browse camera stays north-up either way.
+  useEffect(() => {
+    if (!visible) return undefined;
+    const compass = new CompassService({ onHeading: (next) => setCompassHeading(next) });
+    compassRef.current = compass;
+    compass.start();
+    return () => {
+      compass.stop();
+      compassRef.current = null;
+      setCompassHeading(null);
+    };
+  }, [visible]);
+
   const navState = useNavState();
   // A visit's dwell is as timely as navigation: both tighten the cadence.
   const visits = useVisitStore();
@@ -466,15 +484,19 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       lat: fix.lat,
       lng: fix.lng,
       accuracy: fix.accuracy,
-      heading: fix.heading,
+      heading,
       speed: fix.speed,
       at: Math.round(fix.at),
       spoofed: fix.spoofed === true,
       ...(navState !== null ? { navPlaceId: navState.placeId } : {}),
     });
-  }, [fix, userId, mutate, navState, dwellingOrNav]);
+  }, [fix, userId, mutate, navState, dwellingOrNav, heading]);
 
   const locate = useCallback(() => {
+    // Unlocks iOS Safari orientation events on user tap; safe no-op elsewhere.
+    void requestCompassPermission().then((perm) => {
+      if (perm === 'granted') compassRef.current?.start();
+    });
     // Tapping 回到我的位置 hands the camera back to the user character.
     followingUserRef.current = true;
     const current = mapRef.current;
@@ -551,6 +573,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       town,
       inTown,
       fix,
+      heading,
       settledFix: placesFix,
       permission,
       allPlaces,
@@ -572,6 +595,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       town,
       inTown,
       fix,
+      heading,
       placesFix,
       permission,
       allPlaces,

@@ -13,10 +13,12 @@ import {
   creatureParts,
   declutterLabels,
   formatHHMM,
+  haversineM,
   taipeiMinute,
   type AccKey,
   type AwayIntent,
   type ColourKey,
+  type CreatureFacing,
   type FoodKey,
   type FriendPin,
   type Ghost,
@@ -35,9 +37,12 @@ import { useMapMe } from '../screens/map/useMapMe';
 import { useMyIntent } from '../screens/map/useMyIntent';
 import { useActiveMealPlaces, type PlaceMealGroup } from '../screens/meals/useActiveMealPlaces';
 import { foodIconUrl } from '../ui/food';
+import { shortestAngleDelta } from './compass';
 import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
+import { HeadingArrowController } from './headingArrow';
 import { useMapEngine, type MapPlace } from './MapContext';
 import { DEFAULT_MAP_CENTER } from './cameras';
+import { useNavState } from './navState';
 import { useLivePreciseShares, useMapVisible, usePreciseShares } from './usePreciseShares';
 
 /** The anchors this overlay uses. */
@@ -204,6 +209,30 @@ function reconcilePlaceMarkers(
 }
 
 const LABEL_HEIGHT = 26;
+
+/** Size (px) of my own creature marker (`me`): deliberately larger than the 60 px pin it replaced. */
+export const ME_MARKER_SIZE = 72;
+
+/**
+ * Whether my creature shows its front or its back. `rel` is the absolute
+ * angle between the map bearing and my heading: 0° points away from the
+ * camera (up-screen, back view), 180° toward it (down-screen, front view).
+ * A 85°..95° hysteresis band around the side view keeps the facing from
+ * flickering while the gyro reports near 90°. While navigating, the back
+ * view always wins; without a heading, the front view is the default.
+ */
+export function resolveCharacterFacing(
+  heading: number | null,
+  mapBearing: number,
+  isNavigating: boolean,
+  previous: CreatureFacing = 'front',
+): CreatureFacing {
+  if (isNavigating) return 'back';
+  if (heading === null || !Number.isFinite(heading)) return 'front';
+  const rel = Math.abs(shortestAngleDelta(mapBearing, heading));
+  if (previous === 'front') return rel < 85 ? 'back' : 'front';
+  return rel > 95 ? 'front' : 'back';
+}
 
 /**
  * How far (px) a place label floats above its 3D stall, by zoom: 20 px up to
@@ -572,6 +601,7 @@ function creatureSvg(
     colour?: ColourKey;
     hat?: HatKey | null;
     acc?: AccKey | null;
+    facing?: CreatureFacing;
   },
 ): SVGSVGElement {
   const parts = creatureParts(
@@ -582,6 +612,7 @@ function creatureSvg(
       hat: opts.hat,
       acc: opts.acc,
       frame: 'visual',
+      facing: opts.facing,
     },
     `bmk${(markerSerial += 1)}`,
   );
@@ -606,6 +637,7 @@ function creatureElement(
     colour?: ColourKey;
     hat?: HatKey | null;
     acc?: AccKey | null;
+    facing?: CreatureFacing;
   },
 ): HTMLElement {
   const wrapper = document.createElement('div');
@@ -752,7 +784,14 @@ export function MapOverlays(): null {
   const mode = engine?.mode ?? 'home';
   const allPlaces = engine?.allPlaces ?? false;
   const fix = engine?.fix ?? null;
+  const heading = engine?.heading ?? engine?.fix?.heading ?? null;
   const town = engine?.town ?? null;
+  const headingCenter =
+    mode === 'away' && town !== null
+      ? { lng: town.centerLng, lat: town.centerLat }
+      : fix !== null
+        ? { lng: fix.lng, lat: fix.lat }
+        : { ...DEFAULT_MAP_CENTER };
   const mapReady = engine?.mapReady ?? false;
   const selectedPlaceId = engine?.selectedPlaceId ?? null;
   const selectPlace = engine?.selectPlace;
@@ -761,6 +800,91 @@ export function MapOverlays(): null {
   const friends = useMemo(() => presence?.friends ?? [], [presence]);
   const zones = useMemo(() => presence?.zones ?? [], [presence]);
   const awayIntent = presence?.awayIntent ?? null;
+
+  // My creature's facing follows the heading relative to the map bearing
+  // (with hysteresis, so 20 Hz gyro updates only re-reconcile the people
+  // markers when the facing actually flips), and always shows its back
+  // while navigating. Only `rotateend`/`moveend` refresh the bearing, so
+  // dragging the map does not re-run this on every pixel.
+  const navState = useNavState();
+  const isNavigating = navState !== null;
+  const [mapBearing, setMapBearing] = useState(0);
+  useEffect(() => {
+    if (map === null || !mapReady) return undefined;
+    const syncBearing = (): void => {
+      if (typeof map.getBearing === 'function') setMapBearing(map.getBearing());
+    };
+    syncBearing();
+    map.on('rotateend', syncBearing);
+    map.on('moveend', syncBearing);
+    return () => {
+      map.off('rotateend', syncBearing);
+      map.off('moveend', syncBearing);
+    };
+  }, [map, mapReady]);
+  const [meFacing, setMeFacing] = useState<CreatureFacing>(() =>
+    resolveCharacterFacing(heading, 0, isNavigating, 'front'),
+  );
+  // Re-resolve the facing when its inputs change (adjust state during
+  // render; an effect doing this trips react-hooks/set-state-in-effect).
+  // The current facing feeds the hysteresis, so 20 Hz gyro ticks that stay
+  // inside the band keep the previous value and never flip the marker.
+  const [facingInputs, setFacingInputs] = useState({ heading, mapBearing, isNavigating });
+  if (
+    facingInputs.heading !== heading ||
+    facingInputs.mapBearing !== mapBearing ||
+    facingInputs.isNavigating !== isNavigating
+  ) {
+    setFacingInputs({ heading, mapBearing, isNavigating });
+    setMeFacing(resolveCharacterFacing(heading, mapBearing, isNavigating, meFacing));
+  }
+
+  // Walking animation: GPS speed at/above 0.4 m/s, active navigation, or a
+  // fix-to-fix move of at least 1.5 m within the last 3 s.
+  const [movingRecently, setMovingRecently] = useState(false);
+  const prevMoveFixRef = useRef<{ lat: number; lng: number } | null>(null);
+  const movingTimerRef = useRef<number | undefined>(undefined);
+  // Losing the fix ends the walk at once (adjust state during render; an
+  // effect doing this trips react-hooks/set-state-in-effect). The effect
+  // below still resets the reference fix and clears the pending timer.
+  const [fixWasNull, setFixWasNull] = useState(fix === null);
+  if (fixWasNull !== (fix === null)) {
+    setFixWasNull(fix === null);
+    if (fix === null) setMovingRecently(false);
+  }
+  const fixLat = fix?.lat;
+  const fixLng = fix?.lng;
+  useEffect(() => {
+    if (fixLat === undefined || fixLng === undefined) {
+      prevMoveFixRef.current = null;
+      window.clearTimeout(movingTimerRef.current);
+      movingTimerRef.current = undefined;
+      return;
+    }
+    if (prevMoveFixRef.current === null) {
+      prevMoveFixRef.current = { lat: fixLat, lng: fixLng };
+      return;
+    }
+    const dist = haversineM(prevMoveFixRef.current, { lat: fixLat, lng: fixLng });
+    if (dist >= 1.5) {
+      prevMoveFixRef.current = { lat: fixLat, lng: fixLng };
+      setMovingRecently(true);
+      window.clearTimeout(movingTimerRef.current);
+      movingTimerRef.current = window.setTimeout(() => {
+        movingTimerRef.current = undefined;
+        setMovingRecently(false);
+      }, 3000);
+    }
+  }, [fixLat, fixLng]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(movingTimerRef.current);
+    },
+    [],
+  );
+  const gpsMoving =
+    fix !== null && fix.speed !== null && Number.isFinite(fix.speed) && fix.speed >= 0.4;
+  const meState: 'walk' | 'idle' = isNavigating || gpsMoving || movingRecently ? 'walk' : 'idle';
 
   // The 附近 N 人 pill toggles the ghost layer; the sheet and this overlay share
   // the localStorage preference through a window event.
@@ -968,20 +1092,38 @@ export function MapOverlays(): null {
         });
       }
       desired.set('me', {
-        sig: ['me', meSpecies, meColour, myIntent !== null ? intentLabel(myIntent) : ''].join('|'),
+        sig: [
+          'me',
+          meSpecies,
+          meColour,
+          meFacing,
+          meState,
+          myIntent !== null ? intentLabel(myIntent) : '',
+        ].join('|'),
         lng: center.lng,
         lat: center.lat,
         anchor: 'bottom',
         // The e2e location tests read the marker's ground truth from the DOM.
-        dataset: { lat: String(center.lat), lng: String(center.lng) },
+        dataset: {
+          lat: String(center.lat),
+          lng: String(center.lng),
+          facing: meFacing,
+          state: meState,
+        },
         create: () => {
-          const meElement = creatureElement(meSpecies, 60, {
+          const meElement = creatureElement(meSpecies, ME_MARKER_SIZE, {
             className: 'me',
             colour: meColour,
+            state: meState,
+            facing: meFacing,
           });
+          // Sit above the ground heading arrow (`.bm-heading-arrow`, z-index 0).
+          meElement.style.zIndex = '1';
           if (myIntent !== null) withMySay(meElement, myIntent);
           meElement.dataset.lat = String(center.lat);
           meElement.dataset.lng = String(center.lng);
+          meElement.dataset.facing = meFacing;
+          meElement.dataset.state = meState;
           return meElement;
         },
       });
@@ -1026,6 +1168,8 @@ export function MapOverlays(): null {
     meSpecies,
     meColour,
     meLabel,
+    meFacing,
+    meState,
     myIntent,
     onGhostTap,
     onFriendTap,
@@ -1037,6 +1181,30 @@ export function MapOverlays(): null {
     },
     [],
   );
+
+  // The heading arrow rotates with the compass at up to 20 Hz; it owns
+  // separate effects so `heading` never re-reconciles the people markers
+  // above. It renders beneath the `me` creature (`.pal.me`, z-index 1).
+  const headingArrowRef = useRef<HeadingArrowController | null>(null);
+
+  useEffect(() => {
+    if (map === null || !mapReady) return undefined;
+    const controller = new HeadingArrowController(map);
+    headingArrowRef.current = controller;
+    return () => {
+      controller.destroy();
+      if (headingArrowRef.current === controller) headingArrowRef.current = null;
+    };
+  }, [map, mapReady]);
+
+  useEffect(() => {
+    headingArrowRef.current?.update({
+      lng: headingCenter.lng,
+      lat: headingCenter.lat,
+      heading,
+      visible: mode === 'home' && heading !== null,
+    });
+  }, [map, mapReady, mode, headingCenter.lng, headingCenter.lat, heading]);
 
   // Place labels, pins and stall bubbles need screen-space decluttering, so
   // this layer alone re-renders on `moveend`/`resize`/`pitchend`. The markers

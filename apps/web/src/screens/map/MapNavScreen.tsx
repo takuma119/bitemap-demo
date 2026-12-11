@@ -32,6 +32,7 @@ import { serverNow } from '../../lib/clock-samples';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { onVisitUpdate } from '../../lib/visit-events';
 import { DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
+import { shortestAngleDelta } from '../../map/compass';
 import { useMapEngine } from '../../map/MapContext';
 import { clearNavState, setNavState } from '../../map/navState';
 import { removeRouteLayer, upsertRouteLayer } from '../../map/routeLayer';
@@ -384,6 +385,7 @@ export function MapNavScreen() {
   // uses the heading-up follow camera below. Real user gestures take the
   // camera over in either phase until the floating re-center button is tapped.
   const rawFix = engine?.fix ?? null;
+  const liveHeading = engine?.heading ?? rawFix?.heading ?? null;
   const [userControlled, setUserControlled] = useState(false);
   const userControlledRef = useRef(false);
   const framedKeyRef = useRef<string | null>(null);
@@ -444,11 +446,11 @@ export function MapNavScreen() {
     (durationMs = 750) => {
       if (map === null || !mapReady || target === null) return;
       const origin = rawFix ?? routeOrigin;
-      const bearing = rawFix?.heading ?? computeInitialNavBearing(origin, target, route?.coords);
+      const bearing = liveHeading ?? computeInitialNavBearing(origin, target, route?.coords);
       lastFollowRef.current = {
         lat: origin.lat,
         lng: origin.lng,
-        heading: rawFix?.heading ?? null,
+        heading: liveHeading,
       };
       map.easeTo({
         center: [origin.lng, origin.lat],
@@ -459,7 +461,7 @@ export function MapNavScreen() {
         duration: prefersReducedMotion() ? 0 : durationMs,
       });
     },
-    [map, mapReady, target, rawFix, routeOrigin, route],
+    [map, mapReady, target, rawFix, routeOrigin, route, liveHeading],
   );
 
   // Real user gestures (pan / zoom / pitch) hand the camera to the user;
@@ -493,31 +495,31 @@ export function MapNavScreen() {
   }, [map, mapReady, target, originKind, route, phase, frameRoute]);
 
   // Active follow: while navigating and the user has not taken the camera
-  // over, glide with each fix — centre always, bearing from the GPS heading
-  // when one is present (otherwise the seeded route bearing is preserved).
+  // over, glide with each fix — centre always, bearing from the live
+  // gyro/compass heading (GPS fallback) when one is present, even standing
+  // still (otherwise the seeded route bearing is preserved).
   useEffect(() => {
     if (map === null || !mapReady || rawFix === null || phase !== 'active') return;
     if (userControlledRef.current) return;
-    const heading = rawFix.heading ?? null;
+    const heading = liveHeading;
     const last = lastFollowRef.current;
-    if (
-      last !== null &&
-      last.lat === rawFix.lat &&
-      last.lng === rawFix.lng &&
-      last.heading === heading
-    ) {
-      return;
-    }
+    const posChanged = last === null || last.lat !== rawFix.lat || last.lng !== rawFix.lng;
+    const headingChanged =
+      heading !== null &&
+      (last === null ||
+        last.heading === null ||
+        Math.abs(shortestAngleDelta(last.heading, heading)) >= 2);
+    if (!posChanged && !headingChanged) return;
     lastFollowRef.current = { lat: rawFix.lat, lng: rawFix.lng, heading };
     map.easeTo({
       center: [rawFix.lng, rawFix.lat],
       zoom: 18.8,
       pitch: 62,
-      ...(heading !== null ? { bearing: heading } : {}),
       padding: { top: 240, bottom: 0, left: 0, right: 0 },
-      duration: rawFix.spoofed === true || prefersReducedMotion() ? 0 : 450,
+      ...(heading !== null ? { bearing: heading } : {}),
+      duration: rawFix.spoofed === true || prefersReducedMotion() ? 0 : posChanged ? 450 : 220,
     });
-  }, [map, mapReady, rawFix, phase]);
+  }, [map, mapReady, rawFix, phase, liveHeading]);
 
   // Compute progress on every settled fix (or initial fix).
   const [nowMs, setNowMs] = useState(() => serverNow());

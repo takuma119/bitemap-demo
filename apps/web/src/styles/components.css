@@ -755,7 +755,7 @@
   transform: translateX(-50%);
   border-radius: 50%;
   border: 3px solid var(--c-leaf);
-  background: rgb(42 137 86 / 0.14);
+  background: rgb(42 137 86 / 0.16);
   z-index: -1;
 }
 .pal.shadow::before {
@@ -8943,4 +8943,39 @@ button.bm-podium-slot:active {
 :root[data-parity] .bm-podium-title,
 :root[data-parity] .bm-podium-eyebrow::after {
   animation: none !important;
+}
+.bm-heading-arrow {
+  --bm-heading-beam-color: var(--c-leaf);
+  width: 144px;
+  height: 144px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  will-change: transform, opacity;
+  z-index: 0;
+}
+.bm-heading-arrow--visible {
+  opacity: 1;
+}
+.bm-heading-arrow-svg {
+  display: block;
+  flex-shrink: 0;
+}
+.bm-heading-arrow .bm-heading-pointer {
+  fill: var(--c-leaf);
+  stroke: var(--c-card);
+  stroke-width: 2.8;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 4px rgb(21 43 50 / 0.25));
+}
+:root.dark .bm-heading-arrow .bm-heading-pointer {
+  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.45));
+}
+@media (prefers-reduced-motion: reduce) {
+  .bm-heading-arrow {
+    transition: none;
+  }
 }

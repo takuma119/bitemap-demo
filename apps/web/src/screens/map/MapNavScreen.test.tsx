@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { routeProgress, stepTextZh, type NavRouteOutput } from '@bitemap/shared';
 import { createTRPCClient, type TRPCLink } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import { StrictMode, useEffect } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import type { AppRouter } from '@bitemap/server';
 
 import { resetSessionCacheForTest, setSessionState } from '../../app/useSession';
 import { TRPCProvider } from '../../lib/trpc';
-import { DEFAULT_MAP_CENTER } from '../../map/cameras';
+import { DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from '../../map/geolocation';
 import { MapContext, type MapEngine, type MapPlace, type MapTown } from '../../map/MapContext';
 import { clearNavState, getNavState, setNavState } from '../../map/navState';
@@ -244,22 +245,115 @@ function makeLink(): TRPCLink<AppRouter> {
     });
 }
 
+interface EaseToCall {
+  center?: [number, number] | { lng: number; lat: number };
+  zoom?: number;
+  pitch?: number;
+  bearing?: number;
+  padding?: { top: number; bottom: number; left: number; right: number };
+  duration?: number;
+}
+
+/** Minimal map double: records camera moves; style never loads (no layers). */
+class FakeNavMap {
+  easeToCalls: EaseToCall[] = [];
+  fitBoundsCalls: unknown[][] = [];
+  private listeners = new Map<string, Set<() => void>>();
+
+  on(event: string, listener: () => void): this {
+    let set = this.listeners.get(event);
+    if (set === undefined) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(listener);
+    return this;
+  }
+
+  off(event: string, listener: () => void): this {
+    this.listeners.get(event)?.delete(listener);
+    return this;
+  }
+
+  isStyleLoaded(): boolean {
+    return false;
+  }
+
+  getStyle(): undefined {
+    return undefined;
+  }
+
+  getSource(): undefined {
+    return undefined;
+  }
+
+  getLayer(): undefined {
+    return undefined;
+  }
+
+  getCenter(): { lng: number; lat: number } {
+    return { lng: 121.24, lat: 24.957 };
+  }
+
+  getZoom(): number {
+    return 18;
+  }
+
+  getPitch(): number {
+    return 62;
+  }
+
+  getBearing(): number {
+    return 0;
+  }
+
+  getPadding(): { top: number; bottom: number; left: number; right: number } {
+    return { top: 0, bottom: 0, left: 0, right: 0 };
+  }
+
+  setPadding(): this {
+    return this;
+  }
+
+  cameraForBounds(): { center: [number, number]; zoom: number } {
+    return { center: [121.24, 24.957], zoom: 17 };
+  }
+
+  fitBounds(...args: unknown[]): this {
+    this.fitBoundsCalls.push(args);
+    return this;
+  }
+
+  easeTo(opts: EaseToCall): this {
+    this.easeToCalls.push(opts);
+    return this;
+  }
+
+  asMap(): MapLibreMap {
+    return this as unknown as MapLibreMap;
+  }
+}
+
 function makeEngine(opts: {
   fix: GeoFix | null;
+  heading?: number | null;
   town?: MapTown | null;
   permission?: GeoPermission;
   locate?: () => void;
   places?: MapPlace[];
+  map?: MapLibreMap | null;
+  mapReady?: boolean;
 }): MapEngine {
   return {
-    map: null,
-    mapReady: false,
+    map: opts.map ?? null,
+    mapReady: opts.mapReady ?? false,
     mode: 'home',
     styleMode: 'light',
     places: opts.places ?? [],
     town: opts.town ?? null,
     inTown: true,
     fix: opts.fix,
+    heading: opts.heading,
     settledFix: opts.fix,
     permission: opts.permission ?? 'granted',
     allPlaces: false,
@@ -328,10 +422,17 @@ async function resolveNav(index: number, data: NavRouteOutput): Promise<void> {
 }
 
 function turnTitle(): string | null {
-  return screen.getByTestId('nav-turn-title').textContent;
+  return screen.queryByTestId('nav-turn-title')?.textContent ?? null;
 }
 
 async function waitRendered(): Promise<void> {
+  // The screen starts in route preview; the turn card/sheet summary only
+  // appear once 開始導航 enters the active phase.
+  await waitFor(
+    () => expect(screen.getByTestId('nav-preview-duration').textContent).not.toBe('— 分鐘'),
+    { timeout: 5000 },
+  );
+  fireEvent.click(screen.getByTestId('nav-start'));
   await waitFor(() => expect(turnTitle()).not.toBe('規劃路線中…'), { timeout: 5000 });
   expect(screen.getByTestId('nav-sheet-summary').textContent).not.toContain('計算中');
 }
@@ -362,7 +463,7 @@ describe('MapNavScreen route fetch', () => {
     await waitFor(() => expect(navCalls.length).toBeGreaterThanOrEqual(1), {
       timeout: 5000,
     });
-    expect(turnTitle()).toBe('規劃路線中…');
+    expect(screen.getByTestId('nav-preview-duration').textContent).toBe('— 分鐘');
 
     for (let i = 0; i < navCalls.length; i += 1) {
       await resolveNav(i, routeFor('拉麵職人'));
@@ -471,5 +572,43 @@ describe('MapNavScreen route fetch', () => {
 
     await resolveNav(0, routeFor(longName));
     await waitRendered();
+  });
+
+  it('rotates the active camera bearing when engine.heading changes while standing still', async () => {
+    stubSession(USER_ID);
+    const fakeMap = new FakeNavMap();
+    const engineWith = (heading: number | null): MapEngine =>
+      makeEngine({ fix: FIX_A, heading, map: fakeMap.asMap(), mapReady: true });
+    const { rerender } = render(<Harness engine={engineWith(90)} />);
+
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    await resolveNav(0, routeFor('拉麵職人'));
+    await waitRendered();
+
+    // Entering active nav faced the initial compass heading (90), even
+    // though the GPS fix carries no heading.
+    expect(fakeMap.easeToCalls.at(-1)?.bearing).toBe(90);
+    fakeMap.easeToCalls.length = 0;
+
+    // Same fix position, compass turns: the heading-up camera follows.
+    rerender(<Harness engine={engineWith(200)} />);
+    await waitFor(() => expect(fakeMap.easeToCalls.length).toBe(1), { timeout: 5000 });
+    const turned = fakeMap.easeToCalls[0]!;
+    expect(turned.bearing).toBe(200);
+    expect(turned.center).toEqual([FIX_A.lng, FIX_A.lat]);
+    expect(turned.zoom).toBe(18.8);
+    expect(turned.pitch).toBe(62);
+    expect(turned.padding).toEqual({ top: 240, bottom: 0, left: 0, right: 0 });
+    expect(turned.duration).toBe(prefersReducedMotion() ? 0 : 220);
+
+    // A sub-deadband change (1°) leaves the camera alone.
+    fakeMap.easeToCalls.length = 0;
+    rerender(<Harness engine={engineWith(201)} />);
+    expect(fakeMap.easeToCalls).toHaveLength(0);
+
+    // A change past the 2° deadband rotates again.
+    rerender(<Harness engine={engineWith(210)} />);
+    await waitFor(() => expect(fakeMap.easeToCalls.length).toBe(1), { timeout: 5000 });
+    expect(fakeMap.easeToCalls[0]?.bearing).toBe(210);
   });
 });

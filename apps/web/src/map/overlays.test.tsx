@@ -32,13 +32,19 @@ import {
   labelLiftPx,
   make2DPin,
   MapOverlays,
+  ME_MARKER_SIZE,
   pinColorForCategory,
+  resolveCharacterFacing,
 } from './overlays';
 
 interface FakeMarker {
   element: HTMLElement;
   anchor: string | undefined;
   offset: [number, number] | undefined;
+  rotationAlignment: string | undefined;
+  pitchAlignment: string | undefined;
+  rotation: number | undefined;
+  addToCalls: unknown[];
   lngLat: [number, number] | undefined;
   setLngLatCalls: [number, number][];
   removed: number;
@@ -51,14 +57,26 @@ vi.mock('maplibre-gl', () => {
     element: HTMLElement;
     anchor: string | undefined;
     offset: [number, number] | undefined;
+    rotationAlignment: string | undefined;
+    pitchAlignment: string | undefined;
+    rotation: number | undefined;
+    addToCalls: unknown[] = [];
     lngLat: [number, number] | undefined;
     setLngLatCalls: [number, number][] = [];
     removed = 0;
 
-    constructor(opts: { element: HTMLElement; anchor?: string; offset?: [number, number] }) {
+    constructor(opts: {
+      element: HTMLElement;
+      anchor?: string;
+      offset?: [number, number];
+      rotationAlignment?: string;
+      pitchAlignment?: string;
+    }) {
       this.element = opts.element;
       this.anchor = opts.anchor;
       this.offset = opts.offset;
+      this.rotationAlignment = opts.rotationAlignment;
+      this.pitchAlignment = opts.pitchAlignment;
       markerInstances.push(this);
     }
 
@@ -68,12 +86,18 @@ vi.mock('maplibre-gl', () => {
       return this;
     }
 
+    setRotation(rotation: number): this {
+      this.rotation = rotation;
+      return this;
+    }
+
     setOffset(offset: [number, number]): this {
       this.offset = offset;
       return this;
     }
 
-    addTo(): this {
+    addTo(map?: unknown): this {
+      this.addToCalls.push(map);
       return this;
     }
 
@@ -273,6 +297,7 @@ const stubLink: TRPCLink<AppRouter> = () => (opts) =>
 function makeEngine({
   mode = 'home',
   fix = FIX_A,
+  heading,
   town = null,
   places = PLACES,
   selectedPlaceId = null,
@@ -280,6 +305,7 @@ function makeEngine({
 }: {
   mode?: MapViewMode;
   fix?: GeoFix | null;
+  heading?: number | null;
   town?: MapTown | null;
   places?: MapPlace[];
   selectedPlaceId?: string | null;
@@ -294,6 +320,7 @@ function makeEngine({
     town,
     inTown: true,
     fix,
+    heading,
     permission: 'granted',
     allPlaces: false,
     openCount: 1,
@@ -358,6 +385,8 @@ const zoneOf = (marker: FakeMarker): boolean => marker.element.classList.contain
 const awayBubbleOf = (marker: FakeMarker): boolean =>
   marker.element.classList.contains('bm-away-bubble');
 const sleepingOf = (marker: FakeMarker): boolean => marker.element.textContent.includes('Zz');
+const headingArrowOf = (marker: FakeMarker): boolean =>
+  marker.element.classList.contains('bm-heading-arrow');
 
 let fakeMap: FakeMap;
 
@@ -459,6 +488,42 @@ describe('pinColorForCategory', () => {
     for (const category of ['japanese', 'korean', 'curry', 'unknown']) {
       expect(pinColorForCategory(category)).toBe('#3A8D5C');
     }
+  });
+});
+
+describe('resolveCharacterFacing', () => {
+  it('always faces back while navigating, whatever the heading and bearing', () => {
+    expect(resolveCharacterFacing(0, 0, true)).toBe('back');
+    expect(resolveCharacterFacing(180, 0, true)).toBe('back');
+    expect(resolveCharacterFacing(270, 180, true, 'front')).toBe('back');
+    expect(resolveCharacterFacing(null, 90, true)).toBe('back');
+  });
+
+  it('faces front without a usable heading', () => {
+    expect(resolveCharacterFacing(null, 0, false)).toBe('front');
+    expect(resolveCharacterFacing(null, 0, false, 'back')).toBe('front');
+    expect(resolveCharacterFacing(Number.NaN, 0, false)).toBe('front');
+  });
+
+  it('faces away up-screen and toward the camera down-screen on a north-up map', () => {
+    expect(resolveCharacterFacing(0, 0, false)).toBe('back');
+    expect(resolveCharacterFacing(180, 0, false)).toBe('front');
+  });
+
+  it('measures the heading against a rotated map bearing', () => {
+    expect(resolveCharacterFacing(90, 90, false)).toBe('back');
+    expect(resolveCharacterFacing(270, 90, false)).toBe('front');
+  });
+
+  it('holds the previous facing inside the 85°..95° hysteresis band', () => {
+    // From front: stays front at 87° (and at the 85° edge), flips at 84°.
+    expect(resolveCharacterFacing(87, 0, false, 'front')).toBe('front');
+    expect(resolveCharacterFacing(85, 0, false, 'front')).toBe('front');
+    expect(resolveCharacterFacing(84, 0, false, 'front')).toBe('back');
+    // From back: stays back at 93° (and at the 95° edge), flips at 96°.
+    expect(resolveCharacterFacing(93, 0, false, 'back')).toBe('back');
+    expect(resolveCharacterFacing(95, 0, false, 'back')).toBe('back');
+    expect(resolveCharacterFacing(96, 0, false, 'back')).toBe('front');
   });
 });
 
@@ -603,7 +668,7 @@ describe('MapOverlays people markers', () => {
     expect(pin?.removed).toBe(1);
   });
 
-  it('only moves (setLngLat) a people marker when just its position changed', async () => {
+  it('only moves (setLngLat) a ghost marker when just its position changed', async () => {
     const ghostA = ghost();
     const friendA = friend();
     const { rerenderEngine } = renderOverlays(
@@ -628,12 +693,17 @@ describe('MapOverlays people markers', () => {
     expect(ghostMarker?.removed).toBe(0);
     expect(ghostMarker?.setLngLatCalls.length).toBeGreaterThan(callsBefore);
     expect(ghostMarker?.setLngLatCalls.at(-1)).toEqual([121.006, 25.005]);
-    // The me marker follows the fix in place, dataset ground truth included.
-    expect(createdMarkers(meOf)).toEqual([meMarker]);
-    expect(meMarker?.removed).toBe(0);
-    expect(meMarker?.lngLat).toEqual([121.01, 25.01]);
-    expect(meMarker?.element.dataset.lat).toBe('25.01');
-    expect(meMarker?.element.dataset.lng).toBe('121.01');
+    // The me marker follows the fix too; the jump also flips it into the
+    // walk animation, so its signature changes and it is recreated once at
+    // the new position, dataset ground truth included.
+    expect(meMarker?.removed).toBe(1);
+    expect(createdMarkers(meOf)).toHaveLength(2);
+    const movedMe = liveMarkers(meOf)[0];
+    expect(movedMe).not.toBe(meMarker);
+    expect(movedMe?.lngLat).toEqual([121.01, 25.01]);
+    expect(movedMe?.element.dataset.lat).toBe('25.01');
+    expect(movedMe?.element.dataset.lng).toBe('121.01');
+    expect(movedMe?.element.dataset.state).toBe('walk');
   });
 
   it('recreates only the friend marker when the friend look changed', async () => {
@@ -910,5 +980,141 @@ describe('MapOverlays people markers', () => {
     }
     expect(labelMarker).toBeDefined();
     expect(labelMarker?.removed).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('MapOverlays me marker', () => {
+  it('renders the me creature at the enlarged 72px marker size', async () => {
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)).toHaveLength(1));
+
+    const me = liveMarkers(meOf)[0]?.element;
+    expect(ME_MARKER_SIZE).toBe(72);
+    expect(me?.style.width).toBe('72px');
+    expect(me?.querySelector('svg')?.getAttribute('width')).toBe('72');
+    expect(me?.dataset.state).toBe('idle');
+  });
+
+  it('shows the back view (no front-face eye) when heading north on a north-up map', async () => {
+    renderOverlays(makeEngine({ heading: 0, snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.facing).toBe('back'));
+
+    const me = liveMarkers(meOf)[0]?.element;
+    // The front-face markup's eye circle is stripped for the back view.
+    expect(me?.querySelector('circle[cx="25.8"]')).toBeNull();
+  });
+
+  it('shows the front view when heading south on a north-up map', async () => {
+    renderOverlays(makeEngine({ heading: 180, snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.facing).toBe('front'));
+
+    const me = liveMarkers(meOf)[0]?.element;
+    expect(me?.querySelector('circle[cx="25.8"]')).not.toBeNull();
+  });
+
+  it('plays the walk animation at GPS walking speed', async () => {
+    renderOverlays(makeEngine({ fix: { ...FIX_A, speed: 1.2 }, snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.state).toBe('walk'));
+
+    const me = liveMarkers(meOf)[0]?.element;
+    expect(me?.querySelector('svg')?.getAttribute('class')).toContain('cr-a-walk');
+  });
+});
+
+describe('MapOverlays heading arrow', () => {
+  it('mounts and rotates from engine.heading in home mode without recreating people markers', async () => {
+    const { rerenderEngine } = renderOverlays(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    const arrow = createdMarkers(headingArrowOf)[0];
+    expect(arrow).toBeDefined();
+    expect(arrow?.anchor).toBe('center');
+    expect(arrow?.rotationAlignment).toBe('map');
+    expect(arrow?.pitchAlignment).toBe('map');
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(arrow?.rotation).toBe(90);
+    expect(arrow?.element.dataset.heading).toBe('90');
+    expect(arrow?.lngLat).toEqual([FIX_A.lng, FIX_A.lat]);
+    expect(arrow?.addToCalls).toHaveLength(1);
+    expect(arrow?.removed).toBe(0);
+
+    await waitFor(() => expect(liveMarkers(meOf)).toHaveLength(1));
+    const meMarker = liveMarkers(meOf)[0];
+    // The user's creature sits above the ground arrow.
+    expect(meMarker?.element.style.zIndex).toBe('1');
+
+    // Heading-only change: same arrow marker re-rotates in place, and the
+    // people markers are not reconciled/recreated.
+    rerenderEngine(makeEngine({ heading: 180, snapshot: presence() }));
+    await waitFor(() => expect(arrow?.rotation).toBe(180));
+    expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
+    expect(arrow?.addToCalls).toHaveLength(1);
+    expect(arrow?.removed).toBe(0);
+    expect(arrow?.element.dataset.heading).toBe('180');
+    expect(createdMarkers(meOf)).toEqual([meMarker]);
+    expect(meMarker?.removed).toBe(0);
+
+    // The arrow follows the fix position as well as the heading.
+    const moved = { ...FIX_A, lat: 25.01, lng: 121.01 };
+    rerenderEngine(makeEngine({ fix: moved, heading: 270, snapshot: presence() }));
+    await waitFor(() => expect(arrow?.lngLat).toEqual([121.01, 25.01]));
+    expect(arrow?.rotation).toBe(270);
+    expect(arrow?.element.dataset.heading).toBe('270');
+  });
+
+  it('falls back to fix.heading and hides/removes when no heading is available', async () => {
+    const gpsFix: GeoFix = { ...FIX_A, heading: 135 };
+    const { rerenderEngine } = renderOverlays(makeEngine({ fix: gpsFix, snapshot: presence() }));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    const arrow = createdMarkers(headingArrowOf)[0];
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(arrow?.rotation).toBe(135);
+    expect(arrow?.element.dataset.heading).toBe('135');
+
+    rerenderEngine(
+      makeEngine({ fix: { ...FIX_A, heading: null }, heading: null, snapshot: presence() }),
+    );
+    expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.dataset.heading).toBeUndefined();
+    expect(arrow?.removed).toBe(1);
+    expect(arrow?.addToCalls).toHaveLength(1);
+
+    // A fresh heading remounts the same controller marker.
+    rerenderEngine(makeEngine({ heading: 45, snapshot: presence() }));
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
+    expect(arrow?.addToCalls).toHaveLength(2);
+    expect(arrow?.rotation).toBe(45);
+  });
+
+  it('hides the heading arrow in night and away modes even with a heading', async () => {
+    const { rerenderEngine } = renderOverlays(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    const arrow = createdMarkers(headingArrowOf)[0];
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(arrow?.addToCalls).toHaveLength(1);
+
+    rerenderEngine(makeEngine({ mode: 'night', heading: 90, snapshot: presence() }));
+    expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.dataset.heading).toBeUndefined();
+    expect(arrow?.removed).toBe(1);
+
+    rerenderEngine(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(arrow?.addToCalls).toHaveLength(2);
+
+    rerenderEngine(makeEngine({ mode: 'away', town: TOWN, heading: 90, snapshot: presence() }));
+    expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.dataset.heading).toBeUndefined();
+    expect(arrow?.removed).toBe(2);
   });
 });

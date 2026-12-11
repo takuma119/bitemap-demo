@@ -39,6 +39,8 @@ export type CreatureState = 'idle' | 'walk' | 'eat' | 'sleep' | 'hop';
 
 export type CreatureFrame = 'source' | 'visual';
 
+export type CreatureFacing = 'front' | 'back';
+
 export interface CreatureParams {
   readonly species: SpeciesKey;
   /** Palette key; defaults to `orig`. */
@@ -49,6 +51,8 @@ export interface CreatureParams {
   readonly acc?: AccKey | null;
   /** `source` keeps the 256 box; `visual` centres on the drawn bounds. */
   readonly frame?: CreatureFrame;
+  /** `front` shows the face; `back` renders the creature from behind. Defaults to `front`. */
+  readonly facing?: CreatureFacing;
 }
 
 export interface CreatureParts {
@@ -69,6 +73,7 @@ export interface CreatureSvgOptions {
 
 const STATES: readonly CreatureState[] = ['idle', 'walk', 'eat', 'sleep', 'hop'];
 const FRAMES: readonly CreatureFrame[] = ['source', 'visual'];
+const FACINGS: readonly CreatureFacing[] = ['front', 'back'];
 
 const ROOT_CLASS: Readonly<Record<CreatureState, string>> = {
   idle: 'cr-a-idle',
@@ -164,12 +169,52 @@ function visualViewBox(species: SpeciesKey, hat: HatKey | null, acc: AccKey | nu
   return `${x} ${y} ${VISUAL_FRAME_SIDE} ${VISUAL_FRAME_SIDE}`;
 }
 
+/**
+ * The front-face markup (eyes, cheeks, mouth) shared verbatim by every
+ * species body, at the very end of `.cr-body`. Stripped for the back view.
+ */
+const FRONT_FACE_MARKUP =
+  '<circle cx="25.8" cy="38.5" r="2" fill="#142b32"></circle>' +
+  '<circle cx="38.2" cy="38.5" r="2" fill="#142b32"></circle>' +
+  '<ellipse cx="21.200000000000003" cy="43.7" rx="3.2" ry="1.7" fill="#f26b4f" opacity=".38"></ellipse>' +
+  '<ellipse cx="42.800000000000004" cy="43.7" rx="3.2" ry="1.7" fill="#f26b4f" opacity=".38"></ellipse>' +
+  '<path d="M29.6 43.9c.8.9 4 .9 4.8 0" fill="none" stroke="#142b32" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"></path>';
+
+/** The pig snout in the raw body template; stripped for the back view. */
+const PIG_SNOUT_MARKUP =
+  '<ellipse cx="32" cy="43.8" rx="6.4" ry="4.4" fill="{{c1}}" opacity=".5"></ellipse>' +
+  '<circle cx="30" cy="43.4" r="1.05" fill="{{c2}}"></circle>' +
+  '<circle cx="34" cy="43.4" r="1.05" fill="{{c2}}"></circle>';
+
+/** Curly pig tail for the back view; `{{c2}}` resolves through the palette. */
+const PIG_BACK_TAIL_MARKUP =
+  '<path class="cr-tail" d="M32 45.2c2.2-1.8 4.4-.6 3.8 1.4-.5 1.7-2.8 1.5-2.6-.1.2-1.1 1.4-1 1.4-.2" fill="none" stroke="{{c2}}" stroke-width="1.7" stroke-linecap="round"></path>';
+
 function bodyMarkup(
   data: CreatureSpeciesParts,
   palette: readonly string[],
   state: CreatureState,
   idPrefix: string,
+  species: SpeciesKey,
+  facing: CreatureFacing,
 ): string {
+  if (facing === 'back') {
+    let rawBody = data.body;
+    if (!rawBody.includes(FRONT_FACE_MARKUP)) {
+      throw new Error('creature front-face markup does not match the extracted body');
+    }
+    rawBody = rawBody.replace(FRONT_FACE_MARKUP, '');
+    if (species === 'pig') {
+      if (!rawBody.includes(PIG_SNOUT_MARKUP)) {
+        throw new Error('creature pig snout markup does not match the extracted body');
+      }
+      rawBody = rawBody.replace(PIG_SNOUT_MARKUP, '');
+      const close = rawBody.lastIndexOf('</g>');
+      if (close < 0) throw new Error('creature pig body has no closing group');
+      rawBody = rawBody.slice(0, close) + PIG_BACK_TAIL_MARKUP + rawBody.slice(close);
+    }
+    return fillMarkup(rawBody, palette, idPrefix);
+  }
   let body = fillMarkup(data.body, palette, idPrefix);
   if (state === 'sleep') {
     if (!body.includes(CREATURE_STATE_PATCHES.sleep.eyeFrom)) {
@@ -186,6 +231,7 @@ export function creatureParts(params: CreatureParams, idPrefix: string): Creatur
   const colour = keyOf(COLOUR_KEYS, params.colour ?? 'orig', 'colour');
   const state = keyOf(STATES, params.state ?? 'idle', 'state');
   const frame = keyOf(FRAMES, params.frame ?? 'source', 'frame');
+  const facing = keyOf(FACINGS, params.facing ?? 'front', 'facing');
   const hat =
     params.hat === undefined || params.hat === null ? null : keyOf(HAT_KEYS, params.hat, 'hat');
   const acc =
@@ -195,7 +241,7 @@ export function creatureParts(params: CreatureParams, idPrefix: string): Creatur
   const palette = data.palettes[colour];
   if (palette === undefined) throw new Error(`creature ${species} has no ${colour} palette`);
 
-  const body = bodyMarkup(data, palette, state, idPrefix);
+  const body = bodyMarkup(data, palette, state, idPrefix, species, facing);
   const extras: string[] = [];
   if (state === 'eat') extras.push(CREATURE_STATE_PATCHES.eat);
   if (state === 'sleep') extras.push(CREATURE_STATE_PATCHES.sleep.zz);

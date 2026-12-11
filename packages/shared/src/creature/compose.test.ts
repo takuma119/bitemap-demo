@@ -15,7 +15,7 @@ import {
 } from '../catalogs';
 
 import { VISUAL_FRAME_SIDE, creatureParts, creatureSvg } from './compose';
-import { CREATURE_RIG_BOXES } from './parts.generated';
+import { CREATURE_RIG_BOXES, CREATURE_SPECIES } from './parts.generated';
 import type { CreatureBox } from './parts.generated';
 
 const DIR = fileURLToPath(
@@ -234,4 +234,61 @@ describe('visual frame centres every combination', () => {
       }
     }
   }
+});
+
+// --- back facing -----------------------------------------------------------
+
+describe('back facing', () => {
+  it('defaults to front', () => {
+    for (const species of SPECIES_KEYS) {
+      expect(creatureParts({ species }, 'facing-default')).toEqual(
+        creatureParts({ species, facing: 'front' }, 'facing-default'),
+      );
+    }
+  });
+
+  for (const species of SPECIES_KEYS) {
+    it(`${species} back omits eyes, cheeks and mouth but keeps body and feet`, () => {
+      const back = creatureParts({ species, facing: 'back' }, 'facing-back');
+      expect(back.inner).not.toContain('cx="25.8" cy="38.5"');
+      expect(back.inner).not.toContain('cx="38.2" cy="38.5"');
+      expect(back.inner).not.toContain('cx="21.200000000000003" cy="43.7"');
+      expect(back.inner).not.toContain('M29.6 43.9');
+      expect(back.inner).toContain('<g class="cr-body">');
+      expect(back.inner).toContain('cy="55.6"');
+      expect(back.inner).not.toContain('{{');
+      // Sanity: the front view really carries the face being stripped.
+      const front = creatureParts({ species }, 'facing-back');
+      expect(front.inner).toContain('cx="25.8" cy="38.5"');
+    });
+  }
+
+  it('pig back removes the snout and adds a tail in the palette colour', () => {
+    const back = creatureParts({ species: 'pig', facing: 'back' }, 'facing-pig');
+    expect(back.inner).not.toContain('cx="30" cy="43.4"');
+    expect(back.inner).not.toContain('cx="34" cy="43.4"');
+    const tail = /<path class="cr-tail"[^>]*>/.exec(back.inner)?.[0];
+    expect(tail).toBeDefined();
+    const tailColour = CREATURE_SPECIES.pig.palettes.orig[2];
+    expect(tailColour).toBeDefined();
+    expect(tail).toContain(`stroke="${tailColour}"`);
+    expect(tail).not.toContain('{{c2}}');
+  });
+
+  it('back keeps the walk root class', () => {
+    const parts = creatureParts({ species: 'pig', facing: 'back', state: 'walk' }, 'facing-walk');
+    expect(parts.rootClass).toBe('cr-a-walk');
+  });
+
+  it('back with sleep does not throw and shows no eyes', () => {
+    const parts = creatureParts({ species: 'pig', facing: 'back', state: 'sleep' }, 'facing-sleep');
+    expect(parts.rootClass).toBe('cr-a-sleep');
+    expect(parts.inner).not.toContain('cx="25.8" cy="38.5"');
+  });
+
+  it('rejects an unknown facing', () => {
+    expect(() =>
+      creatureParts({ species: 'pig', facing: 'sideways' as never }, 'facing-invalid'),
+    ).toThrow(/unknown creature facing/);
+  });
 });
