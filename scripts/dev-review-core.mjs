@@ -404,10 +404,11 @@ function normalizeRound(raw) {
 export function readRounds(repoRoot) {
   const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'rounds.json'), []);
   if (!Array.isArray(raw)) return [];
-  return raw
-    .map(normalizeRound)
-    .filter((record) => record !== null)
-    .sort((a, b) => a.round - b.round);
+  const byRound = new Map();
+  for (const record of raw.map(normalizeRound).filter((entry) => entry !== null)) {
+    byRound.set(record.round, record);
+  }
+  return [...byRound.values()].sort((a, b) => a.round - b.round);
 }
 
 function writeRounds(repoRoot, rounds) {
@@ -606,8 +607,11 @@ export function ensureCommitVersion(repoRoot, { summary } = {}) {
   const commitSubject = gitOut(repoRoot, ['log', '-1', '--pretty=%s']);
 
   if (branchRounds.length === 0) {
+    const baselineRound = rounds.some((r) => r.round === 0)
+      ? Math.max(state.round, maxRoundIn(rounds)) + 1
+      : 0;
     const record = {
-      round: 0,
+      round: baselineRound,
       createdAt: nowIso(),
       agent: state.agent,
       summary: summary || commitSubject || 'Baseline (before AI changes)',
@@ -627,7 +631,7 @@ export function ensureCommitVersion(repoRoot, { summary } = {}) {
     const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
     ensureReviewDir(repoRoot);
     writeRounds(repoRoot, nextRounds);
-    return { round: 0, record, created: true, rounds: nextRounds };
+    return { round: baselineRound, record, created: true, rounds: nextRounds };
   }
 
   if (!gitInfo.headSha) {
@@ -1397,29 +1401,27 @@ export function recordRoundSnapshot(
 
   const existing = rounds.find((record) => record.round === roundNum);
   let record;
-  if (roundNum === 0) {
-    record = existing
-      ? { ...existing, screenshots: upsert(existing.screenshots) }
-      : {
-          round: 0,
-          createdAt: nowIso(),
-          agent: state.agent,
-          summary: summary || 'Baseline (before AI changes)',
-          branch: gitInfo.branch,
-          commitSha: gitInfo.headSha,
-          parentSha: null,
-          diffStat: '',
-          filesChanged: [],
-          status: 'baseline',
-          feedbackJsonPath: null,
-          feedbackMdPath: null,
-          prSummaryPath: null,
-          approvedAt: null,
-          revertedFromRound: null,
-          screenshots: [shotRecord],
-        };
-  } else if (existing) {
+  if (existing) {
     record = { ...existing, screenshots: upsert(existing.screenshots) };
+  } else if (roundNum === 0) {
+    record = {
+      round: 0,
+      createdAt: nowIso(),
+      agent: state.agent,
+      summary: summary || 'Baseline (before AI changes)',
+      branch: gitInfo.branch,
+      commitSha: gitInfo.headSha,
+      parentSha: null,
+      diffStat: '',
+      filesChanged: [],
+      status: 'baseline',
+      feedbackJsonPath: null,
+      feedbackMdPath: null,
+      prSummaryPath: null,
+      approvedAt: null,
+      revertedFromRound: null,
+      screenshots: [shotRecord],
+    };
   } else {
     record = {
       round: roundNum,
