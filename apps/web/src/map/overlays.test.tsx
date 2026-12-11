@@ -559,6 +559,69 @@ describe('make2DPin', () => {
     expect(element.querySelector('.bm-gpin-dot .fi')).not.toBeNull();
     expect(element.querySelector('.bm-gpin-name')?.textContent).toBe(PLACE.name);
   });
+
+  it('renders the name inside .bm-gpin-label alongside the dot when showName is true', () => {
+    const onSelect = vi.fn();
+    const element = make2DPin(PLACE, { selected: false, showName: true, onSelect });
+    // The dot stays in the layout box centred on [lng, lat]; the name is
+    // out of flow inside the label wrapper next to it.
+    const inner = element.querySelector('.bm-gpin-in');
+    expect(inner?.querySelector(':scope > .bm-gpin-dot')).not.toBeNull();
+    const label = inner?.querySelector(':scope > .bm-gpin-label');
+    expect(label).not.toBeNull();
+    expect(label?.querySelector('.bm-gpin-name')?.textContent).toBe(PLACE.name);
+    expect(element.querySelector('.bm-gpin-dot .bm-gpin-name')).toBeNull();
+
+    // Clicking the (absolutely positioned) name still selects the place.
+    label
+      ?.querySelector('.bm-gpin-name')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(PLACE.id);
+  });
+
+  it('renders the name inside .bm-gpin-label for a selected place', () => {
+    const onSelect = vi.fn();
+    const element = make2DPin(PLACE, { selected: true, showName: false, onSelect });
+    const label = element.querySelector('.bm-gpin-in > .bm-gpin-label');
+    expect(label).not.toBeNull();
+    expect(label?.querySelector('.bm-gpin-name')?.textContent).toBe(PLACE.name);
+    expect(element.querySelector('.bm-gpin-in > .bm-gpin-dot')).not.toBeNull();
+
+    element
+      .querySelector('.bm-gpin-name')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(PLACE.id);
+  });
+
+  it('renders the meal tag inside .bm-gpin-label when inMeal is true', () => {
+    const onSelect = vi.fn();
+    const element = make2DPin(PLACE, {
+      selected: false,
+      showName: true,
+      inMeal: true,
+      onSelect,
+    });
+    const label = element.querySelector('.bm-gpin-in > .bm-gpin-label');
+    expect(label).not.toBeNull();
+    expect(label?.querySelector('.bm-gpin-name')?.textContent).toBe(PLACE.name);
+    expect(label?.querySelector('.bm-map-meal-tag')?.textContent).toBe('約飯中');
+    expect(element.querySelector('.bm-gpin-in > .bm-gpin-dot')).not.toBeNull();
+
+    element
+      .querySelector('.bm-gpin-name')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(PLACE.id);
+  });
+
+  it('renders no .bm-gpin-label for a pin-only dot', () => {
+    const element = make2DPin(PLACE, {
+      selected: false,
+      showName: false,
+      onSelect: () => undefined,
+    });
+    expect(element.querySelector('.bm-gpin-label')).toBeNull();
+    expect(element.querySelector('.bm-gpin-in > .bm-gpin-mini')).not.toBeNull();
+  });
 });
 
 describe('MapOverlays people markers', () => {

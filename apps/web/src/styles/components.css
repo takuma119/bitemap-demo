@@ -7132,9 +7132,12 @@
   pointer-events: auto;
 }
 /* Map stall labels: a slim frosted pill floating above each 3D stall, with a
-   small diamond pointer at its bottom edge aimed at the stall below. */
+   small diamond pointer at its bottom edge aimed at the stall below.
+   This element is a MapLibre marker root: `.maplibregl-marker` sets
+   `position: absolute; top: 0; left: 0;`, which already anchors `::after`,
+   so never override `position` here (a relative root would sit in normal
+   flow and shift with preceding markers). */
 .lbl.bm-map-lbl {
-  position: relative;
   height: 26px;
   padding: 0 9px 0 5px;
   border-radius: 13px;
@@ -7230,9 +7233,10 @@
 /* Floating meal card on the 3D map, styled like v5's `.bubble`. MapLibre
    positions the host root (anchor bottom + lift offset), so the card itself
    is relative with no transform; every colour is a token, so dark mode
-   follows `:root.dark` automatically. */
+   follows `:root.dark` automatically.
+   The host is a MapLibre marker root, so it must keep MapLibre's
+   `position: absolute` and never override `position` here. */
 .bm-meal-bubble-host {
-  position: relative;
   isolation: isolate;
 }
 .bubble.bm-meal-bubble {
@@ -8846,13 +8850,25 @@
 .bm-gpin {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 .bm-gpin-in {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: bm-pin-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.bm-gpin-label {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  animation: bm-pin-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  pointer-events: auto;
 }
 .bm-gpin-dot {
   width: 22px;

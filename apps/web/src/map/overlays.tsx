@@ -321,6 +321,7 @@ export function pinColorForCategory(category: PlaceCategory): string {
 }
 
 const PIN2D_LABEL_HEIGHT = 24;
+const PIN2D_DOT_RADIUS = 11;
 /** Pin-only dots keep this far (px) from every already-placed pin. */
 const PIN2D_MIN_SPACING_PX = 18;
 const PIN2D_NEAR_MAX_DOTS = 40;
@@ -479,16 +480,19 @@ export function make2DPin(
     icon.src = foodIconUrl(place.category);
     icon.alt = '';
     dot.append(icon);
+    const label = document.createElement('span');
+    label.className = 'bm-gpin-label';
     const name = document.createElement('span');
     name.className = 'bm-gpin-name';
     name.textContent = place.name;
-    inner.append(dot, name);
+    label.append(name);
     if (inMeal) {
       const badge = document.createElement('span');
       badge.className = 'bm-map-meal-tag';
       badge.textContent = opts.mealLabel ?? IN_MEAL_BADGE_LABEL;
-      inner.append(badge);
+      label.append(badge);
     }
+    inner.append(dot, label);
   } else {
     const mini = document.createElement('span');
     mini.className = 'bm-gpin-mini';
@@ -1350,7 +1354,7 @@ export function MapOverlays(): null {
           const width = estimateLabelWidth(place.name, inMeal);
           return {
             id: place.id,
-            x: x - width / 2,
+            x: x - PIN2D_DOT_RADIUS,
             y: y - PIN2D_LABEL_HEIGHT / 2,
             width,
             height: PIN2D_LABEL_HEIGHT,

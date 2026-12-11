@@ -164,4 +164,19 @@ describe('phone.css port', () => {
       /:root:not\(\[data-parity\]\) \.pg:not\(\.has-tab\) > \.pg-foot\s*\{[^}]*padding-bottom:\s*calc\(var\(--pg-foot-bottom, 14px\) \+ var\(--bm-sab\)\)/s,
     );
   });
+
+  it('keeps MapLibre marker roots from overriding absolute positioning', () => {
+    const components = readFileSync('apps/web/src/styles/components.css', 'utf8');
+    // `.maplibregl-marker` (from maplibre-gl.css) sets `position: absolute`;
+    // a `position: relative` on a marker root (higher specificity here)
+    // would put the marker in normal flow and shift it by preceding markers.
+    for (const selector of ['.lbl.bm-map-lbl {', '.bm-meal-bubble-host {', '.bm-gpin {']) {
+      expect(block(components, selector), selector).not.toMatch(/position\s*:\s*relative/);
+    }
+    expect(block(components, '.bm-meal-bubble-host {')).toContain('isolation: isolate');
+    // The 2D pin label sits outside the dot's layout box so MapLibre's
+    // `anchor: 'center'` keeps the dot centred on its [lng, lat].
+    expect(block(components, '.bm-gpin-in {')).toMatch(/position\s*:\s*relative/);
+    expect(block(components, '.bm-gpin-label {')).toMatch(/position\s*:\s*absolute/);
+  });
 });
