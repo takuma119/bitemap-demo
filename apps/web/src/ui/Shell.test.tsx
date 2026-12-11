@@ -20,4 +20,18 @@ describe('shared shell safe-area surfaces', () => {
     );
     expect(container.querySelector('.ph-tabs')).toBeInTheDocument();
   });
+
+  it('renders all five footer tabs with the unread badge on the chat tab', () => {
+    render(<TabBar current="chat" badge={3} />);
+
+    const tabs = screen.getAllByRole('button');
+    expect(tabs).toHaveLength(5);
+    for (const label of ['地圖', '約飯', '聊天', '排行榜', '個人']) {
+      expect(tabs.some((tab) => tab.textContent?.includes(label))).toBe(true);
+    }
+    const chatTab = tabs.find((tab) => tab.textContent?.includes('聊天'));
+    expect(chatTab?.querySelector('.bdg')).toHaveTextContent('3');
+    const mealsTab = tabs.find((tab) => tab.textContent?.includes('約飯'));
+    expect(mealsTab?.querySelector('.bdg')).not.toBeInTheDocument();
+  });
 });

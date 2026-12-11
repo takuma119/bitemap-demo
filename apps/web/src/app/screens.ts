@@ -132,6 +132,7 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   extra('meal-menu', '飯局選單', null, '/meal-menu', { base: 'meal', scrimBack: true }),
   extra('notifications', '通知', null, '/notifications', {}),
   extra('admin', '管理', null, '/admin', {}),
+  extra('chat-home', '聊天', 'chat', '/chat-home', {}),
 ];
 
 /** Every routable screen: the 45 v5 screens plus the app-only ones. */
@@ -145,6 +146,7 @@ export const SCREEN_BY_ID: ReadonlyMap<string, ScreenMeta> = new Map(
 export const TAB_TARGETS: Record<TabKey, string> = {
   map: '/',
   meals: '/meals-home',
+  chat: '/chat-home',
   rank: '/rank',
   me: '/me',
 };

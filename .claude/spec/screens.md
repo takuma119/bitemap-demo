@@ -4,7 +4,7 @@ The 45 v5 screens, made real, and the screens v5 lacks. For **layout, copy and m
 
 Conventions:
 - Each screen keeps its prototype id as its route: `/map-home`, `/meal/:id` … (`/` = map-home). Overlays (`base` in the prototype: ghost-card, ghost-eat, wave, intent, precise, chengju) render over their base screen with a scrim, as in v5.
-- Tabs: 地圖 `/` · 約飯 `/meals` · 排行榜 `/rank` · 個人 `/me`. The 約飯 badge = unread meal + DM messages + pending invites and requests.
+- Tabs: 地圖 `/` · 約飯 `/meals-home` · 聊天 `/chat-home` · 排行榜 `/rank` · 個人 `/me`. The 聊天 badge = `conversations.badge` unread chat/DM messages.
 - Copy in 「」 is the v5 string with real values substituted. `{x}` marks a variable.
 - Every list has loading (skeleton rows), empty and error states, composed from v5 components (§7).
 
@@ -98,12 +98,12 @@ Conventions:
 
 ## 2. Meals (11)
 
-**2026-12-11 flow update:** 約飯首頁 separates 飯局、聊天、好友 into three peer tabs. Each pane remains mounted and restores its own scroll position when switching; `/meals-home?view=meals|chat|friends` preserves the selected pane. 飯局列開飯局詳情；聊天列依最近訊息排序並提供聊天室搜尋、群組／私訊篩選、陌生訊息入口及未讀數；好友頁重用好友搜尋、好友邀請、QR 和私訊流程。飯局主要清單依草稿、進行中、附近可加入、歷史的次序呈現，邀請位於飯局分頁的獨立邀請區；歷史預設收合並顯示筆數。個人頁以單一登出入口取代重複快捷卡，登出、刪除草稿、替換店家及跨流程選擇一律使用 App 內確認框。發起約飯提供共同選店（可編輯候選清單）與指定店家（單一餐廳）；搜尋和集合點返回後保留草稿。地圖餐廳詳情可加入草稿或投票中的共同選店飯局。滑一滑兩模式都沿用原餐廳卡，只用手勢／左右按鈕快速瀏覽；瀏覽不寫入票選，投票與轉盤只由投票定案流程觸發。
+**2026-12-11 flow update:** 底部導覽新增獨立的「聊天」標籤（`/chat-home`，含聊天與好友），與「約飯」（`/meals-home`）分離；約飯首頁專注於飯局（草稿、進行中飯局、飯局邀請、附近可加入、歷史飯局），聊天標籤包含聊天清單與好友。每個分頁維持掛載並在切換時還原各自的捲動位置。飯局列開飯局詳情；聊天列依最近訊息排序並提供聊天室搜尋、群組／私訊篩選、陌生訊息入口及未讀數；好友頁重用好友搜尋、好友邀請、QR 和私訊流程。飯局主要清單依草稿、進行中、附近可加入、歷史的次序呈現，邀請位於獨立邀請區；歷史預設收合並顯示筆數。個人頁以單一登出入口取代重複快捷卡，登出、刪除草稿、替換店家及跨流程選擇一律使用 App 內確認框。發起約飯提供共同選店（可編輯候選清單）與指定店家（單一餐廳）；搜尋和集合點返回後保留草稿。地圖餐廳詳情可加入草稿或投票中的共同選店飯局。滑一滑兩模式都沿用原餐廳卡，只用手勢／左右按鈕快速瀏覽；瀏覽不寫入票選，投票與轉盤只由投票定案流程觸發。
 
 ### meals-home · 約飯 — `/meals-home` (tab 約飯)
 - Header: `+ 發起約飯` → `meal-new`; tabs 飯局／聊天／好友 are peers. Search/filter state, pane data and scroll positions survive tab changes.
 - 飯局分頁：主要清單依序顯示草稿、進行中飯局及附近可加入飯局；飯局邀請顯示在獨立邀請區。草稿更多選單刪除前確認；沒有草稿時不顯示草稿卡。沒有進行中飯局時顯示精簡建立入口。歷史飯局摘要顯示筆數，點擊後進入獨立歷史頁，不在進行中清單下方展開；歷史列表每頁 20 筆，可上一頁／下一頁，沿用游標 API。完整飯局列顯示日期時間、集合點、指定店家或候選數、成員數／頭像與真實狀態，點擊後開詳情。
-- 聊天分頁：全部、飯局群組、好友私訊、陌生訊息及各分類的搜尋結果都每頁 5 筆。有資料時顯示頁碼與上一頁／下一頁；換頁後回到列表頂部，下一頁載入失敗時保留當前清單並可重試。聊天室依最近訊息排序，可搜尋名稱與最後訊息，列表顯示最後訊息、時間與未讀數。聊天未讀與底部約飯徽章共用 `conversations.badge`。陌生訊息來源為 `requests.inbox`，可搜尋暱稱與內容，接受後開獨立私訊。
+- 聊天分頁：全部、飯局群組、好友私訊、陌生訊息及各分類的搜尋結果都每頁 5 筆。有資料時顯示頁碼與上一頁／下一頁；換頁後回到列表頂部，下一頁載入失敗時保留當前清單並可重試。聊天室依最近訊息排序，可搜尋名稱與最後訊息，列表顯示最後訊息、時間與未讀數。聊天未讀與底部聊天徽章共用 `conversations.badge`。陌生訊息來源為 `requests.inbox`，可搜尋暱稱與內容，接受後開獨立私訊。
 - 好友分頁：重用好友搜尋與新增、好友邀請、我的 QR、美食名片及私訊功能；好友資料取自 `friends.list`，點名字／頭像開好友名片，訊息按鈕開獨立 DM。`/friends` 和個人頁好友數入口沿用同一套好友畫面。
 - New users find v5's content here from the starter pack (§20.2); it's mock and hides when 示範資料 is off.
 - Pending invite cards (`meals.invitesForMe`): 「{name} 邀你」, 「{HH:MM} {place|spot} · 「{note}」」. 好啊 → join → `meal/:id`; 這次不了 → decline.

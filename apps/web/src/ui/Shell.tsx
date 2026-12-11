@@ -70,11 +70,12 @@ export function Page({
   );
 }
 
-export type TabKey = 'map' | 'meals' | 'rank' | 'me';
+export type TabKey = 'map' | 'meals' | 'chat' | 'rank' | 'me';
 
 const TABS: { key: TabKey; label: string; icon: IconName }[] = [
   { key: 'map', label: '地圖', icon: 'map' },
   { key: 'meals', label: '約飯', icon: 'users' },
+  { key: 'chat', label: '聊天', icon: 'msg' },
   { key: 'rank', label: '排行榜', icon: 'trophy' },
   { key: 'me', label: '個人', icon: 'user' },
 ];
@@ -106,7 +107,7 @@ export function TabBar({ current, onSelect, badge = 0, className }: TabBarProps)
         >
           <Icon name={tab.icon} />
           {tab.label}
-          {tab.key === 'meals' && badge > 0 ? <Badge>{badge}</Badge> : null}
+          {tab.key === 'chat' && badge > 0 ? <Badge>{badge}</Badge> : null}
         </button>
       ))}
     </nav>
