@@ -1955,6 +1955,142 @@ describe('ensureCommitVersion', () => {
     expect(created.created).toBe(true);
     expect(created.record.summary).toBe('Custom version');
   });
+
+  it('allocates a unique baseline round on a second branch instead of a duplicate round 0', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/branch-a']);
+    const shaA = headSha(repo);
+
+    const baselineA = core.ensureCommitVersion(repo);
+    expect(baselineA.created).toBe(true);
+    expect(baselineA.round).toBe(0);
+    expect(baselineA.record.status).toBe('baseline');
+    expect(baselineA.record.branch).toBe('feat/branch-a');
+    expect(baselineA.record.commitSha).toBe(shaA);
+
+    const snapshotA = core.recordRoundSnapshot(repo, {
+      round: baselineA.round,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(snapshotA.round).toBe(0);
+    expect(snapshotA.screenshot.beforePath).toBe(
+      '.dev-review/rounds/round-0/snapshot-map-light.png',
+    );
+
+    git(repo, ['checkout', '-q', '-b', 'feat/branch-b']);
+    writeFileIn(repo, 'branch-b.txt', 'branch b\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'branch b work']);
+    const shaB = headSha(repo);
+
+    const baselineB = core.ensureCommitVersion(repo);
+    expect(baselineB.created).toBe(true);
+    expect(baselineB.round).toBeGreaterThan(0);
+    expect(baselineB.record.round).toBe(baselineB.round);
+    expect(baselineB.record.status).toBe('baseline');
+    expect(baselineB.record.branch).toBe('feat/branch-b');
+    expect(baselineB.record.commitSha).toBe(shaB);
+
+    const afterEnsure = core.readRounds(repo);
+    expect(afterEnsure).toHaveLength(2);
+    expect(afterEnsure.map((entry) => entry.round)).toEqual([0, baselineB.round]);
+    const recordAAfterEnsure = afterEnsure.find((entry) => entry.round === 0);
+    expect(recordAAfterEnsure?.branch).toBe('feat/branch-a');
+    expect(recordAAfterEnsure?.commitSha).toBe(shaA);
+    expect(recordAAfterEnsure?.status).toBe('baseline');
+
+    const snapshotB = core.recordRoundSnapshot(repo, {
+      round: baselineB.round,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(snapshotB.round).toBe(baselineB.round);
+    expect(snapshotB.screenshot.beforePath).toBe(
+      `.dev-review/rounds/round-${baselineB.round}/snapshot-map-light.png`,
+    );
+
+    const afterSnapshot = core.readRounds(repo);
+    expect(afterSnapshot).toHaveLength(2);
+    expect(afterSnapshot.map((entry) => entry.round)).toEqual([0, baselineB.round]);
+
+    const recordA = afterSnapshot.find((entry) => entry.round === 0);
+    expect(recordA?.branch).toBe('feat/branch-a');
+    expect(recordA?.commitSha).toBe(shaA);
+    expect(recordA?.status).toBe('baseline');
+    expect(recordA?.screenshots).toHaveLength(1);
+    expect(recordA?.screenshots[0]?.route).toBe('/map');
+    expect(recordA?.screenshots[0]?.beforePath).toBe(
+      '.dev-review/rounds/round-0/snapshot-map-light.png',
+    );
+
+    const recordB = afterSnapshot.find((entry) => entry.round === baselineB.round);
+    expect(recordB?.branch).toBe('feat/branch-b');
+    expect(recordB?.commitSha).toBe(shaB);
+    expect(recordB?.status).toBe('baseline');
+    expect(recordB?.screenshots).toHaveLength(1);
+    expect(recordB?.screenshots[0]?.route).toBe('/map');
+    expect(recordB?.screenshots[0]?.beforePath).toBe(
+      `.dev-review/rounds/round-${baselineB.round}/snapshot-map-light.png`,
+    );
+    expect(
+      existsSync(join(repo, '.dev-review', 'rounds', 'round-0', 'snapshot-map-light.png')),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(repo, '.dev-review', 'rounds', `round-${baselineB.round}`, 'snapshot-map-light.png'),
+      ),
+    ).toBe(true);
+
+    const repeat = core.ensureCommitVersion(repo);
+    expect(repeat.created).toBe(false);
+    expect(repeat.round).toBe(baselineB.round);
+    expect(core.readRounds(repo)).toHaveLength(2);
+  });
+
+  it('readRounds deduplicates legacy duplicate round numbers preferring the last entry', () => {
+    const repo = makeRepo('main');
+    writeFileIn(
+      repo,
+      '.dev-review/rounds.json',
+      `${JSON.stringify(
+        [
+          {
+            round: 0,
+            branch: 'feat/branch-a',
+            commitSha: 'aaa',
+            status: 'baseline',
+            summary: 'old a',
+          },
+          {
+            round: 1,
+            branch: 'feat/branch-a',
+            commitSha: 'bbb',
+            status: 'ready',
+            summary: 'round one',
+          },
+          {
+            round: 0,
+            branch: 'feat/branch-b',
+            commitSha: 'ccc',
+            status: 'baseline',
+            summary: 'new b',
+          },
+        ],
+        null,
+        2,
+      )}\n`,
+    );
+
+    const rounds = core.readRounds(repo);
+    expect(rounds.map((entry) => entry.round)).toEqual([0, 1]);
+    expect(rounds[0]?.branch).toBe('feat/branch-b');
+    expect(rounds[0]?.commitSha).toBe('ccc');
+    expect(rounds[0]?.summary).toBe('new b');
+    expect(rounds[0]?.status).toBe('baseline');
+  });
 });
 
 describe('recordRoundSnapshot per-page metadata', () => {
