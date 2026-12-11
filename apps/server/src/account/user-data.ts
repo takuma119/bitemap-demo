@@ -7,7 +7,11 @@
  */
 
 /** Columns whose value is the opaque key `u:<userId>` rather than a bare id. */
-export const USER_KEY_COLUMNS: ReadonlySet<string> = new Set(['member_key', 'sender_key']);
+export const USER_KEY_COLUMNS: ReadonlySet<string> = new Set([
+  'member_key',
+  'sender_key',
+  'added_by_member_key',
+]);
 
 /**
  * Table → the columns that link a row to a user. Pair tables list both sides,
@@ -40,6 +44,8 @@ export const USER_DATA_TABLES: Readonly<Record<string, readonly string[]>> = {
   meals: ['host_user_id'],
   meal_members: ['user_id', 'member_key'],
   meal_swipes: ['member_key'],
+  meal_options: ['added_by_member_key'],
+  meal_votes: ['member_key'],
   meal_invites: ['from_user_id', 'to_user_id'],
   meal_links: ['created_by'],
   ledger: ['user_id'],
@@ -118,6 +124,8 @@ export const DELETE_ACTIONS: Readonly<Record<string, DeleteAction>> = {
   meals: 'anonymise',
   meal_members: 'anonymise',
   meal_swipes: 'keep',
+  meal_options: 'keep',
+  meal_votes: 'keep',
   meal_invites: 'anonymise',
   meal_links: 'keep',
   ledger: 'delete',

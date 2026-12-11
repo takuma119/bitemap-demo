@@ -2,6 +2,7 @@
 import { TASTE_TAGS, TITLES, type TasteTag, type TitleKey } from '@bitemap/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
@@ -21,8 +22,10 @@ export function BiteCardScreen() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const back = useBack('/me');
-  const [mode, setMode] = useState<'me' | 'friend'>('me');
-  const [pickedFriendId, setPickedFriendId] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const targetUserId = params.get('userId');
+  const [mode, setMode] = useState<'me' | 'friend'>(targetUserId === null ? 'me' : 'friend');
+  const [pickedFriendId, setPickedFriendId] = useState<string | null>(targetUserId);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
 

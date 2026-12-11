@@ -200,7 +200,14 @@ export function ChatThread({
   }, [toast]);
 
   const send = useMutation(trpc.conversations.send.mutationOptions());
-  const markRead = useMutation(trpc.conversations.markRead.mutationOptions());
+  const markRead = useMutation(
+    trpc.conversations.markRead.mutationOptions({
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
+        void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
+      },
+    }),
+  );
 
   const sendWith = useCallback(
     (body: string, clientId: string) => {

@@ -9,25 +9,25 @@ import {
   formatHHMM,
   taipeiMinute,
 } from '@bitemap/shared';
-import type { CuisineKey, PlaceSummary } from '@bitemap/shared';
+import type { CuisineKey, MealListItem, PlaceSummary } from '@bitemap/shared';
 import {
   QueryClientContext,
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { ScreenMeta } from '../../app/screens';
 import { useSession } from '../../app/useSession';
-import { playSfx, useAudioSettings } from '../../lib/audio';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
-import { Coin, Icon, MePill, Tile, foodIconUrl } from '../../ui';
+import { Coin, Creature, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
-import { useMapFilters } from '../../map/filters';
+import { activeAdvancedCount, useMapFilters, type MapFilters } from '../../map/filters';
 import { readShowGhosts, writeShowGhosts } from '../../map/ghost-layer';
 import { browseOrigin } from './browse';
 import { MapDiceSheet } from './MapDiceSheet';
@@ -43,6 +43,7 @@ import { useMapMe } from './useMapMe';
 import { takeIntentToast, useMyIntent } from './useMyIntent';
 import { useNearbyPeopleCount } from './useNearbyPeopleCount';
 import { useSheetDrag } from './useSheetDrag';
+import { readMealDraft, summarizeMealDraft } from '../meals/mealDraft';
 
 function visibilityText(me: MapMe | null): string {
   switch (me?.visibility) {
@@ -56,9 +57,16 @@ function visibilityText(me: MapMe | null): string {
 }
 
 /** V5.mapTop: the me-pill and the bell (with an unread dot). */
-function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
+function MapTopInner({
+  me,
+  unread,
+  showMeals = false,
+}: {
+  me: MapMe | null;
+  unread: number;
+  showMeals?: boolean;
+}) {
   const navigate = useNavigate();
-  const audio = useAudioSettings();
   return (
     <>
       <div
@@ -79,30 +87,16 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
         )}
       </div>
       <div
-        className="fl"
+        className={showMeals ? 'fl bm-map-top-actions' : 'fl'}
         style={{
           top: 'calc(var(--st-h) + 12px)',
           right: 'max(16px, env(safe-area-inset-right, 0px))',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {!isParity() ? (
-            <button
-              type="button"
-              className={['rb', 'bm-audio-btn', audio.bgmEnabled ? 'is-playing' : '']
-                .filter(Boolean)
-                .join(' ')}
-              aria-label={audio.bgmEnabled ? '靜音背景音樂' : '開啟背景音樂'}
-              aria-pressed={audio.bgmEnabled}
-              onClick={() => {
-                const next = !audio.bgmEnabled;
-                audio.setBgmEnabled(next);
-                playSfx(next ? 'toggleOn' : 'toggleOff');
-              }}
-            >
-              <Icon name={audio.bgmEnabled ? 'music' : 'volumeOff'} />
-            </button>
-          ) : null}
+        <div
+          className={showMeals ? 'bm-map-top-controls' : undefined}
+          style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+        >
           <button
             type="button"
             className="rb bm-bell"
@@ -126,12 +120,15 @@ function MapTopInner({ me, unread }: { me: MapMe | null; unread: number }) {
             ) : null}
           </button>
         </div>
+        {showMeals ? <MapMealsPopover /> : null}
       </div>
     </>
   );
 }
 
-function ConnectedMapTop({ me }: { me: MapMe | null }) {
+/** The bell unread count plus the signed-in-and-onboarded gate, shared by the
+ * v5 top bar and the non-parity home top card. */
+function useMapTopBadge(me: MapMe | null): { unread: number; onboarded: boolean } {
   const trpc = useTRPC();
   const { ready, session } = useSession();
   const badge = useQuery({
@@ -139,32 +136,94 @@ function ConnectedMapTop({ me }: { me: MapMe | null }) {
     enabled: ready && session !== null && session.onboardingDone,
     retry: false,
   });
-  const unread = badge.data?.bell ?? me?.unread.notifications ?? 0;
-  return <MapTopInner me={me} unread={unread} />;
+  return {
+    unread: badge.data?.bell ?? me?.unread.notifications ?? 0,
+    onboarded: ready && session?.onboardingDone === true,
+  };
 }
 
-function MapTop({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+function ConnectedMapTop({ me, showMeals }: { me: MapMe | null; showMeals: boolean }) {
+  const { unread, onboarded } = useMapTopBadge(me);
+  return <MapTopInner me={me} unread={unread} showMeals={showMeals && onboarded} />;
+}
+
+function MapTop({
+  signedIn,
+  me,
+  showMeals = false,
+}: {
+  signedIn: boolean;
+  me: MapMe | null;
+  showMeals?: boolean;
+}) {
   const client = useContext(QueryClientContext);
   if (!signedIn) return null;
   return client === undefined ? (
     <MapTopInner me={me} unread={me?.unread.notifications ?? 0} />
   ) : (
-    <ConnectedMapTop me={me} />
+    <ConnectedMapTop me={me} showMeals={showMeals} />
   );
 }
 
-function LocateButton({ collapsed = false }: { collapsed?: boolean }) {
+function LocateButton({
+  collapsed = false,
+  homeSheet = false,
+}: {
+  collapsed?: boolean;
+  homeSheet?: boolean;
+}) {
   const engine = useMapEngine();
+  const bottom =
+    homeSheet && !isParity()
+      ? 'calc(var(--tab-h) + 70px)'
+      : collapsed
+        ? isParity()
+          ? 'calc(var(--tab-h) + 42px)'
+          : 'calc(var(--tab-h) + 100px)'
+        : undefined;
   return (
     <button
       type="button"
       className="rb bm-locate"
       aria-label="回到我的位置"
-      style={collapsed ? { bottom: 'calc(var(--tab-h) + 42px)' } : undefined}
+      style={bottom === undefined ? undefined : { bottom }}
       onClick={() => engine?.locate()}
     >
       <Icon name="locate" />
     </button>
+  );
+}
+
+function MapIntentButton({
+  signedIn,
+  collapsed = false,
+}: {
+  signedIn: boolean;
+  collapsed?: boolean;
+}) {
+  const navigate = useNavigate();
+  const myIntent = useMyIntent(signedIn);
+  if (!signedIn) return null;
+  const openBottom = isParity() ? 'calc(var(--tab-h) + 153px)' : 'calc(var(--tab-h) + 70px)';
+  return (
+    <div
+      className="fl bm-map-fl-sheet"
+      style={{
+        bottom: collapsed
+          ? isParity()
+            ? 'calc(var(--tab-h) + 42px)'
+            : 'calc(var(--tab-h) + 70px)'
+          : openBottom,
+        left: 'max(16px, env(safe-area-inset-left, 0px))',
+      }}
+    >
+      <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
+        <Icon name="msg" className="ic-s" />
+        {myIntent === null
+          ? '想約飯？'
+          : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
+      </button>
+    </div>
   );
 }
 
@@ -179,6 +238,473 @@ function QuickChipIcon({ icon }: { icon: string }) {
   );
 }
 
+function DraftMealStatusRow({
+  draft,
+  onOpen,
+}: {
+  draft: NonNullable<ReturnType<typeof readMealDraft>>;
+  onOpen: () => void;
+}) {
+  const summary = summarizeMealDraft(draft);
+  return (
+    <button type="button" className="bm-map-meals-draft" onClick={onOpen}>
+      <Icon name="edit" className="ic-s" />
+      <span className="tx">
+        <b>繼續編輯草稿</b>
+        <small>
+          {summary.timeLabel} · {summary.modeLabel}
+        </small>
+        <small>已選 {summary.candidateCount} 家餐廳</small>
+      </span>
+      <Icon name="chev" className="ic-s" />
+    </button>
+  );
+}
+
+function MealResumeRow({
+  item,
+  open,
+  onOpen,
+}: {
+  item: MealListItem;
+  open: boolean;
+  onOpen: () => void;
+}) {
+  const trpc = useTRPC();
+  const detail = useQuery({
+    ...trpc.meals.get.queryOptions({ id: item.id }),
+    enabled: open && item.state === 'choosing' && item.placeName === null,
+    retry: false,
+  });
+  const state = item.state === 'choosing' ? '投票中' : '已決定';
+  return (
+    <button type="button" className="bm-map-meals-row" onClick={onOpen}>
+      <Icon name="calendar" className="ic-s" />
+      <span className="tx">
+        <b>{item.title}</b>
+        <small>
+          {formatHHMM(taipeiMinute(item.meetAt))} ·{' '}
+          {item.placeName ??
+            (detail.data ? `${detail.data.options.length} 家候選餐廳` : '餐廳未定')}
+        </small>
+      </span>
+      <span className="bm-map-meals-status" data-state={item.state}>
+        {state}
+      </span>
+      <Icon name="chev" className="ic-s" />
+    </button>
+  );
+}
+
+function MapMealsPopover() {
+  const navigate = useNavigate();
+  const trpc = useTRPC();
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const draft = readMealDraft();
+  const myMeals = useInfiniteQuery(
+    trpc.meals.listMine.infiniteQueryOptions(
+      { scope: 'active', limit: 50 },
+      { getNextPageParam: (last) => last.nextCursor ?? undefined, retry: false },
+    ),
+  );
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = myMeals;
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setOpen(false);
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  const activeMeals = (myMeals.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (item) => item.state === 'choosing' || item.state === 'decided',
+  );
+  const count = activeMeals.length + Number(draft !== null);
+  const goTo = (path: string) => {
+    setOpen(false);
+    void navigate(path);
+  };
+
+  return (
+    <div className="bm-map-meals" ref={root}>
+      <button
+        type="button"
+        className="bm-map-meals-trigger"
+        aria-controls={id}
+        aria-expanded={open}
+        ref={trigger}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Icon name="calendar" className="ic-s" />
+        我的飯局 <span className="bm-map-meals-count">{count}</span>
+        <Icon name="chev" className="ic-s bm-map-meals-chevron" />
+      </button>
+      <section
+        className="bm-map-meals-panel"
+        id={id}
+        data-open={open}
+        inert={!open}
+        aria-labelledby={`${id}-title`}
+      >
+        <header className="bm-map-meals-header">
+          <h2 id={`${id}-title`}>我的飯局</h2>
+          <button
+            type="button"
+            aria-label="關閉我的飯局"
+            onClick={() => {
+              setOpen(false);
+              trigger.current?.focus();
+            }}
+          >
+            <Icon name="x" className="ic-s" />
+          </button>
+        </header>
+        <div className="bm-map-meals-scroll">
+          {draft === null ? null : (
+            <section className="bm-map-meals-section">
+              <h3 className="bm-map-meals-section-title">
+                約飯草稿 <span>1 份</span>
+              </h3>
+              <DraftMealStatusRow draft={draft} onOpen={() => goTo('/meal-new')} />
+            </section>
+          )}
+          <section className="bm-map-meals-section">
+            <h3 className="bm-map-meals-section-title">
+              進行中的飯局 <span>{activeMeals.length} 場</span>
+            </h3>
+            {activeMeals.map((item) => (
+              <MealResumeRow
+                key={item.id}
+                item={item}
+                open={open}
+                onOpen={() => goTo(`/meal?id=${encodeURIComponent(item.id)}`)}
+              />
+            ))}
+            {myMeals.isError ? (
+              <button
+                type="button"
+                className="bm-map-meals-link"
+                onClick={() => {
+                  if (isFetchNextPageError) void fetchNextPage();
+                  else void myMeals.refetch();
+                }}
+              >
+                載入失敗，點此重試
+              </button>
+            ) : myMeals.isPending || myMeals.isFetchingNextPage ? (
+              <small role="status">載入飯局中…</small>
+            ) : activeMeals.length === 0 ? (
+              <small>目前沒有進行中的飯局</small>
+            ) : null}
+          </section>
+        </div>
+        <button type="button" className="bm-map-meals-link" onClick={() => goTo('/meals-home')}>
+          前往約飯主頁 <Icon name="chev" className="ic-s" />
+        </button>
+      </section>
+    </div>
+  );
+}
+
+/** Non-parity map home top card: avatar, search, dice and bell on the
+ * first row; nearby-people toggle and meals popover on the second. */
+function HomeTopCardInner({
+  signedIn,
+  me,
+  unread,
+  showMeals,
+  filters,
+  people,
+  showGhosts,
+  onToggleGhosts,
+}: {
+  signedIn: boolean;
+  me: MapMe | null;
+  unread: number;
+  showMeals: boolean;
+  filters: MapFilters;
+  people: number;
+  showGhosts: boolean;
+  onToggleGhosts: () => void;
+}) {
+  const navigate = useNavigate();
+  const showMe = signedIn && me !== null;
+  const searchText = filters.searchText;
+  return (
+    <div className="bm-home-top-card">
+      <div className="bm-home-top-row1">
+        {showMe ? (
+          <button
+            type="button"
+            className="bm-home-avatar"
+            aria-label="個人資料"
+            onClick={() => void navigate('/me')}
+          >
+            <Creature species={me.species} size={30} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="bm-home-search"
+          aria-label="搜尋"
+          onClick={() => void navigate('/map-search')}
+        >
+          <Icon name="search" className="ic-s" />
+          <span className="bm-home-search-q">
+            {searchText.trim().length > 0 ? searchText : '想吃什麼？'}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="bm-home-dice"
+          aria-label="今天吃什麼"
+          onClick={() => void navigate('/map-dice')}
+        >
+          <Icon name="dice" />
+        </button>
+        {signedIn ? (
+          <button
+            type="button"
+            className="bm-home-icon-btn"
+            aria-label="通知"
+            onClick={() => void navigate('/notifications')}
+          >
+            <Icon name="bell" />
+            {unread > 0 ? <span className="bdg" aria-hidden="true" /> : null}
+          </button>
+        ) : null}
+      </div>
+      <div className="bm-home-top-row2">
+        <MapFilterFab filters={filters} />
+        <div className="bm-home-top-pills">
+          <button
+            type="button"
+            className="bm-home-people-pill"
+            aria-pressed={showGhosts}
+            onClick={onToggleGhosts}
+          >
+            <Icon name="users" className="ic-s" />
+            附近 {people} 人
+          </button>
+          {signedIn && showMeals ? <MapMealsPopover /> : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConnectedHomeTopCard({
+  signedIn,
+  me,
+  filters,
+  people,
+  showGhosts,
+  onToggleGhosts,
+}: {
+  signedIn: boolean;
+  me: MapMe | null;
+  filters: MapFilters;
+  people: number;
+  showGhosts: boolean;
+  onToggleGhosts: () => void;
+}) {
+  const { unread, onboarded } = useMapTopBadge(me);
+  return (
+    <HomeTopCardInner
+      signedIn={signedIn}
+      me={me}
+      unread={unread}
+      showMeals={onboarded}
+      filters={filters}
+      people={people}
+      showGhosts={showGhosts}
+      onToggleGhosts={onToggleGhosts}
+    />
+  );
+}
+
+/** Non-parity right-side 地圖篩選 FAB plus its anchored filter popover. */
+function MapFilterFab({ filters }: { filters: MapFilters }) {
+  const navigate = useNavigate();
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      setOpen(false);
+      if (root.current?.contains(document.activeElement)) trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  const quick =
+    filters.quick === null ? null : (QUICK_FILTERS.find((f) => f.key === filters.quick) ?? null);
+  const activeCount =
+    filters.cuisines.length +
+    Number(filters.quick !== null) +
+    Number(!filters.openNow) +
+    activeAdvancedCount(filters);
+
+  return (
+    <div className="bm-map-filter-wrap" ref={root}>
+      <button
+        type="button"
+        className="bm-map-filter-fab"
+        aria-label="地圖篩選"
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-controls={id}
+        ref={trigger}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <svg
+          className="bm-map-filter-fab-icon"
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M4 7h16M4 12h16M4 17h16" />
+          <circle cx="16" cy="7" r="2.4" fill="var(--c-card)" />
+          <circle cx="8" cy="12" r="2.4" fill="var(--c-card)" />
+          <circle cx="13" cy="17" r="2.4" fill="var(--c-card)" />
+        </svg>
+        <span className="bm-map-filter-fab-label">地圖篩選</span>
+        {activeCount > 0 ? (
+          <span className="bm-map-filter-fab-badge" aria-hidden="true">
+            {activeCount}
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <section className="bm-map-filter-popover" id={id} aria-label="地圖篩選">
+          <header className="bm-map-filter-pop-head">
+            <h2>地圖篩選</h2>
+            <button type="button" className="bm-map-filter-reset" onClick={() => filters.reset()}>
+              重設
+            </button>
+            <button
+              type="button"
+              className="bm-map-filter-close"
+              aria-label="關閉地圖篩選"
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+              }}
+            >
+              <Icon name="x" className="ic-s" />
+            </button>
+          </header>
+          {quick === null ? null : (
+            <div className="chips">
+              <button
+                type="button"
+                className="chip on"
+                aria-pressed
+                onClick={() => filters.setQuick(null)}
+              >
+                <QuickChipIcon icon={quick.icon} />
+                {quick.zh}
+                <span className="bm-chip-x">
+                  <Icon name="x" className="ic-s" />
+                </span>
+              </button>
+            </div>
+          )}
+          <div className="bm-map-filter-section">
+            <h3 className="bm-map-filter-section-title">營業狀態</h3>
+            <div className="chips">
+              <button
+                type="button"
+                className={filters.openNow ? 'chip open on' : 'chip open'}
+                aria-pressed={filters.openNow}
+                onClick={() => filters.setOpenNow(!filters.openNow)}
+              >
+                <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
+                營業中
+                {filters.openNow ? <Icon name="check" className="ic-s" /> : null}
+              </button>
+            </div>
+          </div>
+          <div className="bm-map-filter-section">
+            <h3 className="bm-map-filter-section-title">料理類型</h3>
+            <div className="chips">
+              <button
+                type="button"
+                className={filters.cuisines.length === 0 ? 'chip bm-chip-picked' : 'chip'}
+                aria-pressed={filters.cuisines.length === 0}
+                onClick={() => filters.setCuisines([])}
+              >
+                全部
+                {filters.cuisines.length === 0 ? <Icon name="check" className="ic-s" /> : null}
+              </button>
+              {CUISINES.map((entry: { key: CuisineKey; zh: string }) => {
+                const selected = filters.cuisines.includes(entry.key);
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={selected ? 'chip bm-chip-picked' : 'chip'}
+                    aria-pressed={selected}
+                    onClick={() => filters.toggleCuisine(entry.key)}
+                  >
+                    {selected ? <Icon name="check" className="ic-s" /> : null}
+                    <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+                    {entry.zh}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="bm-map-filter-more"
+            onClick={() => {
+              setOpen(false);
+              void navigate('/map-half');
+            }}
+          >
+            更多進階篩選 →
+          </button>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 function HomeSheet({
   signedIn,
   me,
@@ -189,10 +715,10 @@ function HomeSheet({
   meLoaded: boolean;
 }) {
   const navigate = useNavigate();
+  const queryClient = useContext(QueryClientContext);
   const engine = useMapEngine();
   const filters = useMapFilters();
   const people = useNearbyPeopleCount();
-  const myIntent = useMyIntent(signedIn);
   const [showGhosts, setShowGhosts] = useState(readShowGhosts);
   const [toast, setToast] = useState<string | null>(takeIntentToast);
   const [collapsed, setCollapsed] = useState(false);
@@ -226,46 +752,136 @@ function HomeSheet({
   const quick =
     filters.quick === null ? null : (QUICK_FILTERS.find((f) => f.key === filters.quick) ?? null);
 
-  return (
+  const filterChipsContent = (
     <>
-      <MapTop signedIn={signedIn} me={me} />
-      <div
-        className="fl"
-        style={{
-          top: 'calc(var(--st-h) + 72px)',
-          left: 'max(16px, env(safe-area-inset-left, 0px))',
-          display: 'flex',
-          gap: 8,
-        }}
-      >
+      {quick === null ? null : (
         <button
           type="button"
-          className={showGhosts ? 'pill' : 'pill off'}
-          style={{ opacity: showGhosts ? 1 : 0.55 }}
-          aria-pressed={showGhosts}
-          onClick={toggleGhosts}
+          className="chip on"
+          aria-pressed
+          onClick={() => filters.setQuick(null)}
         >
-          <Icon name="users" className="ic-s" />
-          附近 {people} 人
+          <QuickChipIcon icon={quick.icon} />
+          {quick.zh}
+          <span className="bm-chip-x">
+            <Icon name="x" className="ic-s" />
+          </span>
         </button>
-        {isParity() ? (
+      )}
+      <button
+        type="button"
+        className={filters.openNow ? 'chip open on' : 'chip open'}
+        aria-pressed={filters.openNow}
+        onClick={() => filters.setOpenNow(!filters.openNow)}
+      >
+        <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
+        營業中
+        {!isParity() && filters.openNow ? <Icon name="check" className="ic-s" /> : null}
+      </button>
+      {isParity() ? null : (
+        <button
+          type="button"
+          className={filters.cuisines.length === 0 ? 'chip bm-chip-picked' : 'chip'}
+          aria-pressed={filters.cuisines.length === 0}
+          onClick={() => filters.setCuisines([])}
+        >
+          全部
+          {filters.cuisines.length === 0 ? <Icon name="check" className="ic-s" /> : null}
+        </button>
+      )}
+      {CUISINES.map((entry: { key: CuisineKey; zh: string }) => {
+        const selected = filters.cuisines.includes(entry.key);
+        return (
+          <button
+            key={entry.key}
+            type="button"
+            className={
+              isParity()
+                ? selected
+                  ? 'chip on'
+                  : 'chip'
+                : selected
+                  ? 'chip bm-chip-picked'
+                  : 'chip'
+            }
+            aria-pressed={selected}
+            onClick={() => filters.toggleCuisine(entry.key)}
+          >
+            {!isParity() && selected ? <Icon name="check" className="ic-s" /> : null}
+            <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+            {entry.zh}
+          </button>
+        );
+      })}
+    </>
+  );
+
+  return (
+    <>
+      {isParity() ? (
+        <MapTop signedIn={signedIn} me={me} showMeals={!isParity()} />
+      ) : queryClient === undefined ? (
+        <HomeTopCardInner
+          signedIn={signedIn}
+          me={me}
+          unread={me?.unread.notifications ?? 0}
+          showMeals={false}
+          filters={filters}
+          people={people}
+          showGhosts={showGhosts}
+          onToggleGhosts={toggleGhosts}
+        />
+      ) : (
+        <ConnectedHomeTopCard
+          signedIn={signedIn}
+          me={me}
+          filters={filters}
+          people={people}
+          showGhosts={showGhosts}
+          onToggleGhosts={toggleGhosts}
+        />
+      )}
+      {isParity() ? (
+        <div
+          className="fl"
+          style={{
+            top: 'calc(var(--st-h) + 72px)',
+            left: 'max(16px, env(safe-area-inset-left, 0px))',
+            display: 'flex',
+            gap: 8,
+          }}
+        >
           <button
             type="button"
-            className="pill sky"
-            aria-busy={signedIn ? (meLoaded ? 'false' : 'true') : undefined}
-            onClick={() => void navigate('/visibility')}
+            className={showGhosts ? 'pill' : 'pill off'}
+            style={{ opacity: showGhosts ? 1 : 0.55 }}
+            aria-pressed={showGhosts}
+            onClick={toggleGhosts}
           >
-            <Icon name="eye" className="ic-s" />
-            誰看得到我 · {visibilityText(me)}
+            <Icon name="users" className="ic-s" />
+            附近 {people} 人
           </button>
-        ) : null}
-      </div>
+          {isParity() ? (
+            <button
+              type="button"
+              className="pill sky"
+              aria-busy={signedIn ? (meLoaded ? 'false' : 'true') : undefined}
+              onClick={() => void navigate('/visibility')}
+            >
+              <Icon name="eye" className="ic-s" />
+              誰看得到我 · {visibilityText(me)}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {engine?.demo?.available === true && engine.demo.on ? (
         <div
           className="fl"
           style={{
-            top: 'calc(var(--st-h) + 114px)',
-            left: 'max(16px, env(safe-area-inset-left, 0px))',
+            top: isParity() ? 'calc(var(--st-h) + 114px)' : 'calc(var(--st-h) + 124px)',
+            left: isParity()
+              ? 'max(16px, env(safe-area-inset-left, 0px))'
+              : 'max(12px, env(safe-area-inset-left, 0px))',
           }}
         >
           <button type="button" className="pill sky" onClick={() => void navigate('/settings')}>
@@ -274,101 +890,111 @@ function HomeSheet({
           </button>
         </div>
       ) : null}
+      <MapIntentButton signedIn={signedIn} collapsed={collapsed} />
+      <LocateButton collapsed={collapsed} homeSheet />
       <div
-        className="fl bm-map-fl-sheet"
-        style={{
-          bottom: collapsed ? 'calc(var(--tab-h) + 42px)' : 'calc(var(--tab-h) + 153px)',
-          left: 'max(16px, env(safe-area-inset-left, 0px))',
-        }}
-      >
-        <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
-          <Icon name="msg" className="ic-s" />
-          {myIntent === null
-            ? '想約飯？'
-            : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
-        </button>
-      </div>
-      <LocateButton collapsed={collapsed} />
-      <div
-        className={`sheet${sheetDrag.className}`}
+        className={
+          isParity() ? `sheet${sheetDrag.className}` : `sheet bm-home-bar${sheetDrag.className}`
+        }
         style={sheetDrag.style}
         ref={sheetElementRef}
         onClickCapture={sheetDrag.onClickCapture}
       >
-        <button
-          type="button"
-          className="handle"
-          aria-label="附近店家"
-          aria-expanded={!collapsed}
-          {...sheetDrag.dragProps}
-          onClick={() => {
-            if (collapsed) {
-              setCollapsed(false);
-            } else {
-              void navigate('/map-half');
-            }
-          }}
-        />
-        <div className="srow" {...sheetDrag.dragProps}>
-          <button
-            type="button"
-            className="search"
-            aria-label="搜尋"
-            onClick={() => {
-              void navigate('/map-half?focus=search');
-            }}
-          >
-            <Icon name="search" />
-            <span className="q">想吃什麼？搜尋店名、料理、地點</span>
-          </button>
-          <button
-            type="button"
-            className="dice-btn"
-            aria-label="今天吃什麼"
-            onClick={() => {
-              void navigate('/map-dice');
-            }}
-          >
-            <Icon name="dice" className="ic-l" />
-          </button>
-        </div>
-        <div className="chips scroll">
-          {quick === null ? null : (
+        {isParity() ? (
+          <>
             <button
               type="button"
-              className="chip on"
-              aria-pressed
-              onClick={() => filters.setQuick(null)}
-            >
-              <QuickChipIcon icon={quick.icon} />
-              {quick.zh}
-              <span className="bm-chip-x">
-                <Icon name="x" className="ic-s" />
-              </span>
-            </button>
-          )}
+              className="handle"
+              aria-label="附近店家"
+              aria-expanded={!collapsed}
+              {...sheetDrag.dragProps}
+              onClick={() => {
+                if (collapsed) {
+                  setCollapsed(false);
+                } else {
+                  void navigate('/map-half');
+                }
+              }}
+            />
+            <div className="srow" {...sheetDrag.dragProps}>
+              <button
+                type="button"
+                className="search"
+                aria-label="搜尋"
+                onClick={() => {
+                  void navigate('/map-half?focus=search');
+                }}
+              >
+                <Icon name="search" />
+                <span className="q">
+                  {!isParity() && filters.searchText.trim().length > 0
+                    ? filters.searchText
+                    : '想吃什麼？搜尋店名、料理、地點'}
+                </span>
+              </button>
+              {isParity() ? (
+                <button
+                  type="button"
+                  className="dice-btn"
+                  aria-label="今天吃什麼"
+                  onClick={() => {
+                    void navigate('/map-dice');
+                  }}
+                >
+                  <Icon name="dice" className="ic-l" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="dice-btn bm-dice-btn"
+                  aria-label="今天吃什麼"
+                  onClick={() => {
+                    void navigate('/map-dice');
+                  }}
+                >
+                  <Icon name="dice" className="bm-dice-icon" />
+                  <span className="bm-dice-label">隨機</span>
+                </button>
+              )}
+            </div>
+            {isParity() ? <div className="chips scroll">{filterChipsContent}</div> : null}
+          </>
+        ) : (
           <button
             type="button"
-            className={filters.openNow ? 'chip open on' : 'chip open'}
-            aria-pressed={filters.openNow}
-            onClick={() => filters.setOpenNow(!filters.openNow)}
+            className="bm-view-nearby-btn bm-home-bar-btn"
+            {...sheetDrag.dragProps}
+            onClick={() => {
+              if (collapsed) {
+                setCollapsed(false);
+              } else {
+                void navigate('/map-half');
+              }
+            }}
           >
-            <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
-            營業中
+            <span className="bm-view-nearby-main">
+              <svg
+                className="ic ic-s"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
+                <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
+                <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              查看附近餐廳
+            </span>
+            <Icon name="chev" className="ic-s bm-view-nearby-ic bm-home-bar-chev" />
           </button>
-          {CUISINES.map((entry: { key: CuisineKey; zh: string }) => (
-            <button
-              key={entry.key}
-              type="button"
-              className={filters.cuisines.includes(entry.key) ? 'chip on' : 'chip'}
-              aria-pressed={filters.cuisines.includes(entry.key)}
-              onClick={() => filters.toggleCuisine(entry.key)}
-            >
-              <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
-              {entry.zh}
-            </button>
-          ))}
-        </div>
+        )}
       </div>
       {signedIn ? <MapLongPress /> : null}
       {toast === null ? null : (

@@ -58,6 +58,53 @@ function listMine(
 }
 
 describe('meals.create', () => {
+  it('stores selected candidates and accepts a new candidate during voting', async () => {
+    const rig = makeMealRig();
+    const places = seedDeckPlaces(rig.h, GATE, 4);
+    const cookie = await signIn(rig, addUser(rig.h));
+    const created = data<{ id: string }>(
+      await call(rig, cookie, 'meals.create', {
+        meetAt: NOW + HOUR_MS,
+        meet: { lat: GATE.lat, lng: GATE.lng, label: '校門口' },
+        mode: 'swipe',
+        candidatePlaceIds: places.slice(0, 2),
+        foodKeys: [],
+        inviteUserIds: [],
+        openToNearby: false,
+        approvalRequired: false,
+        womenOnly: false,
+        sameSchoolOnly: false,
+      }),
+    );
+    await expect(
+      getDeck(rig, cookie, created.id).then((deck) => deck.cards.map((card) => card.placeId)),
+    ).resolves.toEqual(places.slice(0, 2));
+    const stranger = await signIn(rig, addUser(rig.h));
+    expect(
+      (await call(rig, stranger, 'meals.addCandidate', { id: created.id, placeId: places[2] }))
+        .statusCode,
+    ).toBe(404);
+    for (const placeId of places.slice(0, 2)) {
+      expect(
+        (await call(rig, cookie, 'meals.swipe', { id: created.id, placeId, liked: true }))
+          .statusCode,
+      ).toBe(200);
+    }
+    expect((await getMeal(rig, cookie, created.id)).members[0]?.done).toBe(true);
+    expect(
+      (await call(rig, cookie, 'meals.addCandidate', { id: created.id, placeId: places[2] }))
+        .statusCode,
+    ).toBe(200);
+    const deck = await getDeck(rig, cookie, created.id);
+    expect(deck.cards.map((card) => card.placeId)).toEqual(places.slice(0, 3));
+    expect((await getMeal(rig, cookie, created.id)).members[0]?.done).toBe(false);
+    expect(
+      (await call(rig, cookie, 'meals.swipe', { id: created.id, placeId: places[2], liked: true }))
+        .statusCode,
+    ).toBe(200);
+    const view = await getMeal(rig, cookie, created.id);
+    expect(view.tally?.find((item) => item.placeId === places[2])?.likes).toBe(1);
+  });
   it('accepts exactly the times meetAtValid allows', async () => {
     const rig = makeMealRig();
     const cookie = await signIn(rig, addUser(rig.h));

@@ -653,6 +653,24 @@ export const QUICK_FILTERS: readonly QuickFilterDef[] = [
   { key: 'near', zh: '下雨不想走遠', icon: 'pin' },
 ];
 
+// §15.1 nearby-list sort orders, in picker order. `recommended` keeps the
+// original open-bucket/score order; the rest sort the whole filtered set.
+export const NEARBY_SORT_KEYS = ['recommended', 'distance', 'revisit', 'price'] as const;
+
+export type NearbySortKey = (typeof NEARBY_SORT_KEYS)[number];
+
+export interface NearbySortDef {
+  readonly key: NearbySortKey;
+  readonly zh: string;
+}
+
+export const NEARBY_SORTS: readonly NearbySortDef[] = [
+  { key: 'recommended', zh: '推薦' },
+  { key: 'distance', zh: '距離最近' },
+  { key: 'revisit', zh: '再訪率最高' },
+  { key: 'price', zh: '價格最低' },
+];
+
 // §22 handles that may never be taken.
 export const RESERVED_HANDLES: readonly string[] = [
   'admin',

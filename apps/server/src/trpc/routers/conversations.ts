@@ -300,6 +300,18 @@ export const conversationsRouter = router({
             (entry.conversation.lastMessageAt === cursor.at && entry.conversation.id < cursor.id),
         );
       }
+      if (input.kind !== undefined) {
+        visible = visible.filter((entry) => entry.conversation.kind === input.kind);
+      }
+      const search = input.search?.toLocaleLowerCase();
+      if (search) {
+        visible = visible.filter((entry) => {
+          const title = titleFor(ctx.h, entry);
+          const last = lastMessageOf(ctx.h, entry.conversation.id);
+          const preview = last === null ? '' : previewBody(last.body, DM_PREVIEW_CHARS);
+          return `${title} ${preview}`.toLocaleLowerCase().includes(search);
+        });
+      }
       const page = visible.slice(0, input.limit + 1);
       const hasMore = page.length > input.limit;
       const items = page.slice(0, input.limit).map((entry) => summaryFor(ctx.h, caller, entry));

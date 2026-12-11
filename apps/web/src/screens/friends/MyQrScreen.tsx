@@ -216,7 +216,24 @@ export function MyQrScreen() {
               />
             )}
             <b className="bm-qr-name">{me.data?.displayName ?? ''}</b>
-            <small className="muted">{me.data === undefined ? '' : `@${me.data.handle}`}</small>
+            <div className="bm-qr-handle">
+              <small className="muted">{me.data === undefined ? '' : `@${me.data.handle}`}</small>
+              <Button
+                variant="line"
+                sm
+                disabled={me.data === undefined}
+                onClick={() => {
+                  const handle = me.data?.handle;
+                  if (handle === undefined) return;
+                  void navigator.clipboard
+                    .writeText(`@${handle}`)
+                    .then(() => setToast('已複製 ID'))
+                    .catch(() => setToast('複製失敗，請手動複製 ID'));
+                }}
+              >
+                複製
+              </Button>
+            </div>
             <small className="muted">24 小時內有效</small>
             <Button
               variant="line"

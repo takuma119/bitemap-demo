@@ -152,7 +152,7 @@ export function LevelUpScreen() {
         </div>
       </div>
 
-      <div className="pg-foot" style={{ paddingBottom: 40 }}>
+      <div className="pg-foot level-up-foot">
         <button type="button" className="b coral full" onClick={onWardrobe}>
           去換裝
         </button>

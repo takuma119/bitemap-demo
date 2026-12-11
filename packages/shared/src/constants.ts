@@ -534,6 +534,14 @@ export const NEARBY_PAGE_SIZE = 20;
 export const QUICK_PRICE_MAX = 150;
 /** The `下雨不想走遠` quick filter's walk-minute cap. */
 export const QUICK_NEAR_WALK_MIN = 3;
+/** Largest accepted budget cap on the shared place filters. */
+export const PLACE_PRICE_FILTER_MAX = 10_000;
+/** Largest accepted walk-minutes cap on the shared place filters. */
+export const PLACE_WALK_FILTER_MAX_MIN = 60;
+/** Advanced-filter budget choices (`null` = no cap), cheapest first. */
+export const BUDGET_FILTER_OPTIONS: readonly (number | null)[] = [null, 100, 200, 300];
+/** Advanced-filter walk choices in minutes (`null` = no cap). */
+export const WALK_FILTER_OPTIONS: readonly (number | null)[] = [null, 5, 10, 15];
 /** Radius of the map-night sheet's nearby list, in metres. */
 export const NIGHT_LIST_RADIUS_M = 1_500;
 /**

@@ -100,7 +100,7 @@ export function OnboardTasteScreen() {
           </span>
         ) : null}
       </div>
-      <div className="pg-foot" style={{ paddingBottom: 36 }}>
+      <div className="pg-foot onboarding-foot">
         <div className="b2">
           <button
             className="b line"

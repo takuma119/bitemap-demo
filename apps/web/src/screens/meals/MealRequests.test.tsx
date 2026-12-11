@@ -36,6 +36,7 @@ function meal(overrides: Partial<MealView> = {}): MealView {
     capacity: 5,
     me: { ref: 'abcdefghijklmnop', role: 'host', isGuest: false },
     members: [],
+    options: [],
     requests: [
       {
         ref: 'ponmlkjihgfedcba',

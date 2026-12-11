@@ -253,6 +253,13 @@ Wire shapes live in `packages/shared/src/meals-api.ts`; error messages in `MEAL_
 
 Swipe, redeal, update, setEta, decline invite and window close send only meal.changed. Nothing is sent for a lost race, an idempotent repeat, a no-op job or a rejected call. No payload carries the tally.
 
+### 8.10 Meal flow revision (user, 2026-12-11)
+
+- The map and meals home expose an unfinished local meal draft. Time, meeting point, mode and selected places survive navigation. Friend and LINE invitations move to the created meal page.
+- A shared-choice draft keeps a unique ordered list of selected active places without a product count limit; a fixed-place draft keeps one place. Legacy `meals.create` calls without candidates still receive a generated deck. The selected option pool is stored in `meal_options`; the first six seed the optional `meal_candidates` browsing deck.
+- Joined members see live vote counts and member names during `choosing`. `meals.vote` adds or withdraws their vote for one option independently of optional browsing; explicit deck swipes also record their choice. Opening a restaurant card or moving through the quick browse carousel does not vote. `meals.addOption` appends a distinct active place while choosing without changing earlier votes. Every changed ballot or option bumps `version` and publishes `meal.changed`; idempotent repeats do neither.
+- The meal detail stays available after decision and in fixed-place mode, with member invitations and meal chat. Fixed-place mode has no candidate deck or vote controls.
+
 ## 9. Visits and stamps (arrival engine) [test-first]
 
 | Constant | Value |

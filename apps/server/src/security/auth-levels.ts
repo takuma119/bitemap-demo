@@ -103,6 +103,9 @@ export const EXPECTED_AUTH: Record<string, AuthLevel> = {
 
   // meals
   'meals.create': 'user',
+  'meals.addCandidate': 'user',
+  'meals.addOption': 'guestOrUser',
+  'meals.vote': 'guestOrUser',
   'meals.get': 'guestOrUser',
   'meals.listMine': 'user',
   'meals.joinable': 'user',

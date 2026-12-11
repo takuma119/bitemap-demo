@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Icon, Modal, Page, RoundButton } from '../../ui';
+import type { IconName } from '../../ui';
 import { announceIntentChanged } from '../map/useMyIntent';
 import { formatSafetyPhone } from './labels';
 
@@ -16,7 +17,13 @@ const EMERGENCY: ReadonlyArray<{ number: string; title: string; hint: string }> 
   { number: '165', title: '反詐騙', hint: '對方要你加 LINE、轉帳或投資' },
 ];
 
-const RULES = ['第一次見面約在店裡', '對話留在 BiteMap，別急著加 LINE 或談錢', '被拒絕就停'];
+const RULES: ReadonlyArray<{ icon: IconName; title: string; copy: string }> = [
+  { icon: 'home', title: '選擇公開場所', copy: '初次見面以餐廳或人多的場所為主。' },
+  { icon: 'msg', title: '保留站內對話', copy: '避免過早提供住址、電話及私人資訊。' },
+  { icon: 'cash', title: '留意金錢往來', copy: '拒絕不明轉帳、借款及投資邀請。' },
+  { icon: 'users', title: '告知信任的人', copy: '事先分享見面時間與用餐地點。' },
+  { icon: 'shield', title: '感到不適就離開', copy: '尊重彼此界線，必要時立即求助。' },
+];
 
 function EmergencyRows() {
   return (
@@ -41,12 +48,17 @@ export function SafetyScreen() {
   const navigate = useNavigate();
   const back = useBack('/me');
 
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState<'emergency' | 'privacy' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [undoMode, setUndoMode] = useState<VisibilityMode | null>(null);
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const signedIn = session.data != null;
+  const privacy = useQuery({
+    ...trpc.me.privacy.queryOptions(),
+    retry: false,
+    enabled: signedIn,
+  });
   const contacts = useQuery({
     ...trpc.safety.contacts.list.queryOptions(),
     retry: false,
@@ -134,120 +146,202 @@ export function SafetyScreen() {
           icon="shield"
           label="求助"
           style={{ color: 'var(--c-leaf)' }}
-          onClick={() => setHelpOpen(true)}
+          onClick={() => setHelpOpen('emergency')}
         />
       }
     >
-      <button
-        className="b coral full"
-        type="button"
-        style={{ height: 54, fontSize: 17 }}
-        disabled={goInvisible.isPending}
-        onClick={() => goInvisible.mutate()}
-      >
-        <Icon name="eyeOff" />
-        立刻隱身
-      </button>
-      <p className="cap" style={{ marginTop: -4 }}>
-        一鍵讓所有人看不到你，並停止精確分享和想約飯。
-      </p>
+      <section className="card sf-rules-card">
+        <header className="sf-rules-head">
+          <span>
+            <b>見面安全守則</b>
+            <small>與新朋友見面前，請注意以下事項</small>
+          </span>
+          <span className="sf-rules-badge">
+            <Icon name="shield" />
+          </span>
+        </header>
+        <ul className="sf-rules">
+          {RULES.map((rule) => (
+            <li key={rule.title}>
+              <span className="sf-rule-icon">
+                <Icon name={rule.icon} />
+              </span>
+              <span className="sf-rule-copy">
+                <b>{rule.title}</b>
+                <small>{rule.copy}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <div className="sf-g">
-        <span className="lab">緊急電話</span>
-        <EmergencyRows />
-      </div>
-
-      <div className="card">
+      <section className="card sf-contacts-card">
         <div className="sf-sec">
           <b>安全聯絡人</b>
           <span>
             {items.length}/{SAFETY_CONTACTS_MAX}
           </span>
         </div>
-        {items.map((contact) => (
-          <div className="sf-row" key={contact.id}>
-            <span
-              className="tile m"
-              style={{ background: 'var(--c-sky-soft)', color: 'var(--c-sky)' }}
-            >
-              {contact.name.slice(0, 1)}
-            </span>
-            <span className="tx">
-              <b>{contact.name}</b>
-              <small>{formatSafetyPhone(contact.phone)}</small>
-            </span>
-            <button
-              className="link"
-              type="button"
-              onClick={() => void navigate(`/safety-contact?id=${encodeURIComponent(contact.id)}`)}
-            >
-              編輯
-            </button>
+        <p className="sf-section-copy">新增值得信任的朋友，遇到危險時快速取得協助。</p>
+        {contacts.isPending ? (
+          <div className="sf-contact-empty muted">載入安全聯絡人中…</div>
+        ) : items.length === 0 ? (
+          <div className="sf-contact-empty">
+            <Icon name="user" />
+            <span>尚未設定安全聯絡人</span>
+            {items.length < SAFETY_CONTACTS_MAX ? (
+              <button
+                className="sf-add"
+                type="button"
+                onClick={() => void navigate('/safety-contact')}
+              >
+                <Icon name="plus" />
+                新增安全聯絡人
+              </button>
+            ) : null}
           </div>
-        ))}
-        {items.length < SAFETY_CONTACTS_MAX ? (
-          <button className="sf-add" type="button" onClick={() => void navigate('/safety-contact')}>
-            <Icon name="plus" />
-            新增安全聯絡人
-          </button>
-        ) : null}
-      </div>
-
-      <div className="card" style={{ paddingBlock: 4 }}>
-        <div className="sf-row">
-          <span className="tx">
-            <b>我的檢舉</b>
-            <small>{openReports} 件處理中 · 24 小時內回覆</small>
+        ) : (
+          <>
+            {items.map((contact) => (
+              <div className="sf-row" key={contact.id}>
+                <span className="tile m sf-contact-avatar">{contact.name.slice(0, 1)}</span>
+                <span className="tx">
+                  <b>{contact.name}</b>
+                  <small>{formatSafetyPhone(contact.phone)}</small>
+                </span>
+                <button
+                  className="link"
+                  type="button"
+                  onClick={() =>
+                    void navigate(`/safety-contact?id=${encodeURIComponent(contact.id)}`)
+                  }
+                >
+                  編輯
+                </button>
+              </div>
+            ))}
+            {items.length < SAFETY_CONTACTS_MAX ? (
+              <button
+                className="sf-add"
+                type="button"
+                onClick={() => void navigate('/safety-contact')}
+              >
+                <Icon name="plus" />
+                新增安全聯絡人
+              </button>
+            ) : null}
+          </>
+        )}
+        <button className="sf-sos" type="button" onClick={() => setHelpOpen('emergency')}>
+          <span className="sf-sos-badge">SOS</span>
+          <span>
+            <b>緊急求助</b>
+            <small>快速撥打緊急專線</small>
           </span>
-          <button className="link" type="button" onClick={() => void navigate('/safety/reports')}>
-            查看
+          <Icon name="chev" />
+        </button>
+      </section>
+
+      <section className="sf-manage-section">
+        <h2>安全管理</h2>
+        <div className="card sf-manage-card">
+          <button
+            className="sf-manage-row"
+            type="button"
+            onClick={() => void navigate('/safety/reports')}
+            aria-label="查看我的檢舉"
+          >
+            <span className="sf-manage-icon">
+              <Icon name="flag" />
+            </span>
+            <span>
+              <b>我的檢舉</b>
+              <small>{openReports} 件處理中</small>
+            </span>
+            <Icon name="chev" />
+          </button>
+          <button
+            className="sf-manage-row"
+            type="button"
+            onClick={() => void navigate('/safety/blocks')}
+            aria-label={`管理封鎖名單，${blockCount} 人`}
+          >
+            <span className="sf-manage-icon">
+              <Icon name="user" />
+            </span>
+            <span>
+              <b>封鎖名單</b>
+              <small>已封鎖 {blockCount} 人</small>
+            </span>
+            <Icon name="chev" />
+          </button>
+          <button
+            className="sf-manage-row"
+            type="button"
+            onClick={() => void navigate('/safety/reports')}
+            aria-label="檢舉使用者"
+          >
+            <span className="sf-manage-icon">
+              <Icon name="shield" />
+            </span>
+            <span>
+              <b>檢舉使用者</b>
+              <small>回報騷擾、不當行為或可疑帳號</small>
+            </span>
+            <Icon name="chev" />
           </button>
         </div>
-        <div className="sf-row">
-          <span className="tx">
-            <b>封鎖名單</b>
-            <small>{blockCount} 人 · 對方不會知道</small>
+      </section>
+
+      <section className="card sf-privacy-card">
+        <b>隱私保護</b>
+        <div className="sf-privacy-status">
+          <i data-mode={privacy.data?.mode ?? 'loading'} />
+          <span>
+            {privacy.data?.mode === 'hidden'
+              ? '目前為隱身狀態'
+              : privacy.data?.mode === 'count'
+                ? '目前僅顯示附近人數'
+                : privacy.data?.mode === 'anon'
+                  ? '目前為可見狀態'
+                  : '隱私狀態載入中'}
           </span>
-          <button className="link" type="button" onClick={() => void navigate('/safety/blocks')}>
-            管理
+        </div>
+        <p>立即停止其他使用者公開你的位置及附近探索狀態。</p>
+        <div className="sf-privacy-actions">
+          <button
+            className="b coral sf-hide-button"
+            type="button"
+            disabled={goInvisible.isPending}
+            onClick={() => goInvisible.mutate()}
+          >
+            <Icon name="eyeOff" />
+            {goInvisible.isPending ? '隱身中…' : '立即隱身'}
+          </button>
+          <button className="sf-help-button" type="button" onClick={() => setHelpOpen('privacy')}>
+            <Icon name="shield" />
+            操作說明
           </button>
         </div>
-        <div className="sf-row">
-          <span className="tx">
-            <b>檢舉</b>
-            <small>從對話或個人頁的 ⋯ 檢舉，也可以從這裡開始</small>
-          </span>
-          <button className="link" type="button" onClick={() => void navigate('/safety/reports')}>
-            檢舉
-          </button>
-        </div>
-      </div>
+      </section>
+      <p className="sf-footer-note">SOS 不等同緊急救援服務，遇到立即危險時請聯絡警消。</p>
 
-      <div className="card">
-        <div className="sf-sec">
-          <b>見面守則</b>
-          <span>安全小提醒</span>
-        </div>
-        <ol className="sf-rules">
-          {RULES.map((rule, index) => (
-            <li key={rule}>
-              <span>{index + 1}</span>
-              {rule}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <p className="cap">BiteMap 不保存你的位置紀錄。需要協助時，安全中心永遠在這裡。</p>
-
-      {helpOpen ? (
+      {helpOpen !== null ? (
         <Modal bot animUp className="bm-safety-help">
           <div className="m-hd">
-            <RoundButton icon="x" label="關閉" onClick={() => setHelpOpen(false)} />
-            <div className="hd-t">緊急電話</div>
+            <RoundButton icon="x" label="關閉" onClick={() => setHelpOpen(null)} />
+            <div className="hd-t">{helpOpen === 'emergency' ? '緊急電話' : '隱私操作說明'}</div>
             <span />
           </div>
-          <EmergencyRows />
+          {helpOpen === 'emergency' ? (
+            <EmergencyRows />
+          ) : (
+            <div className="sf-help-copy">
+              <Icon name="eyeOff" />
+              <p>立即隱身會停止精確位置分享與想約飯，並讓其他使用者看不到你。</p>
+              <p>完成後可使用提示中的「復原」恢復先前的隱私設定。</p>
+            </div>
+          )}
         </Modal>
       ) : null}
 

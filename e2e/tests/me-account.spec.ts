@@ -102,7 +102,7 @@ test('me, profile edit, export, logout, legal pages and account deletion', async
   // me shows the live name and level.
   await page.goto('/me');
   await expect(page.getByText('小晴', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Lv\.\d+ ·/)).toBeVisible();
+  await expect(page.getByText(/Lv\.\d+\s/)).toBeVisible();
   await expect(page.getByText(/@[a-z0-9_.]+/)).toBeVisible();
 
   // Edit name and handle; me reflects both.

@@ -34,7 +34,7 @@ import { toPlaceFilters, useMapFilters } from './filters';
 import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
 import { useNavState } from './navState';
-import { Joystick } from './Joystick';
+import { Joystick } from './MapJoystick';
 import { useToyTown } from './scene3d/useToyTown';
 import { MapOverlays } from './overlays';
 import { usePresenceSnapshot } from './usePresenceSnapshot';
@@ -103,7 +103,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const trpc = useTRPC();
   const theme = useTheme();
   const location = useLocation();
-  const { openNow, cuisines, quick } = useMapFilters();
+  const { openNow, cuisines, quick, advanced } = useMapFilters();
   const webgl = useMemo(() => webglSupported(), []);
   const allPlaces = useMemo(() => readAllPlaces(), []);
   const queryClient = useQueryClient();
@@ -162,10 +162,10 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       lat: placesFix?.lat ?? DEFAULT_MAP_CENTER.lat,
       lng: placesFix?.lng ?? DEFAULT_MAP_CENTER.lng,
       limit: 200,
-      // The chips and quick filters drive the labels through the server.
-      filters: toPlaceFilters({ openNow, cuisines, quick }),
+      // The chips, quick and advanced filters drive the labels through the server.
+      filters: toPlaceFilters({ openNow, cuisines, quick, advanced }),
     }),
-    [placesFix?.lat, placesFix?.lng, openNow, cuisines, quick],
+    [placesFix?.lat, placesFix?.lng, openNow, cuisines, quick, advanced],
   );
   // The map surface stays mounted across routes; only a visible map needs the
   // place payload (the route sweep otherwise refetches it on every screen).

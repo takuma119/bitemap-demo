@@ -16,7 +16,8 @@ import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { buildMapStyle } from '../../map/styles';
-import { Button, Chip, Creature, Icon, Page, Seg, Toggle, Wheel, foodIconUrl } from '../../ui';
+import { Button, Chip, Icon, Modal, Page, Seg, Toggle } from '../../ui';
+import { confirmInApp } from '../../ui/confirmInApp';
 import { clearMealDraft, readMealDraft, writeMealDraft } from './mealDraft';
 import type { MealDraft, MealDraftPlace } from './mealDraft';
 import {
@@ -133,14 +134,15 @@ export function MealNewScreen() {
   );
   const [meetState, setMeet] = useState<MeetSnap | null>(initial?.meet ?? null);
   const [mode, setMode] = useState<'swipe' | 'fixed'>(initial?.mode ?? 'swipe');
-  const [place] = useState<MealDraftPlace | null>(initial?.place ?? null);
-  const [invitees, setInvitees] = useState<string[]>(initial?.inviteUserIds ?? []);
-  const [lineInvite, setLineInvite] = useState(initial?.lineInvite === true);
+  const [place, setPlace] = useState<MealDraftPlace | null>(initial?.place ?? null);
+  const [candidates, setCandidates] = useState<MealDraftPlace[]>(initial?.candidates ?? []);
   const [openToNearby, setOpenToNearby] = useState(initial?.openToNearby === true);
   const [approvalRequired, setApprovalRequired] = useState(initial?.approvalRequired !== false);
   const [womenOnly, setWomenOnly] = useState(initial?.womenOnly === true);
   const [sameSchoolOnly, setSameSchoolOnly] = useState(initial?.sameSchoolOnly === true);
   const [toast, setToast] = useState<string | null>(null);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [timeOpen, setTimeOpen] = useState(false);
 
   useEffect(() => {
     if (toast === null) return undefined;
@@ -165,11 +167,6 @@ export function MealNewScreen() {
   const town = useQuery({
     ...trpc.towns.get.queryOptions({ id: townId ?? '' }),
     enabled: townId !== null,
-    retry: false,
-  });
-  const friends = useQuery({
-    ...trpc.friends.list.queryOptions(),
-    enabled: onboarded,
     retry: false,
   });
 
@@ -211,16 +208,17 @@ export function MealNewScreen() {
     onboarded &&
     meetAtIsValid &&
     meet !== null &&
-    (invitees.length > 0 || openToNearby || lineInvite) &&
-    (mode === 'swipe' || place !== null);
+    (mode === 'swipe' ? candidates.length > 0 : place !== null);
 
   const draftOf = (): MealDraft => ({
     time: selection,
     meet,
     mode,
     place,
-    inviteUserIds: invitees,
-    lineInvite,
+    candidates,
+    searchState: initial?.searchState ?? { query: '', cuisine: null, budgetMax: null },
+    inviteUserIds: [],
+    lineInvite: false,
     openToNearby,
     approvalRequired,
     womenOnly,
@@ -235,8 +233,10 @@ export function MealNewScreen() {
       meet,
       mode,
       place,
-      inviteUserIds: invitees,
-      lineInvite,
+      candidates,
+      searchState: initial?.searchState ?? { query: '', cuisine: null, budgetMax: null },
+      inviteUserIds: [],
+      lineInvite: false,
       openToNearby,
       approvalRequired,
       womenOnly,
@@ -247,8 +247,8 @@ export function MealNewScreen() {
     meet,
     mode,
     place,
-    invitees,
-    lineInvite,
+    candidates,
+    initial?.searchState,
     openToNearby,
     approvalRequired,
     womenOnly,
@@ -256,9 +256,13 @@ export function MealNewScreen() {
     onboarded,
   ]);
 
-  const openPicker = () => {
+  const openPicker = (pickerMode: 'swipe' | 'fixed' = mode) => {
     writeMealDraft(draftOf());
-    void navigate('/place-picker');
+    void navigate(`/place-picker?mode=${pickerMode}`);
+  };
+  const openMeetPicker = () => {
+    writeMealDraft(draftOf());
+    void navigate('/place-picker?purpose=meet');
   };
 
   const create = useMutation(
@@ -266,7 +270,6 @@ export function MealNewScreen() {
       onError: (error) => setToast(error.message || '建立失敗，請再試一次'),
     }),
   );
-  const createLink = useMutation(trpc.meals.createInviteLink.mutationOptions());
 
   const submit = async () => {
     if (!canSubmit || meet === null || create.isPending) return;
@@ -277,34 +280,45 @@ export function MealNewScreen() {
         meet: meetInput,
         mode,
         ...(mode === 'fixed' && place !== null ? { placeId: place.id } : {}),
+        ...(mode === 'swipe' ? { candidatePlaceIds: candidates.map((item) => item.id) } : {}),
         foodKeys: [],
         budgetMax: null,
-        inviteUserIds: invitees,
+        inviteUserIds: [],
         openToNearby,
         approvalRequired: openToNearby ? approvalRequired : false,
         womenOnly: openToNearby && genderIsFemale ? womenOnly : false,
         sameSchoolOnly: openToNearby && schoolVerified ? sameSchoolOnly : false,
         capacity: MEAL_DEFAULT_CAPACITY,
       });
-      if (lineInvite) {
-        await createLink.mutateAsync({ id: created.id });
-      }
       clearMealDraft();
-      void navigate(`/meal?id=${encodeURIComponent(created.id)}${lineInvite ? '&share=1' : ''}`);
+      void navigate(`/meal?id=${encodeURIComponent(created.id)}`);
     } catch {
       /* the mutation's onError shows the toast */
     }
   };
 
-  const toggleInvitee = (userId: string) => {
-    setInvitees((current) =>
-      current.includes(userId) ? current.filter((id) => id !== userId) : [...current, userId],
-    );
-  };
-
-  const chooseMode = (next: 'swipe' | 'fixed') => {
+  const chooseMode = async (next: 'swipe' | 'fixed') => {
+    if (next === 'fixed' && candidates.length > 0) {
+      const selected = candidates[0] ?? null;
+      if (
+        candidates.length > 1 &&
+        !(await confirmInApp({
+          title: '指定店家只能選一家',
+          description: '切換模式後會保留第一家候選餐廳。',
+          confirmLabel: '繼續切換',
+        }))
+      )
+        return;
+      setPlace(selected);
+      setCandidates([]);
+    }
+    if (next === 'swipe' && place !== null) {
+      setCandidates((current) =>
+        current.some((entry) => entry.id === place.id) ? current : [...current, place],
+      );
+      setPlace(null);
+    }
     setMode(next);
-    if (next === 'fixed' && place === null) openPicker();
   };
 
   const chooseSpot = (spot: MeetSpot) => {
@@ -316,44 +330,63 @@ export function MealNewScreen() {
       title="發起約飯"
       onBack={back}
       foot={
-        <Button
-          variant="coral"
-          full
-          disabled={!canSubmit || create.isPending}
-          onClick={() => void submit()}
-        >
-          揪起來
-        </Button>
+        <div className="bm-meal-submit">
+          <Button
+            variant="coral"
+            full
+            disabled={!canSubmit || create.isPending}
+            onClick={() => void submit()}
+          >
+            揪起來
+          </Button>
+          <small>建立飯局後即可邀請好友</small>
+        </div>
       }
     >
+      <div className="bm-meal-steps" role="group" aria-label="飯局建立流程">
+        <span data-step="current">
+          <i>1</i>
+          <small>建立飯局</small>
+        </span>
+        <b />
+        <span data-step="next">
+          <i>2</i>
+          <small>餐廳投票</small>
+        </span>
+        <b />
+        <span data-step="next">
+          <i>3</i>
+          <small>確認餐廳</small>
+        </span>
+      </div>
       <div className="card">
         <div className="q-h">
-          <b>幾點？</b>
-          <span className="ans">{mealTimeSummary(selection)}</span>
+          <b>
+            <Icon name="calendar" className="ic-s" /> 用餐時間
+          </b>
         </div>
-        <Wheel
-          id="wh-t"
-          columns={[
-            { items: ['今天', '明天'], width: 90 },
-            { items: MEAL_HOURS.map(String), width: 64 },
-            { items: MEAL_MINUTES.map((minute) => String(minute).padStart(2, '0')), width: 64 },
-          ]}
-          separators={['', ':']}
-          value={[selection.day, selection.hourIndex, selection.minuteIndex]}
-          onChange={(next) => {
-            setTime({
-              day: next[0] === 1 ? 1 : 0,
-              hourIndex: next[1] ?? 0,
-              minuteIndex: next[2] ?? 0,
-            });
-          }}
-        />
+        <div className="bm-meal-time-picks">
+          <button type="button" onClick={() => setDateOpen(true)}>
+            <small>日期</small>
+            <b>{selection.day === 0 ? '今天' : '明天'}</b>
+            <Icon name="calendar" className="ic-s" />
+          </button>
+          <button type="button" onClick={() => setTimeOpen(true)}>
+            <small>時間</small>
+            <b>{mealTimeSummary(selection).split(' ').at(-1)}</b>
+            <Icon name="clock" className="ic-s" />
+          </button>
+        </div>
       </div>
 
       <div className="card">
         <div className="q-h">
-          <b>在哪集合？</b>
-          <span className="ans">{meet?.label ?? '—'}</span>
+          <b>
+            <Icon name="pin" className="ic-s" /> 集合地點
+          </b>
+          <button type="button" className="link" onClick={openMeetPicker}>
+            更改地點
+          </button>
         </div>
         {nearest.data === null || nearest.data === undefined ? (
           <div className="mini-map" aria-hidden="true" />
@@ -369,10 +402,10 @@ export function MealNewScreen() {
           type="button"
           className="search bm-meal-search"
           style={{ height: SEARCH_HEIGHT, flex: 'none' }}
-          onClick={openPicker}
+          onClick={openMeetPicker}
         >
           <Icon name="search" className="ic-s" />
-          <span>{place === null ? '搜尋地點或店家' : place.name}</span>
+          <span>搜尋地點或店家</span>
         </button>
         <div className="chips" data-one>
           {spots.slice(0, 3).map((spot) => (
@@ -385,77 +418,62 @@ export function MealNewScreen() {
               {spot.name}
             </Chip>
           ))}
-          <Chip sm onClick={openPicker}>
-            <img className="fi" src={foodIconUrl('ramen')} alt="" />
-            選一家店
-          </Chip>
         </div>
       </div>
 
       <div className="card">
         <div className="q-h">
-          <b>吃什麼？</b>
-          <span className="ans">{mode === 'swipe' ? '一起滑' : (place?.name ?? '已經選好店')}</span>
+          <b>
+            <Icon name="bowl" className="ic-s" /> 用餐方式
+          </b>
+          <span className="ans">
+            {mode === 'swipe' ? `已選 ${candidates.length} 家` : (place?.name ?? '尚未選店')}
+          </span>
         </div>
         <Seg
           options={[
-            { value: 'swipe', label: '一起滑' },
-            { value: 'fixed', label: '已經選好店' },
+            { value: 'swipe', label: '共同選店' },
+            { value: 'fixed', label: '指定店家' },
           ]}
           value={mode}
-          onChange={chooseMode}
+          onChange={(next) => {
+            void chooseMode(next);
+          }}
         />
+        <div className="bm-meal-selected">
+          {(mode === 'fixed' ? (place === null ? [] : [place]) : candidates).map((item) => (
+            <div className="bm-meal-selected-item" key={item.id}>
+              <span className="tx">
+                <b>{item.name}</b>
+              </span>
+              {mode === 'swipe' ? (
+                <button
+                  type="button"
+                  aria-label={`移除 ${item.name}`}
+                  onClick={() =>
+                    setCandidates((current) => current.filter((entry) => entry.id !== item.id))
+                  }
+                >
+                  <Icon name="x" />
+                </button>
+              ) : (
+                <button type="button" aria-label="移除指定店家" onClick={() => setPlace(null)}>
+                  <Icon name="x" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        <Button variant="line" full onClick={() => openPicker()}>
+          <Icon name="plus" className="ic-s" />{' '}
+          {mode === 'fixed' ? '搜尋指定店家' : '搜尋及新增餐廳'}
+        </Button>
       </div>
 
       <div className="card">
         <div className="q-h">
-          <b>跟誰？</b>
-          <span className="ans">{`${invitees.length} 人`}</span>
+          <b>開放飯局</b>
         </div>
-        <div className="whos">
-          {(friends.data?.items ?? []).map((friend) => {
-            const selected = invitees.includes(friend.userId);
-            return (
-              <button
-                key={friend.userId}
-                type="button"
-                className={`who${selected ? ' on' : ''}`}
-                aria-pressed={selected}
-                onClick={() => toggleInvitee(friend.userId)}
-              >
-                <span className="who-f">
-                  <span className="who-in">
-                    <Creature
-                      species={friend.species}
-                      colour={friend.colour}
-                      hat={friend.hat}
-                      acc={friend.acc}
-                      size={58}
-                    />
-                  </span>
-                  <i className="ck">
-                    <Icon name="check" className="ic-s" />
-                  </i>
-                </span>
-                {friend.displayName}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className={`who${lineInvite ? ' on' : ''}`}
-            aria-pressed={lineInvite}
-            onClick={() => setLineInvite((current) => !current)}
-          >
-            <span className="who-f line">
-              <span style={{ color: '#06C755' }}>
-                <Icon name="link" className="ic-l" />
-              </span>
-            </span>
-            LINE 邀請
-          </button>
-        </div>
-        <div className="hr" />
         <div className="bm-meal-open">
           <span>也開放給附近的人</span>
           <Toggle checked={openToNearby} onChange={setOpenToNearby} label="開放給附近的人" />
@@ -500,6 +518,79 @@ export function MealNewScreen() {
           {toast}
         </div>
       )}
+      {dateOpen ? (
+        <Modal bot animUp>
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setDateOpen(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">選擇日期</div>
+            <span />
+          </div>
+          <div className="chips" data-one>
+            {['今天', '明天'].map((label, day) => (
+              <Chip
+                key={label}
+                selected={selection.day === day}
+                onClick={() => {
+                  setTime((current) => ({ ...current, day: day as 0 | 1 }));
+                  setDateOpen(false);
+                }}
+              >
+                {label}
+              </Chip>
+            ))}
+          </div>
+        </Modal>
+      ) : null}
+      {timeOpen ? (
+        <Modal bot animUp>
+          <div className="m-hd">
+            <button className="rb" aria-label="關閉" onClick={() => setTimeOpen(false)}>
+              <Icon name="x" />
+            </button>
+            <div className="hd-t">選擇時間</div>
+            <span />
+          </div>
+          <div className="bm-time-selects">
+            <label>
+              小時
+              <select
+                aria-label="小時"
+                value={selection.hourIndex}
+                onChange={(event) =>
+                  setTime((current) => ({ ...current, hourIndex: Number(event.target.value) }))
+                }
+              >
+                {MEAL_HOURS.map((hour, index) => (
+                  <option key={hour} value={index}>
+                    {String(hour).padStart(2, '0')}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              分鐘
+              <select
+                aria-label="分鐘"
+                value={selection.minuteIndex}
+                onChange={(event) =>
+                  setTime((current) => ({ ...current, minuteIndex: Number(event.target.value) }))
+                }
+              >
+                {MEAL_MINUTES.map((minute, index) => (
+                  <option key={minute} value={index}>
+                    {String(minute).padStart(2, '0')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Button variant="coral" full onClick={() => setTimeOpen(false)}>
+            完成
+          </Button>
+        </Modal>
+      ) : null}
     </Page>
   );
 }

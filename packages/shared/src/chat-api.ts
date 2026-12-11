@@ -50,6 +50,8 @@ export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationsListInput = z.object({
   cursor: z.string().max(256).optional(),
   limit: z.number().int().min(1).max(50).default(CHAT_PAGE_SIZE),
+  kind: z.enum(['meal', 'dm']).optional(),
+  search: z.string().trim().max(200).optional(),
 });
 
 export type ConversationsListInput = z.infer<typeof conversationsListInput>;

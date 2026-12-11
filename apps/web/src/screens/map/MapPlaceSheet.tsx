@@ -13,10 +13,13 @@ import { cubicOut, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { isParity } from '../onboarding/parity';
 import { Chip, Creature, Icon, Skeleton, foodIconUrl } from '../../ui';
+import { confirmInApp } from '../../ui/confirmInApp';
 import { PhotoViewerModal } from '../places/PhotoViewerModal';
 import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
 import { browseOrigin, formatRatingCount } from './browse';
 import { useSheetDrag } from './useSheetDrag';
+import { readMealDraft, writeMealDraft } from '../meals/mealDraft';
+import { defaultMealSelection } from '../meals/mealNewModel';
 
 const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
   { key: 'hours_wrong', zh: '時間不對' },
@@ -43,16 +46,12 @@ function statusLine(place: PlaceDetail) {
 }
 
 function ratingLine(place: PlaceDetail): string | null {
-  const parts: string[] = [];
-  if (place.rating !== null) {
-    const count =
-      place.ratingCount !== null && place.ratingCount > 0
-        ? `（${formatRatingCount(place.ratingCount)}）`
-        : '';
-    parts.push(`★${place.rating}${count}`);
-  }
-  if (place.friendsVisited > 0) parts.push(`朋友去過 ${place.friendsVisited}`);
-  return parts.length === 0 ? null : parts.join(' · ');
+  if (place.rating === null) return null;
+  const count =
+    place.ratingCount !== null && place.ratingCount > 0
+      ? `（${formatRatingCount(place.ratingCount)}）`
+      : '';
+  return `★${place.rating}${count}`;
 }
 
 function hoursText(place: PlaceDetail): string {
@@ -179,6 +178,31 @@ export function MapPlaceSheet({
   const engine = useMapEngine();
   const { session } = useSession();
   const signedIn = session !== null;
+  const myMeals = useQuery({
+    ...trpc.meals.listMine.queryOptions({ limit: 20 }),
+    enabled: signedIn,
+    retry: false,
+  });
+  const choosingMeal = myMeals.data?.items.find(
+    (item) => item.state === 'choosing' && item.mode === 'swipe',
+  );
+  const activeMeal = useQuery({
+    ...trpc.meals.get.queryOptions({ id: choosingMeal?.id ?? '' }),
+    enabled: choosingMeal !== undefined,
+    retry: false,
+  });
+  const addOption = useMutation(
+    trpc.meals.addOption.mutationOptions({
+      onSuccess: () => {
+        if (choosingMeal !== undefined) {
+          void queryClient.invalidateQueries({
+            queryKey: trpc.meals.get.queryKey({ id: choosingMeal.id }),
+          });
+        }
+      },
+      onError: (error) => setToast(error.message || '無法新增候選餐廳'),
+    }),
+  );
   const id = new URLSearchParams(location.search).get('id');
   const origin = browseOrigin(engine);
   const detailInput = { id: id ?? '', ...origin };
@@ -196,6 +220,8 @@ export function MapPlaceSheet({
   const [toast, setToast] = useState<string | null>(null);
   const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
+  const [reviewJumpRequest, setReviewJumpRequest] = useState(0);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   // Google Maps-style two-state sheet: fixed-height preview that expands to
@@ -242,6 +268,7 @@ export function MapPlaceSheet({
   const favorite = useMutation(
     trpc.places.favorite.mutationOptions({
       onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.places.favorites.queryKey() });
         void queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() });
       },
       onError: () => setFavourite(null),
@@ -351,6 +378,25 @@ export function MapPlaceSheet({
   }, [expanded, onExpandedChange]);
 
   useEffect(() => {
+    if (!expanded || reviewJumpRequest === 0) return undefined;
+    const timer = window.setTimeout(
+      () => {
+        const scroller = scrollRef.current;
+        const reviews = scroller?.querySelector<HTMLElement>('#bm-place-reviews');
+        if (scroller !== null && scroller !== undefined && reviews != null) {
+          const top = reviews.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          scroller.scrollTo({
+            top: scroller.scrollTop + top,
+            behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+          });
+        }
+      },
+      prefersReducedMotion() ? 0 : 320,
+    );
+    return () => window.clearTimeout(timer);
+  }, [expanded, reviewJumpRequest]);
+
+  useEffect(() => {
     return () => {
       onExpandedChange?.(false);
     };
@@ -409,6 +455,11 @@ export function MapPlaceSheet({
       return;
     }
     vote.mutate({ id, tagKey, on });
+  };
+
+  const openReviews = () => {
+    setReviewJumpRequest((request) => request + 1);
+    setExpanded(true);
   };
 
   const toggleFavourite = () => {
@@ -556,7 +607,21 @@ export function MapPlaceSheet({
                 <Icon name="walk" className="ic-s" />
                 步行 {place.walkMin} 分
               </span>
-              {ratings === null ? null : ratings}
+              {ratings === null ? null : (
+                <button
+                  type="button"
+                  className="bm-place-rating-link"
+                  aria-label="查看店家評分與評論"
+                  onClick={openReviews}
+                >
+                  {ratings}
+                </button>
+              )}
+              {place.friendsVisited > 0 ? (
+                <span>
+                  {ratings === null ? '' : '· '}朋友去過 {place.friendsVisited}
+                </span>
+              ) : null}
             </span>
             <span className="muted pl-l pl-sp">
               <span>
@@ -589,6 +654,21 @@ export function MapPlaceSheet({
             )}
           </div>
           <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
+          {!parity ? (
+            <button
+              type="button"
+              className="b leaf full bm-place-expand-toggle"
+              aria-expanded={expanded}
+              aria-controls="bm-place-details"
+              onClick={() => {
+                if (expanded && scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+                setExpanded((prev) => !prev);
+              }}
+            >
+              {expanded ? '收合店家詳情' : '查看店家詳情與評價'}
+              <Icon name="chev" className={`bm-place-expand-arrow${expanded ? ' is-up' : ''}`} />
+            </button>
+          ) : null}
           <div
             style={
               !parity && !expanded
@@ -602,7 +682,7 @@ export function MapPlaceSheet({
                 : { display: 'contents' }
             }
           >
-            <div className="bm-contrib">
+            <div className="bm-contrib" id="bm-place-details">
               <div className="bm-contrib-links">
                 <span className="bm-contrib-row">
                   <button type="button" className="link u" onClick={openEdit}>
@@ -639,7 +719,7 @@ export function MapPlaceSheet({
                   );
                 })}
               </div>
-              <div className="bm-comments">
+              <div className="bm-comments" id="bm-place-reviews">
                 <div className="sec-t" style={{ marginTop: 0 }}>
                   大家說
                 </div>
@@ -674,9 +754,83 @@ export function MapPlaceSheet({
           <button
             type="button"
             className="b coral"
-            onClick={() => void navigate(`/meal-new?place=${encodeURIComponent(place.id)}`)}
+            onClick={() => {
+              void (async () => {
+                const draft = readMealDraft();
+                if (
+                  draft !== null &&
+                  choosingMeal !== undefined &&
+                  !(await confirmInApp({
+                    title: '將餐廳加入哪裡？',
+                    description: '可加入目前草稿，或加入正在投票的共同選店飯局。',
+                    confirmLabel: '加入草稿',
+                    cancelLabel: '加入進行中的飯局',
+                  }))
+                ) {
+                  addOption.mutate({ id: choosingMeal.id, placeId: place.id });
+                  return;
+                }
+                if (draft === null && choosingMeal !== undefined) {
+                  if (activeMeal.data?.options.some((option) => option.placeId === place.id)) {
+                    void navigate(`/meal?id=${encodeURIComponent(choosingMeal.id)}`);
+                    return;
+                  }
+                  addOption.mutate({ id: choosingMeal.id, placeId: place.id });
+                } else if (draft === null) {
+                  writeMealDraft({
+                    time: defaultMealSelection(Date.now()),
+                    meet: null,
+                    mode: 'fixed',
+                    place: { id: place.id, name: place.name },
+                    candidates: [],
+                    searchState: { query: '', cuisine: null, budgetMax: null },
+                    inviteUserIds: [],
+                    lineInvite: false,
+                    openToNearby: false,
+                    approvalRequired: true,
+                    womenOnly: false,
+                    sameSchoolOnly: false,
+                  });
+                  void navigate('/meal-new');
+                } else if (draft.mode === 'fixed') {
+                  if (draft.place?.id === place.id) {
+                    void navigate('/meal-new');
+                  } else if (
+                    await confirmInApp({
+                      title: '替換指定店家？',
+                      confirmLabel: '替換',
+                      destructive: true,
+                    })
+                  ) {
+                    writeMealDraft({ ...draft, place: { id: place.id, name: place.name } });
+                    setDraftRevision((current) => current + 1);
+                  }
+                } else if (draft.candidates.some((item) => item.id === place.id)) {
+                  void navigate('/meal-new');
+                } else {
+                  writeMealDraft({
+                    ...draft,
+                    candidates: [...draft.candidates, { id: place.id, name: place.name }],
+                  });
+                  setDraftRevision((current) => current + 1);
+                }
+              })();
+            }}
           >
-            約飯
+            {(() => {
+              void draftRevision;
+              const draft = readMealDraft();
+              return draft === null
+                ? choosingMeal === undefined
+                  ? '約飯'
+                  : activeMeal.data?.options.some((option) => option.placeId === place.id)
+                    ? '回到飯局'
+                    : '加入約飯'
+                : (draft.mode === 'fixed' && draft.place?.id === place.id) ||
+                    draft?.candidates.some((item) => item.id === place.id)
+                  ? '回到飯局'
+                  : '加入約飯';
+            })()}
           </button>
           <button
             type="button"

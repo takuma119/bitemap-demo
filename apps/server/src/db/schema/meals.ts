@@ -188,6 +188,56 @@ export const mealSwipes = sqliteTable(
   ],
 );
 
+export const mealOptions = sqliteTable(
+  'meal_options',
+  {
+    mealId: text('meal_id')
+      .notNull()
+      .references(() => meals.id, { onDelete: 'cascade' }),
+    placeId: text('place_id')
+      .notNull()
+      .references(() => places.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    score: real('score').notNull().default(0),
+    addedByMemberKey: text('added_by_member_key').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mealId, table.placeId] }),
+    uniqueIndex('meal_options_position_unique').on(table.mealId, table.position),
+    foreignKey({
+      columns: [table.mealId, table.addedByMemberKey],
+      foreignColumns: [mealMembers.mealId, mealMembers.memberKey],
+    }).onDelete('cascade'),
+    check('meal_options_position_check', sql`${table.position} >= 0`),
+    check('meal_options_created_at_check', sql`${table.createdAt} >= 0`),
+  ],
+);
+
+export const mealVotes = sqliteTable(
+  'meal_votes',
+  {
+    mealId: text('meal_id').notNull(),
+    memberKey: text('member_key').notNull(),
+    placeId: text('place_id').notNull(),
+    votedAt: integer('voted_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mealId, table.memberKey, table.placeId] }),
+    foreignKey({
+      columns: [table.mealId, table.memberKey],
+      foreignColumns: [mealMembers.mealId, mealMembers.memberKey],
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.mealId, table.placeId],
+      foreignColumns: [mealOptions.mealId, mealOptions.placeId],
+    }).onDelete('cascade'),
+    check('meal_votes_voted_at_check', sql`${table.votedAt} >= 0`),
+    check('meal_votes_created_at_check', sql`${table.createdAt} >= 0`),
+  ],
+);
+
 export const mealRoulette = sqliteTable(
   'meal_roulette',
   {

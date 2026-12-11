@@ -55,11 +55,22 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
   if (input.mode === 'swipe' && input.placeId !== undefined) {
     badRequest(MEAL_ERRORS.MEAL_PLACE_REQUIRED);
   }
+  if (input.mode === 'fixed' && (input.candidatePlaceIds?.length ?? 0) > 0) {
+    badRequest(MEAL_ERRORS.MEAL_PLACE_REQUIRED);
+  }
   if (input.placeId !== undefined) {
     const place = ctx.h.sqlite
       .prepare(`SELECT id FROM places WHERE id = ? AND status = 'active'`)
       .get(input.placeId) as { id: string } | undefined;
     if (place === undefined) badRequest(MEAL_ERRORS.MEAL_PLACE_REQUIRED);
+  }
+  if (input.candidatePlaceIds !== undefined) {
+    for (const candidateId of input.candidatePlaceIds) {
+      const candidate = ctx.h.sqlite
+        .prepare(`SELECT id FROM places WHERE id = ? AND status = 'active'`)
+        .get(candidateId) as { id: string } | undefined;
+      if (candidate === undefined) badRequest(MEAL_ERRORS.MEAL_NOT_CANDIDATE);
+    }
   }
 
   const caller = mealCaller(ctx);
@@ -144,6 +155,22 @@ export function createMealAction(ctx: Context, input: MealCreateInput): MealCrea
       'INSERT INTO meal_food_filters (meal_id, food_key, created_at) VALUES (?, ?, ?)',
     );
     for (const foodKey of input.foodKeys) insertFilter.run(mealId, foodKey, now);
+    if (input.mode === 'swipe') {
+      const insertOption = ctx.h.sqlite.prepare(
+        `INSERT INTO meal_options (meal_id, place_id, position, score, added_by_member_key, created_at)
+         VALUES (?, ?, ?, 0, ?, ?)`,
+      );
+      for (const [position, candidateId] of (input.candidatePlaceIds ?? []).entries()) {
+        insertOption.run(mealId, candidateId, position, `u:${hostId}`, now);
+      }
+      const insertCandidate = ctx.h.sqlite.prepare(
+        `INSERT INTO meal_candidates (meal_id, deck_round, position, place_id, why, score, created_at)
+         VALUES (?, 1, ?, ?, NULL, 0, ?)`,
+      );
+      for (const [position, candidateId] of (input.candidatePlaceIds ?? []).slice(0, 6).entries()) {
+        insertCandidate.run(mealId, position, candidateId, now);
+      }
+    }
     ctx.h.sqlite
       .prepare(
         `INSERT INTO conversations (id, kind, meal_id, dm_key, last_message_at, created_at)

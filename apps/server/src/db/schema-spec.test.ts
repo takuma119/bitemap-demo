@@ -37,9 +37,9 @@ afterAll(() => {
 });
 
 describe('data-and-api.md §1 schema', () => {
-  it('parses exactly 51 tables from the spec', () => {
-    expect(SPEC_TABLES.length, `parsed tables: ${TABLE_NAMES.join(', ')}`).toBe(51);
-    expect(new Set(TABLE_NAMES).size).toBe(51);
+  it('parses exactly 53 tables from the spec', () => {
+    expect(SPEC_TABLES.length, `parsed tables: ${TABLE_NAMES.join(', ')}`).toBe(53);
+    expect(new Set(TABLE_NAMES).size).toBe(53);
   });
 
   it('creates every table the spec lists', () => {

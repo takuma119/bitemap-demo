@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { knobFromPointer } from './joystick';
+import { knobFromPointer } from './joystick-vector';
 
 const RADIUS = 48;
 

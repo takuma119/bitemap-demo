@@ -13,6 +13,7 @@ import {
   type MealDeckCard,
   type RoulettePhase,
 } from '@bitemap/shared';
+import { useQueries } from '@tanstack/react-query';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -21,7 +22,7 @@ import { useBack } from '../../app/useBack';
 import { playSfx } from '../../lib/audio';
 import { recordClockSample, serverNow } from '../../lib/clock-samples';
 import { useReducedMotion } from '../../lib/useReducedMotion';
-import { useTRPCClient } from '../../lib/trpc';
+import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Bang, Button, Icon, Page, Tag, Tile, catVar, foodIconUrl } from '../../ui';
 import { useMeal, useMealDeck, useMealIdParam } from './useMeal';
 import { meetClock, walkMinutesOf } from './meal-shared';
@@ -53,12 +54,17 @@ export function RouletteScreen(): ReactNode {
   const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const mealQuery = useMeal(mealId);
   const deckQuery = useMealDeck(mealId);
+  const trpc = useTRPC();
   const client = useTRPCClient();
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
 
   const meal = mealQuery.data;
   const decision = meal?.decision ?? null;
+  const tiedIds = decision?.roulette?.tied ?? [];
+  const tiedDetails = useQueries({
+    queries: tiedIds.map((id) => ({ ...trpc.places.get.queryOptions({ id }), retry: false })),
+  });
   const [localDecidedAt, setLocalDecidedAt] = useState<number | null>(null);
   const decidedAt = localDecidedAt ?? decision?.decidedAt ?? null;
 
@@ -164,10 +170,32 @@ export function RouletteScreen(): ReactNode {
   }
 
   const winnerId = decision?.roulette?.winnerId ?? decision?.placeId ?? '';
-  const tiedIds = decision?.roulette?.tied ?? [];
   const cardByPlace = new Map<string, MealDeckCard>(
     (deckQuery.data?.cards ?? []).map((card) => [card.placeId, card]),
   );
+  tiedIds.forEach((id, position) => {
+    if (cardByPlace.has(id)) return;
+    const place = tiedDetails[position]?.data;
+    if (place === undefined) return;
+    cardByPlace.set(id, {
+      placeId: id,
+      position: Math.min(position, 5),
+      name: place.name,
+      category: place.category,
+      address: place.address,
+      lat: place.lat,
+      lng: place.lng,
+      walkMin: place.walkMin,
+      priceMin: place.priceMin,
+      priceMax: place.priceMax,
+      openAtMeet: null,
+      closesAtMeet: null,
+      why: place.why,
+      rating: place.rating,
+      ratingCount: place.ratingCount,
+      friendSignal: null,
+    });
+  });
   const tiedCards = tiedIds
     .map((id) => cardByPlace.get(id))
     .filter((card): card is MealDeckCard => card !== undefined);
@@ -204,7 +232,7 @@ export function RouletteScreen(): ReactNode {
         style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 3 }}
       >
         <Icon name="bowl" className="ic-s" />
-        {meal.tally?.find((entry) => entry.placeId === card.placeId)?.likes ?? 0} 人
+        {meal.options.find((entry) => entry.placeId === card.placeId)?.votes ?? 0} 人
       </span>
     </div>
   );

@@ -115,17 +115,21 @@ test('a friend request accepted over the realtime stream adds both sides and ope
   const { page: bPage } = await signIn(browser, 'zhennai');
   const bErrors = watchErrors(bPage);
   await openFriends(bPage);
+  await bPage.getByRole('button', { name: /邀請/ }).click();
   const incoming = bPage.locator('.bm-friend-incoming');
   await expect(incoming).toContainText('凱文 想加你好友');
   await incoming.getByRole('button', { name: '接受' }).click();
+  await bPage.getByRole('button', { name: '好友', exact: true }).click();
   await expect(bPage.locator('.ph-view[data-screen="friends"] .rows')).toContainText('凱文');
 
   // No reload on A: the friend event invalidates the list.
   await expect(page.locator('.ph-view[data-screen="friends"] .rows')).toContainText('想睡的珍奶');
 
-  // Tapping the row opens the DM conversation.
+  // The friend name opens the food card; the dedicated message button opens DM.
   await page
-    .locator('.ph-view[data-screen="friends"] button.row', { hasText: '想睡的珍奶' })
+    .locator(
+      '.ph-view[data-screen="friends"] .bm-friend-dm-button[aria-label="傳訊息給 想睡的珍奶"]',
+    )
     .click();
   await expect(page).toHaveURL(/\/dm\?id=/);
 
@@ -136,6 +140,7 @@ test('a friend request accepted over the realtime stream adds both sides and ope
 test('a QR token adds the owner and lands the scanner on the friend list', async ({ browser }) => {
   test.setTimeout(120_000);
   const { context: cContext, page: cPage } = await signIn(browser, 'mia');
+  await cContext.grantPermissions(['clipboard-read', 'clipboard-write']);
   const cErrors = watchErrors(cPage);
   const { context: dContext, page: dPage } = await signIn(browser, 'danbing');
   const dErrors = watchErrors(dPage);
@@ -146,6 +151,8 @@ test('a QR token adds the owner and lands the scanner on the friend list', async
   const qrUrl = await code.getAttribute('data-qr-url');
   expect(qrUrl, 'the QR encodes an absolute URL').toMatch(/^https?:\/\/.+\/my-qr\?add=/);
   await expect(cPage.locator('.bm-qr-name')).toHaveText('Mia');
+  await cPage.getByRole('button', { name: '複製' }).click();
+  await expect(cPage.getByRole('status')).toHaveText('已複製 ID');
 
   // D opens the code: the add finishes, toasts and lands on 好友.
   await dPage.goto(qrUrl ?? '');

@@ -4,14 +4,30 @@
  * survive a reload but not a new tab, as v5's chips do.
  */
 import {
+  CROWD_TAG_KEYS,
   CUISINE_KEYS,
+  NEARBY_SORT_KEYS,
+  PLACE_PRICE_FILTER_MAX,
+  PLACE_WALK_FILTER_MAX_MIN,
   QUICK_FILTER_KEYS,
   quickFilterToFilters,
+  type CrowdTag,
   type CuisineKey,
+  type NearbySortKey,
   type PlaceFilters,
   type QuickFilterKey,
 } from '@bitemap/shared';
 import { useSyncExternalStore } from 'react';
+
+/** The advanced-filter slice edited transactionally in the 篩選 modal. */
+export interface AdvancedMapFilters {
+  /** Budget cap on `priceMax`, or null for no cap. */
+  priceMax: number | null;
+  /** Walk-minutes cap, or null for no cap. */
+  walkMaxMin: number | null;
+  /** Crowd tags a place must carry, in catalog order. */
+  tags: CrowdTag[];
+}
 
 export interface MapFilterState {
   /** 營業中 chip; on by default. */
@@ -20,12 +36,37 @@ export interface MapFilterState {
   cuisines: CuisineKey[];
   /** The one active 現在想吃 quick filter, if any. */
   quick: QuickFilterKey | null;
+  /** Budget / walk / crowd-tag filters from the advanced modal. */
+  advanced: AdvancedMapFilters;
+  /** Nearby-list order; preserved across screens with the other filters. */
+  sort: NearbySortKey;
+  /** The half sheet's search text; preserved across place details. */
+  searchText: string;
+}
+
+/** What the advanced modal applies in one commit. */
+export interface AppliedAdvancedFilters extends AdvancedMapFilters {
+  openNow: boolean;
 }
 
 export const MAP_FILTERS_STORAGE_KEY = 'bm.mapFilters';
 
+/** Longest search text the store keeps (the search schema's cap). */
+export const MAP_SEARCH_TEXT_MAX = 50;
+
+export function defaultAdvancedFilters(): AdvancedMapFilters {
+  return { priceMax: null, walkMaxMin: null, tags: [] };
+}
+
 export function defaultMapFilters(): MapFilterState {
-  return { openNow: true, cuisines: [], quick: null };
+  return {
+    openNow: true,
+    cuisines: [],
+    quick: null,
+    advanced: defaultAdvancedFilters(),
+    sort: 'recommended',
+    searchText: '',
+  };
 }
 
 /** The storage surface the store needs; tests pass a small fake. */
@@ -46,6 +87,31 @@ function isQuickFilter(value: unknown): value is QuickFilterKey {
   return typeof value === 'string' && (QUICK_FILTER_KEYS as readonly string[]).includes(value);
 }
 
+function isSortKey(value: unknown): value is NearbySortKey {
+  return typeof value === 'string' && (NEARBY_SORT_KEYS as readonly string[]).includes(value);
+}
+
+function cappedInt(value: unknown, max: number): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max
+    ? value
+    : null;
+}
+
+/**
+ * Parse the advanced slice; a missing or malformed slice (including every
+ * pre-advanced stored value) falls back to no caps and no tags.
+ */
+function parseAdvanced(value: unknown): AdvancedMapFilters {
+  if (value === null || typeof value !== 'object') return defaultAdvancedFilters();
+  const record = value as Record<string, unknown>;
+  const storedTags = Array.isArray(record.tags) ? record.tags : [];
+  return {
+    priceMax: cappedInt(record.priceMax, PLACE_PRICE_FILTER_MAX),
+    walkMaxMin: cappedInt(record.walkMaxMin, PLACE_WALK_FILTER_MAX_MIN),
+    tags: CROWD_TAG_KEYS.filter((key) => storedTags.includes(key)),
+  };
+}
+
 /** Parse a stored value; anything unrecognised falls back to the defaults. */
 export function parseMapFilters(raw: string | null): MapFilterState {
   if (raw === null) return defaultMapFilters();
@@ -62,6 +128,10 @@ export function parseMapFilters(raw: string | null): MapFilterState {
     openNow: typeof record.openNow === 'boolean' ? record.openNow : true,
     cuisines: CUISINE_KEYS.filter((key) => stored.includes(key)),
     quick: isQuickFilter(record.quick) ? record.quick : null,
+    advanced: parseAdvanced(record.advanced),
+    sort: isSortKey(record.sort) ? record.sort : 'recommended',
+    searchText:
+      typeof record.searchText === 'string' ? record.searchText.slice(0, MAP_SEARCH_TEXT_MAX) : '',
   };
 }
 
@@ -90,6 +160,10 @@ export interface MapFilterStore {
   toggleCuisine: (key: CuisineKey) => void;
   setCuisines: (keys: readonly CuisineKey[]) => void;
   setQuick: (key: QuickFilterKey | null) => void;
+  /** Apply the advanced modal's draft (with `openNow`) as one commit. */
+  setAdvancedFilters: (next: AppliedAdvancedFilters) => void;
+  setSort: (sort: NearbySortKey) => void;
+  setSearchText: (text: string) => void;
   reset: () => void;
 }
 
@@ -130,6 +204,21 @@ export function createMapFilterStore(
     setQuick: (key) => {
       if (state.quick !== key) commit({ ...state, quick: key });
     },
+    setAdvancedFilters: (next) => {
+      const advanced: AdvancedMapFilters = {
+        priceMax: cappedInt(next.priceMax, PLACE_PRICE_FILTER_MAX),
+        walkMaxMin: cappedInt(next.walkMaxMin, PLACE_WALK_FILTER_MAX_MIN),
+        tags: CROWD_TAG_KEYS.filter((key) => next.tags.includes(key)),
+      };
+      commit({ ...state, openNow: next.openNow, advanced });
+    },
+    setSort: (sort) => {
+      if (state.sort !== sort) commit({ ...state, sort });
+    },
+    setSearchText: (text) => {
+      const clamped = text.slice(0, MAP_SEARCH_TEXT_MAX);
+      if (state.searchText !== clamped) commit({ ...state, searchText: clamped });
+    },
     reset: () => {
       commit(defaultMapFilters());
     },
@@ -139,13 +228,43 @@ export function createMapFilterStore(
 /** The app's single filter store, shared by every map screen. */
 export const mapFilterStore = createMapFilterStore();
 
-/** The `PlaceFilters` a `places.*` call should receive for a filter state. */
-export function toPlaceFilters(state: MapFilterState): PlaceFilters {
+/** The filter fields `toPlaceFilters` reads; the rest is view-only state. */
+export type PlaceFilterFields = Pick<MapFilterState, 'openNow' | 'cuisines' | 'quick' | 'advanced'>;
+
+/**
+ * The `PlaceFilters` a `places.*` call should receive for a filter state.
+ * Quick filters apply first; an explicit advanced budget/walk cap then
+ * overrides the quick cap for the same field.
+ */
+export function toPlaceFilters(state: PlaceFilterFields): PlaceFilters {
   const filters: PlaceFilters = {};
   if (state.openNow) filters.openNow = true;
   if (state.cuisines.length > 0) filters.cuisines = [...state.cuisines];
   if (state.quick !== null) Object.assign(filters, quickFilterToFilters(state.quick));
+  if (state.advanced.priceMax !== null) filters.priceMax = state.advanced.priceMax;
+  if (state.advanced.walkMaxMin !== null) filters.walkMaxMin = state.advanced.walkMaxMin;
+  if (state.advanced.tags.length > 0) filters.tags = [...state.advanced.tags];
   return filters;
+}
+
+/**
+ * The applied filters as `places.search` receives them. Everything but
+ * `openNow` carries over, so closed places stay findable by name (their
+ * rows show 休息中） instead of vanishing from search entirely.
+ */
+export function toSearchPlaceFilters(state: PlaceFilterFields): PlaceFilters {
+  const filters = toPlaceFilters(state);
+  delete filters.openNow;
+  return filters;
+}
+
+/** How many advanced selections are active (budget, walk, each tag). */
+export function activeAdvancedCount(state: PlaceFilterFields): number {
+  return (
+    Number(state.advanced.priceMax !== null) +
+    Number(state.advanced.walkMaxMin !== null) +
+    state.advanced.tags.length
+  );
 }
 
 export interface MapFilters extends MapFilterState {
@@ -153,6 +272,9 @@ export interface MapFilters extends MapFilterState {
   toggleCuisine: MapFilterStore['toggleCuisine'];
   setCuisines: MapFilterStore['setCuisines'];
   setQuick: MapFilterStore['setQuick'];
+  setAdvancedFilters: MapFilterStore['setAdvancedFilters'];
+  setSort: MapFilterStore['setSort'];
+  setSearchText: MapFilterStore['setSearchText'];
   reset: MapFilterStore['reset'];
 }
 
@@ -169,6 +291,9 @@ export function useMapFilters(): MapFilters {
     toggleCuisine: mapFilterStore.toggleCuisine,
     setCuisines: mapFilterStore.setCuisines,
     setQuick: mapFilterStore.setQuick,
+    setAdvancedFilters: mapFilterStore.setAdvancedFilters,
+    setSort: mapFilterStore.setSort,
+    setSearchText: mapFilterStore.setSearchText,
     reset: mapFilterStore.reset,
   };
 }

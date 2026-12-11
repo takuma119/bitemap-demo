@@ -16,6 +16,8 @@ import type { MapEngine } from '../../map/MapContext';
 import { useMapEngine } from '../../map/MapContext';
 import { toPlaceFilters, useMapFilters } from '../../map/filters';
 import { Icon, Tile } from '../../ui';
+import { readMealDraft, writeMealDraft } from '../meals/mealDraft';
+import { defaultMealSelection } from '../meals/mealNewModel';
 import { cuisineZh, priceLabel } from './browse';
 
 export const DICE_PICKS_STORAGE_KEY = 'bm.dicePicks';
@@ -323,7 +325,35 @@ export function MapDiceSheet() {
           <button
             type="button"
             className="b coral full"
-            onClick={() => void navigate(`/meal-new?placeId=${encodeURIComponent(place.id)}`)}
+            onClick={() => {
+              const draft = readMealDraft();
+              writeMealDraft(
+                draft === null
+                  ? {
+                      time: defaultMealSelection(Date.now()),
+                      meet: null,
+                      mode: 'fixed',
+                      place: { id: place.id, name: place.name },
+                      candidates: [],
+                      searchState: { query: '', cuisine: null, budgetMax: null },
+                      inviteUserIds: [],
+                      lineInvite: false,
+                      openToNearby: false,
+                      approvalRequired: true,
+                      womenOnly: false,
+                      sameSchoolOnly: false,
+                    }
+                  : draft.mode === 'fixed'
+                    ? { ...draft, place: { id: place.id, name: place.name } }
+                    : {
+                        ...draft,
+                        candidates: draft.candidates.some((item) => item.id === place.id)
+                          ? draft.candidates
+                          : [...draft.candidates, { id: place.id, name: place.name }].slice(0, 6),
+                      },
+              );
+              void navigate('/meal-new');
+            }}
           >
             揪人一起吃
           </button>

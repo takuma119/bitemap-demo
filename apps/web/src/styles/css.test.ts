@@ -66,7 +66,64 @@ describe('phone.css port', () => {
 
   it('sets the real safe-area top band and the parity override', () => {
     const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
-    expect(tokens).toContain('--st-h: max(env(safe-area-inset-top), 12px)');
+    expect(tokens).toContain('--st-h: max(env(safe-area-inset-top, 0px), 12px)');
     expect(tokens).toMatch(/:root\[data-parity\]\s*\{\s*--st-h:\s*50px/);
+  });
+
+  it('keeps iOS PWA content below an opaque status bar', () => {
+    const html = readFileSync('apps/web/index.html', 'utf8');
+    expect(html).toContain('name="apple-mobile-web-app-status-bar-style" content="default"');
+    expect(html).not.toContain('black-translucent');
+    expect(html).toContain('name="theme-color" content="#f2ece2"');
+    expect(html).toContain('name="theme-color" content="#192125"');
+  });
+
+  it('reserves each device safe area in the shared shell without changing parity geometry', () => {
+    const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
+    const base = readFileSync('apps/web/src/styles/base.css', 'utf8');
+    const components = readFileSync('apps/web/src/styles/components.css', 'utf8');
+
+    expect(block(components, '.pg {')).toContain('padding-top: var(--st-h)');
+    expect(components).toMatch(
+      /^\.bm-locate\s*\{[^}]*right:\s*max\(16px, env\(safe-area-inset-right, 0px\)\)/ms,
+    );
+    expect(components).toMatch(
+      /^\.bm-joystick\s*\{[^}]*left:\s*max\(16px, env\(safe-area-inset-left, 0px\)\)/ms,
+    );
+    expect(block(base, ':root:not([data-parity]) .ph-tabs {')).toContain(
+      'max(var(--bm-sab), 14px)',
+    );
+    expect(base).toMatch(
+      /:root:not\(\[data-parity\]\) \.pg:not\(\.has-tab\) > \.pg-foot\s*\{[^}]*padding-bottom:\s*calc\(var\(--pg-foot-bottom, 14px\) \+ var\(--bm-sab\)\)/s,
+    );
+    expect(block(tokens, ':root {')).toContain('--tab-h: 82px');
+    expect(base).toContain(':root:not([data-parity]) .ph-tabs');
+  });
+
+  it('adds bottom safe area to tabless onboarding and level-up footers without inline overrides', () => {
+    const components = readFileSync('apps/web/src/styles/components.css', 'utf8');
+    const base = readFileSync('apps/web/src/styles/base.css', 'utf8');
+    const screenFooters = [
+      ['apps/web/src/screens/onboarding/OnboardCreatureScreen.tsx', 'onboarding-foot'],
+      ['apps/web/src/screens/onboarding/OnboardTasteScreen.tsx', 'onboarding-foot'],
+      ['apps/web/src/screens/onboarding/OnboardVisibleScreen.tsx', 'onboarding-foot'],
+      ['apps/web/src/screens/me/LevelUpScreen.tsx', 'level-up-foot'],
+    ] as const;
+
+    for (const [path, variant] of screenFooters) {
+      const source = readFileSync(path, 'utf8');
+      expect(source, `${path} must not override the safe-area padding inline`).not.toMatch(
+        /style\s*=\s*\{\{\s*paddingBottom\s*:/,
+      );
+      expect(source, `${path} must use the shared ${variant} footer class`).toContain(
+        `className="pg-foot ${variant}"`,
+      );
+    }
+
+    expect(components).toMatch(/^\.pg-foot\.onboarding-foot\s*\{[^}]*--pg-foot-bottom:\s*36px/ms);
+    expect(components).toMatch(/^\.pg-foot\.level-up-foot\s*\{[^}]*--pg-foot-bottom:\s*40px/ms);
+    expect(base).toMatch(
+      /:root:not\(\[data-parity\]\) \.pg:not\(\.has-tab\) > \.pg-foot\s*\{[^}]*padding-bottom:\s*calc\(var\(--pg-foot-bottom, 14px\) \+ var\(--bm-sab\)\)/s,
+    );
   });
 });

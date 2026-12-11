@@ -60,3 +60,64 @@ What's done, newest last. Claude adds a line at the end of every work package (d
 | 6.3 | verification blocked | 2026-12-09 | abebf88, 40de4cb | Handoff records the public HTTPS deployment and active service/backup timer. Confirmed the existing 2026-12-09 backup passes `gzip -t`. Current service/build verification, restart smoke, and deployed log audit are pending. The session cannot connect to the systemd user bus. |
 | 6.4 delta | blocked | 2026-12-09 | 40de4cb | The original audit row above stands. Callback query strings can reach request logs. The delta awaits the worker redaction fix, focused regression verification, and the final auth/security review and dependency audit. |
 | 6.5 | blocked in device QA | 2026-12-09 | 40de4cb | User reported phone sign-in stalling at the reCAPTCHA logo after tapping send, before the code-entry screen. Device/browser mode and the rejected or stalled request are unconfirmed. Signed-in real-device QA remains pending. |
+| Meal flow revision | done | 2026-12-11 | — | 地圖恢復草稿與進行中飯局；約飯分為飯局／聊天；建立前選店與集合點可搜尋、篩選並保存草稿；共同選店與指定店家分流；飯局詳情支援邀請、獨立投票、候選店新增與定案。一起滑保留餐廳票券卡，左右滑及兩側按鈕只瀏覽；平手轉盤由投票定案觸發。詳見下方紀錄。 |
+
+### 2026-12-11 Meal flow revision
+
+- 完成：地圖首頁逐筆列出草稿與進行中飯局，顯示時間、狀態與候選數；飯局／聊天分頁、草稿續編／確認刪除；建立前的共同選店和指定店家、可搜尋集合點與餐廳、料理與預算篩選、跨頁草稿保存；建立後邀請朋友與 LINE 分享；詳情頁即時票數、投票者、撤票及新增候選店；固定店家不顯示投票；投票定案後仍能查看詳情與聊天。
+- UI：發起約飯的選店區減少巢狀列表邊框；選店採獨立頁面與篩選列；兩種模式都可開原有「一起滑」票券卡，左右按鈕及滑動僅切換餐廳，投票結果與平手轉盤由飯局投票流程處理。
+- 修改檔案：伺服器 migration `0004_meal_options_votes.sql`、`db/schema/meals.ts`、`meals/{create,decisions,deck-service,options,view}.ts`、`trpc/routers/meals.ts`、`security/auth-levels.ts`、`account/user-data.ts`；共用契約 `packages/shared/src/meals-api.ts`；網頁 `screens/{chat/MealsHomeScreen,map/{MapScreen,MapPlaceSheet,MapDiceSheet},meals/{MealNewScreen,PlacePickerScreen,MealScreen,ChooseScreen,RouletteScreen,mealDraft}}`、`styles/components.css`；測試 `apps/server/src/meals/meals-options.test.ts`、`e2e/tests/meal-browse.spec.ts`、`e2e/lib/meals.ts`、既有受影響測試；規格 `.claude/spec/{screens,rules,data-and-api}.md` 與 `docs/superpowers/specs/2026-12-10-meal-flow-redesign-design.md`。另外清除 `e2e/playwright.config.ts` 既有衝突標記以恢復設定檔解析。
+- 驗證：web、server、e2e TypeScript typecheck 與相關 ESLint 通過；server 36 個聚焦測試及 web 5 個聚焦測試通過；Playwright `meal-flow` 5/5、`meal-browse` 2/2 通過（獨立測試埠）；web/server build 通過；`git diff --check` 通過。完整 `pnpm lint` 仍被既有 `apps/web/scripts/make-icons.mjs:138` 未使用變數阻擋；`db/migrate.test.ts` 的 Windows CLI 子測試因 `execFileSync('pnpm')` 無法解析執行檔而失敗，記憶體 migration 測試通過。
+
+| UI follow-up | done | 2026-12-11 | — | 選店新增料理／價格篩選與分頁載入，建立頁改點選日期時間並顯示建立後邀請提示；底部導覽「我的」改「個人」，個人頁與飯局詳情依截圖調整。後續完善約飯首頁、個人頁與收藏店家，驗證結果見下方。 |
+
+### 2026-12-11 UI follow-up verification
+
+- 完成：飯局首頁以草稿／歷史摘要卡及進行中飯局卡呈現；個人頁移除重複功能卡並加入 App 內登出確認；好友搜尋列可進我的 QR，QR ID 旁可複製；收藏店家顯示帳戶實際收藏並可進餐廳詳情；個人頁飯局紀錄使用 `scope=history` 僅呈現過去飯局。已加入餐廳的地圖動作顯示「回到飯局」，聊天室已讀會更新列表及導覽未讀數。
+- 修正：歷史紀錄深連結曾因主要飯局區塊被隱藏而無法顯示；歷史清單已移出進行中內容區，`scope=history` 現在會顯示歷史標題與紀錄。
+- 規格：更新 `.claude/spec/screens.md`、`.claude/spec/data-and-api.md` 與 `docs/superpowers/specs/2026-12-10-meal-flow-redesign-design.md`，記錄收藏 API、歷史入口、QR 複製、首頁與建立進度。
+- 修改檔案：`apps/server/src/trpc/routers/places-browse.ts`、`places-browse.test.ts`、`packages/shared/src/places-api.ts`；`apps/web/src/screens/chat/{MealsHomeScreen,ChatThread}.tsx`、`screens/friends/{FriendsScreen,MyQrScreen}.tsx`、`screens/map/{MapHalfSheet,MapPlaceSheet}.tsx`、`screens/me/MeScreen.tsx`、`screens/meals/MealNewScreen.tsx`、`lib/events.ts`、`styles/components.css`、`ui/{ConfirmModal,confirmInApp}.tsx`；相關測試 `e2e/tests/{meals-home-tabs,friends,dm,me-account,meal-flow,meal-browse}.spec.ts` 及 `apps/server/src/trpc/routers/places-browse.test.ts`；同步規格及本紀錄。
+- 驗證：web/server/e2e typecheck 通過；`MealsHomeScreen.tsx` ESLint 通過；收藏 API 測試 22/22；約飯首頁／個人頁 Playwright 1/1 通過（含三分頁、好友 QR 入口、真實收藏清單、歷史限定檢視、登出確認且不觸發原生對話框）；此前相關流程 E2E 17/17 通過，DM／好友／QR 複驗 8/8 通過；`git diff --check` 通過。完整測試紀錄與已知限制見上方 Meal flow revision。
+- 個人頁追加：恢復「安全中心」入口並放在隱私入口上方，連到既有 `/safety` 頁面。
+- 約飯首頁調整：歷史飯局摘要改導向獨立歷史頁，從首頁移除清單底部的歷史展開區；進行中飯局列表移除外層框及額外包裝，改為分離卡片排列。驗證：web typecheck、相關 ESLint 及 `git diff --check` 通過；首頁流程 Playwright 1/1 通過，包含歷史頁獨立顯示且不混入進行中飯局。
+- 地圖店家詳情微調：在照片卡下加入同一 Bottom Sheet 狀態控制的全寬詳情切換按鈕；星級摘要可展開面板並平滑捲至評價；維持底部操作列固定。web typecheck、`MapPlaceSheet.tsx` ESLint、`git diff --check` 通過；未變更資料、評價 API、地圖互動或底部操作。
+- 分頁增補：歷史飯局與聊天「全部」改為每頁 20 筆的上一頁／下一頁控制，使用既有游標分頁；聊天其他篩選維持原有連續載入。Web typecheck、`MealsHomeScreen.tsx` ESLint 與 `git diff --check` 通過。
+
+### 2026-12-11 安全中心畫面調整
+
+- 完成：安全中心改為安全守則、安全聯絡人與 SOS、安全管理、隱私保護的直向分區；聯絡人顯示目前數量、空狀態與新增入口。SOS 開啟既有 110／113／165 緊急電話面板，安全管理連至既有檢舉及封鎖頁，隱私狀態讀取伺服器資料；「操作說明」說明既有隱身與復原行為。
+- 修改檔案：`apps/web/src/screens/me/SafetyScreen.tsx`、`apps/web/src/styles/components.css`、`.claude/spec/screens.md`、`.claude/spec/progress.md`。
+- 驗證：`pnpm --filter @bitemap/web typecheck`、`pnpm exec eslint apps/web/src/screens/me/SafetyScreen.tsx`、相關四個檔案 Prettier check 與 `git diff --check` 通過；未執行 E2E。
+
+### 2026-12-11 店家詳情捲動區遮擋修正
+
+- 完成：明確將店家詳情內容區設為面板剩餘高度的捲動區，增加捲動尾端留白；底部出發／約飯／收藏／分享操作列不縮小，並增加不透明背景與分隔線。
+- 修改檔案：`apps/web/src/styles/components.css`、`.claude/spec/screens.md`、`.claude/spec/progress.md`。
+- 驗證：web typecheck、相關檔案 Prettier check 與 `git diff --check` 通過；未執行互動式 E2E。
+
+### 2026-12-11 地圖約飯入口位置調整
+
+- 完成：地圖主頁原本靠近定位按鈕的「想約飯？」入口改為珊瑚色按鈕，移至右上通知按鈕正下方；正在想約飯時仍顯示截止時間並開啟原有管理流程。
+- 修改檔案：`apps/web/src/screens/map/MapScreen.tsx`、`apps/web/src/styles/components.css`、`.claude/spec/screens.md`、`.claude/spec/progress.md`。
+- 驗證：web typecheck、`MapScreen.tsx` ESLint、相關檔案 Prettier check 與 `git diff --check` 通過；未執行 E2E。
+
+- 更正：依照最新說明，將「想約飯？」恢復至定位按鈕旁的原始位置，不在通知下方或店家詳情面板顯示；地圖首頁中的飯局摘要改為有明確卡片樣式的可點擊按鈕，仍開啟飯局詳情。
+- 驗證：web typecheck、MapScreen／MapPlaceSheet ESLint、相關檔案 Prettier check 與 `git diff --check` 通過；未執行 E2E。
+
+### 約飯聊天「全部」換頁
+
+- 完成：未搜尋時每頁 20 筆。有聊天紀錄就顯示頁碼和換頁按鈕，換頁後回到列表頂端。下一頁載入失敗時保留原清單，並可再次點擊下一頁。
+- 修改檔案：`apps/web/src/screens/chat/MealsHomeScreen.tsx`、`.claude/spec/screens.md`、`.claude/spec/progress.md`。
+- 驗證：web TypeScript、相關 ESLint、Prettier 與 `git diff --check` 通過；未執行 E2E。
+
+### 約飯聊天各分類每頁 5 筆
+
+- 完成：全部、飯局群組、好友私訊、陌生訊息及搜尋結果都能每 5 筆換頁。聊天室由 API 先篩選再分頁，陌生訊息沿用既有收件匣資料分頁。聊天室內容與歷史飯局分頁不受影響。
+- 修改檔案：`apps/web/src/screens/chat/MealsHomeScreen.tsx`、`apps/server/src/trpc/routers/conversations.ts`、`packages/shared/src/chat-api.ts`、`.claude/spec/{screens,data-and-api,progress}.md`。
+- 驗證：web/server TypeScript、相關 ESLint、Prettier 與 `git diff --check` 通過；未執行 E2E。
+
+### 地圖首頁「我的飯局」浮動入口
+
+- 完成：移除底部搜尋面板的草稿及飯局列，在通知鈴鐺下方顯示草稿與進行中飯局合計。獨立面板提供續編草稿、飯局詳情及約飯首頁入口，內容可在面板內捲動，支援按鈕、點外部及 Escape 收合。
+- 修改檔案：`apps/web/src/screens/map/MapScreen.tsx`、`apps/web/src/styles/components.css`、`.claude/spec/{screens,progress}.md`。
+- 驗證：Web TypeScript、`MapScreen.tsx` ESLint、相關程式檔 Prettier 與 `git diff --check` 通過；未執行瀏覽器或手機實機驗證。

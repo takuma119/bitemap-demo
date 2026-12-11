@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
 import { mockMapTiles } from '../lib/mock-tiles';
+import { onboardUser } from '../lib/meals';
 
 function screensSource(): string {
   return readFileSync(
@@ -77,6 +78,7 @@ for (const path of ALL_PATHS) {
 }
 
 test('an overlay draws its base screen and scrim', async ({ page }) => {
+  await onboardUser(page, '地圖覆蓋測試');
   await page.goto('/ghost-card?theme=light');
 
   const base = page.locator('.ph-base[inert]');
@@ -92,6 +94,7 @@ test('an overlay draws its base screen and scrim', async ({ page }) => {
 });
 
 test('the scrim of a non-scrimBack overlay does nothing', async ({ page }) => {
+  await onboardUser(page, '地圖提示測試');
   await page.goto('/wave?theme=light');
 
   await expect(page.locator('.scrim')).toBeVisible();

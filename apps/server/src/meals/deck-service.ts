@@ -257,6 +257,11 @@ export function ensureDeck(h: DbHandle, clockNow: () => number, meal: MealRow): 
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
     );
+    const insertOption = h.sqlite.prepare(
+      `INSERT INTO meal_options (meal_id, place_id, position, score, added_by_member_key, created_at)
+       VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM meal_options WHERE meal_id = ?), ?, ?, ?)
+       ON CONFLICT(meal_id, place_id) DO NOTHING`,
+    );
     for (const card of deck.cards) {
       insert.run(
         meal.id,
@@ -267,6 +272,7 @@ export function ensureDeck(h: DbHandle, clockNow: () => number, meal: MealRow): 
         card.score,
         now,
       );
+      insertOption.run(meal.id, card.placeId, meal.id, card.score, `u:${meal.hostUserId}`, now);
     }
   })();
 }

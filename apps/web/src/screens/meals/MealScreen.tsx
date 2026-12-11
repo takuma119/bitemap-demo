@@ -3,7 +3,7 @@
  * the chat preview and the share/invite sheets. `meal.changed` invalidates
  * `meals.get`, so joins show up without a reload.
  */
-import { DECK_SIZE, type MealMemberView, type MealView } from '@bitemap/shared';
+import { type MealMemberView, type MealView } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
+import { onMealDecided } from '../../lib/meal-events';
 import { isParity } from '../onboarding/parity';
 import {
   Badge,
@@ -28,6 +29,7 @@ import {
 } from '../../ui';
 import { MealRequests } from './MealRequests';
 import { useMeal, useMealIdParam } from './useMeal';
+import { decisionPath } from './useDecisionRoute';
 import { chatClock } from '../chat/time';
 
 /** The five cuisine chips the meal page shows (v5's labels). */
@@ -52,7 +54,7 @@ interface StateTag {
 }
 
 const STATE_TAGS: Record<MealView['state'], StateTag> = {
-  choosing: { zh: '滑選中', variant: 'coral', card: 'st-choose' },
+  choosing: { zh: '投票中', variant: 'coral', card: 'st-choose' },
   decided: { zh: '已決定', variant: 'leaf', card: 'st-decided' },
   done: { zh: '成局', variant: 'butter', card: 'st-done' },
   expired: { zh: '已過期', variant: 'line', card: '' },
@@ -95,16 +97,13 @@ export function MealScreen(): ReactNode {
   }, [toast]);
 
   const isHost = meal?.me.role === 'host';
-  const fixedPlace = meal?.mode === 'fixed';
-  const shouldLeavePage =
-    meal !== undefined &&
-    !shareOpen &&
-    (meal.state === 'decided' || (fixedPlace && meal.state === 'choosing'));
 
   useEffect(() => {
-    if (meal === undefined || !shouldLeavePage) return;
-    void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`, { replace: true });
-  }, [meal, shouldLeavePage, navigate]);
+    if (meal?.state !== 'choosing') return undefined;
+    return onMealDecided((event) => {
+      if (event.mealId === meal.id) void navigate(decisionPath(event.kind, meal.id));
+    });
+  }, [meal?.id, meal?.state, navigate]);
 
   const conversationId = meal?.conversationId ?? '';
   const messages = useQuery({
@@ -147,7 +146,10 @@ export function MealScreen(): ReactNode {
   );
   const decide = useMutation(
     trpc.meals.decideNow.mutationOptions({
-      onSuccess: invalidateMeal,
+      onSuccess: (result) => {
+        invalidateMeal();
+        if (id !== null) void navigate(decisionPath(result.decision.kind, id));
+      },
       onError: (error) => setToast(error.message || '現在不能決定'),
     }),
   );
@@ -288,6 +290,15 @@ export function MealScreen(): ReactNode {
     <Page
       title={title}
       onBack={back}
+      foot={
+        meal.mode === 'swipe' && meal.state === 'choosing' ? (
+          <div className="bm-meal-footer">
+            <Button variant="line" onClick={() => void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`)}><Icon name="msg" />飯局聊天</Button>
+            <Button variant="coral" disabled={!isHost || decide.isPending} onClick={() => decide.mutate({ id: meal.id })}>確認餐廳</Button>
+            <small>{isHost ? '由發起人確認最終用餐店家' : '由發起人確認最終用餐店家'}</small>
+          </div>
+        ) : undefined
+      }
       right={
         <RoundButton
           label="更多"
@@ -310,43 +321,69 @@ export function MealScreen(): ReactNode {
               <b style={{ fontSize: 16 }}>
                 {chatClock(meal.meetAt)} · {meal.meet.label}
               </b>
-              <span className="muted" style={{ marginLeft: 'auto', fontSize: 13 }}>
-                {meal.deck.doneCount}/{meal.deck.joinedCount} 人滑完
-              </span>
+              {meal.mode === 'swipe' ? (
+                <span className="ans">{meal.options.length} 家候選餐廳</span>
+              ) : null}
             </div>
-            <span className="lab">想吃什麼？</span>
-            <div className="chips">
-              {MEAL_FOOD_CHOICES.map((choice) => (
-                <Chip
-                  key={choice.key}
+            <div className="bm-meal-steps" aria-label="飯局進度">
+              <span data-step="done"><i><Icon name="check" /></i><small>建立飯局</small></span><b />
+              <span data-step={meal.state === 'choosing' ? 'current' : 'done'}><i>{meal.state === 'choosing' ? '2' : <Icon name="check" />}</i><small>{meal.state === 'choosing' ? '一起滑選店' : '餐廳已決定'}</small></span><b />
+              <span data-step={meal.state === 'choosing' ? 'next' : 'done'}><i>{meal.state === 'choosing' ? '3' : <Icon name="check" />}</i><small>確認餐廳</small></span>
+            </div>
+            {meal.place !== null ? (
+              <div className="card">
+                <b>{meal.place.name}</b>
+                <p className="muted">
+                  {meal.mode === 'fixed' ? '已指定用餐餐廳' : '投票決定的餐廳'}
+                </p>
+                <Button
+                  variant="line"
                   sm
-                  selected={foodKeys.includes(choice.key)}
-                  onClick={() => toggleFood(choice.key)}
+                  onClick={() =>
+                    void navigate(`/map-place?id=${encodeURIComponent(meal.place!.id)}`)
+                  }
                 >
-                  {choice.zh}
-                </Chip>
-              ))}
-              <Chip sm selected={foodKeys.length === 0} onClick={() => toggleFood('')}>
-                都可以
-              </Chip>
-            </div>
-            <span className="lab">預算</span>
-            <div className="chips" data-one>
-              {BUDGET_CHOICES.map((choice) => (
-                <Chip
-                  key={choice.label}
-                  sm
-                  selected={budget === choice.value}
-                  onClick={() => chooseBudget(choice.value)}
-                >
-                  {choice.label}
-                </Chip>
-              ))}
-            </div>
-            {isHost && meal.deck.filtersLocked ? (
-              <button type="button" className="link" onClick={() => setRedealOpen(true)}>
-                重新發牌
-              </button>
+                  查看餐廳資訊
+                </Button>
+              </div>
+            ) : null}
+            {meal.mode === 'swipe' && meal.state === 'choosing' ? (
+              <>
+                <span className="lab">想吃什麼？</span>
+                <div className="chips">
+                  {MEAL_FOOD_CHOICES.map((choice) => (
+                    <Chip
+                      key={choice.key}
+                      sm
+                      selected={foodKeys.includes(choice.key)}
+                      onClick={() => toggleFood(choice.key)}
+                    >
+                      {choice.zh}
+                    </Chip>
+                  ))}
+                  <Chip sm selected={foodKeys.length === 0} onClick={() => toggleFood('')}>
+                    都可以
+                  </Chip>
+                </div>
+                <span className="lab">預算</span>
+                <div className="chips" data-one>
+                  {BUDGET_CHOICES.map((choice) => (
+                    <Chip
+                      key={choice.label}
+                      sm
+                      selected={budget === choice.value}
+                      onClick={() => chooseBudget(choice.value)}
+                    >
+                      {choice.label}
+                    </Chip>
+                  ))}
+                </div>
+                {isHost && meal.deck.filtersLocked ? (
+                  <button type="button" className="link" onClick={() => setRedealOpen(true)}>
+                    重新發牌
+                  </button>
+                ) : null}
+              </>
             ) : null}
             <div
               className="bm-meal-members"
@@ -359,6 +396,7 @@ export function MealScreen(): ReactNode {
                 fontWeight: 600,
               }}
             >
+              <div className="bm-meal-member-heading"><b>飯局成員</b><span>{meal.members.length} 人</span><button type="button" className="link" onClick={() => setPicking(true)}>管理成員 <Icon name="chev" /></button></div>
               {meal.members.map((member) => (
                 <span
                   key={member.ref}
@@ -372,48 +410,38 @@ export function MealScreen(): ReactNode {
                     size={50}
                   />
                   {member.name}
-                  <small
-                    style={{
-                      color: member.done ? 'var(--c-leaf-text)' : 'var(--c-ink-3)',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {member.done ? '✓' : `${member.swiped}/${DECK_SIZE}`}
-                  </small>
                 </span>
               ))}
+              {meal.members.length < meal.capacity ? (
+                <button
+                  type="button"
+                  className="who"
+                  onClick={() => setPicking(true)}
+                  aria-label="邀請成員"
+                >
+                  <span className="who-f">
+                    <Icon name="plus" />
+                  </span>
+                  邀請
+                </button>
+              ) : null}
             </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto',
-                gap: 12,
-                alignItems: 'center',
-              }}
-            >
-              <Button
-                variant="coral"
+            {meal.mode === 'swipe' && meal.state === 'choosing' ? (
+              <button
+                type="button"
+                className="bm-meal-browse-link"
                 onClick={() => void navigate(`/choose?id=${encodeURIComponent(meal.id)}`)}
               >
-                開始滑
-              </Button>
-              {isHost ? (
-                meal.canDecideNow ? (
-                  <button
-                    type="button"
-                    className="link"
-                    disabled={decide.isPending}
-                    onClick={() => decide.mutate({ id: meal.id })}
-                  >
-                    現在決定
-                  </button>
-                ) : null
-              ) : (
-                <span className="muted" style={{ fontSize: 13 }}>
-                  等主揪決定
+                <span className="tile">
+                  <Icon name="bowl" />
                 </span>
-              )}
-            </div>
+                <span>
+                  <b>一起滑</b>
+                  <small>左右滑動瀏覽候選餐廳資訊</small>
+                </span>
+                <Icon name="chev" />
+              </button>
+            ) : null}
           </div>
 
           <div className="chips bm-meal-member-actions">
@@ -458,9 +486,7 @@ export function MealScreen(): ReactNode {
               variant="line"
               full
               sm
-              onClick={() =>
-                void navigate(`/meal-chat?id=${encodeURIComponent(meal.conversationId)}`)
-              }
+              onClick={() => void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`)}
             >
               <Icon name="msg" className="ic-s" />
               打開聊天

@@ -9,10 +9,12 @@ import {
   COMMENT_CARD_COUNT,
   NEARBY_PAGE_SIZE,
   NEARBY_RADIUS_M,
+  PLACE_PRICE_FILTER_MAX,
+  PLACE_WALK_FILTER_MAX_MIN,
   QUICK_NEAR_WALK_MIN,
   QUICK_PRICE_MAX,
 } from './constants';
-import type { QuickFilterKey } from './catalogs';
+import { NEARBY_SORT_KEYS, type QuickFilterKey } from './catalogs';
 import { crowdTagCount, placeComment, weeklyHoursInput } from './contrib-base';
 import { placeStatusInput } from './contrib-api';
 import { cuisineKey, crowdTag, hhmm, id, latLng, reportKind } from './schemas';
@@ -21,11 +23,17 @@ import { cuisineKey, crowdTag, hhmm, id, latLng, reportKind } from './schemas';
 export const placeFilters = z.object({
   cuisines: z.array(cuisineKey).max(9).optional(),
   openNow: z.boolean().optional(),
-  priceMax: z.number().int().min(1).max(10000).optional(),
+  priceMax: z.number().int().min(1).max(PLACE_PRICE_FILTER_MAX).optional(),
   late: z.boolean().optional(),
   solo: z.boolean().optional(),
   noQueue: z.boolean().optional(),
-  walkMaxMin: z.number().int().min(1).max(60).optional(),
+  walkMaxMin: z.number().int().min(1).max(PLACE_WALK_FILTER_MAX_MIN).optional(),
+  /**
+   * Crowd tags a place must carry (each at `CROWD_TAG_MIN_VOTES` votes).
+   * The advanced-filter modal sends these; `solo`/`noQueue` stay as the
+   * quick-filter spellings of `solo_ok`/`no_queue`.
+   */
+  tags: z.array(crowdTag).max(6).optional(),
 });
 
 export type PlaceFilters = z.infer<typeof placeFilters>;
@@ -71,12 +79,18 @@ export const placeSummary = z.object({
 
 export type PlaceSummary = z.infer<typeof placeSummary>;
 
+/** Whole-result-set sort for `places.nearby`; omitted means `recommended`. */
+export const nearbySort = z.enum(NEARBY_SORT_KEYS);
+
+export type NearbySort = z.infer<typeof nearbySort>;
+
 export const nearbyInput = placeFilters.extend({
   lat: latLng.shape.lat,
   lng: latLng.shape.lng,
   radiusM: z.number().int().min(100).max(5000).default(NEARBY_RADIUS_M),
   cursor: z.string().max(256).optional(),
   limit: z.number().int().min(1).max(50).default(NEARBY_PAGE_SIZE),
+  sort: nearbySort.optional(),
 });
 
 export type NearbyInput = z.infer<typeof nearbyInput>;
@@ -84,6 +98,8 @@ export type NearbyInput = z.infer<typeof nearbyInput>;
 export const nearbyOutput = z.object({
   items: z.array(placeSummary),
   nextCursor: z.string().nullable(),
+  /** Every place matching the filters, not just the loaded pages. */
+  total: z.number().int().min(0),
 });
 
 export type NearbyOutput = z.infer<typeof nearbyOutput>;
@@ -164,6 +180,8 @@ export const favoriteInput = z.object({ id, on: z.boolean() });
 
 export type FavoriteInput = z.infer<typeof favoriteInput>;
 
+export const favoritesOutput = z.object({ items: z.array(placeSummary) });
+
 export const placeReportInput = z.object({
   id,
   kind: reportKind,
@@ -176,6 +194,8 @@ export const searchInput = z.object({
   q: z.string().max(50),
   lat: latLng.shape.lat.optional(),
   lng: latLng.shape.lng.optional(),
+  /** Applied map filters the place hits must also match (cuisine hits stay). */
+  filters: placeFilters.optional(),
 });
 
 export type SearchInput = z.infer<typeof searchInput>;

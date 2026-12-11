@@ -26,6 +26,7 @@ The contract that Phase 0 implements as schemas, migrations and procedure stubs.
 - `place_reports` (id, place_id, user_id, kind hours_wrong|closed|not_exist|duplicate|wrong_location|inappropriate|other, note, status open|done|dismissed)
 - `place_stats` (place_id PK, visitors_180d, returners_180d, revisit_rate, score, stamps_7d, solo_share, updated_at): rebuilt by the stats job
 - `favorites` (user_id, place_id). PK.
+- `places.favorites` is an authenticated query returning active saved-place summaries, newest favorite first (up to 100); `places.favorite` remains the idempotent save/remove mutation.
 - `recent_searches` (user_id, query, created_at): keep the last 10 per user
 
 ### Visits and stamps
@@ -49,6 +50,8 @@ The contract that Phase 0 implements as schemas, migrations and procedure stubs.
 - `meal_guests` (id, meal_id, nickname ≤ 12, species, colour, token_hash UNIQUE)
 - `meal_candidates` (meal_id, deck_round, position 0–5, place_id, why NULL). PK(meal_id, deck_round, position).
 - `meal_swipes` (meal_id, deck_round, member_key, place_id, liked, at). PK(meal_id, deck_round, member_key, place_id).
+- `meal_options` (meal_id, place_id, position, score, added_by_member_key, created_at). PK(meal_id, place_id); UNIQUE(meal_id, position). The editable shared-choice option pool is independent of the optional swipe deck.
+- `meal_votes` (meal_id, member_key, place_id, voted_at, created_at). PK(meal_id, member_key, place_id); composite foreign keys require the joined member and option to belong to the same meal. A withdrawn vote deletes its row.
 - `meal_roulette` (meal_id, position, place_id): the tied set, in strip order
 - `meal_invites` (id, meal_id, from_user_id, to_user_id, note, status pending|accepted|declined|expired, responded_at)
 - `meal_links` (token_hash PK, meal_id, created_by, expires_at)
@@ -119,15 +122,15 @@ Auth levels: **P** public, **G** meal guest, **U** signed-in user, **A** admin. 
 - `list()` · `search({q})` (exact handle, or exact phone if searchable) · `request({userId})` · `respond({requestId, accept})` · `suggestions()` · `remove({userId})` · `myQr()` → signed token (24 h) · `addByQr({token})` U
 
 **conversations**
-- `list()` U/G → DM and meal chat summaries with unread · `messages({conversationId, before?, limit})` · `send({conversationId, body, clientId})` · `markRead({conversationId, messageId})` · `mute({conversationId, on})`
+- `list({cursor?, limit?, kind?: dm|meal, search?})` U/G → DM and meal chat summaries with unread. Optional kind and title/last message preview search filter visible conversations before slicing the cursor page. · `messages({conversationId, before?, limit})` · `send({conversationId, body, clientId})` · `markRead({conversationId, messageId})` · `mute({conversationId, on})`
 
 **meals**
-- `create({meetAt, meet:{spotId}|{lat,lng,label}, mode, placeId?, foodKeys[], budgetMax?, inviteUserIds[], openToNearby, approvalRequired, womenOnly, sameSchoolOnly, capacity?})` U → meal
-- `get({id})` U/G → full state: members (statuses, swipe progress, ETAs, arrivals), my role, filters, deck progress, **tally only if I finished swiping**, decision (+ roulette payload), plan, version
-- `listMine()` U · `joinable({lat,lng})` U → open tables + friends' intents · `invitesForMe()` U
+- `create({meetAt, meet:{spotId}|{lat,lng,label}, mode, placeId?, candidatePlaceIds?, foodKeys[], budgetMax?, inviteUserIds[], openToNearby, approvalRequired, womenOnly, sameSchoolOnly, capacity?})` U → meal. `candidatePlaceIds` is a unique ordered list of active places for shared-choice mode. The first six seed the optional swipe deck; every selected place is an option. Fixed mode requires one `placeId`.
+- `get({id})` U/G → full state: members (statuses, vote progress, ETAs, arrivals), my role, filters, deck progress, live tally, decision (+ roulette payload), plan, version
+- `listMine({scope: active|history, cursor?, limit?})` U; history includes done, expired and cancelled meals without the active list's 12-hour cutoff · `joinable({lat,lng})` U → open tables + friends' intents · `invitesForMe()` U
 - `update({id, title?, foodKeys?, budgetMax?})` host · `redeal({id})` host · `invite({id, userIds})` host/member · `createInviteLink({id})` → URL · `respondInvite({inviteId, action: accept|decline})` U
 - `table({id})` U → the stranger view of an open table (host alias unless friends, anonymous seats, rules, `myStatus`, `eligibility`, `ackNeeded`) · `requestJoin({id})` U · `approveJoin({id, ref, approve})` host · `leave({id})` U/G · `cancel({id})` host · `ackTableRules()` U
-- `deck({id})` U/G → 6 candidates (generated on first call) · `swipe({id, placeId, liked})` U/G · `decideNow({id})` host
+- `deck({id})` U/G → optional browsing cards · `swipe({id, placeId, liked})` U/G records an explicit swipe and its vote · `addOption({id, placeId})` U/G, joined, choosing shared-choice meal → `{added,version}` · `vote({id, placeId, liked})` U/G → `{liked,version}`. Repeated add/vote is idempotent. `get({id})` includes ordered options with live vote counts, voter refs and `myVote`. The older `addCandidate` procedure remains for existing clients. · `decideNow({id})` host
 - As built (WP4.4): `deck` also returns `taught` (the user's `profiles.deck_taught`; always false for guests) · `markTaught()` U/G sets it after the first touch of the teach animation (a no-op for guests, who remember it in `sessionStorage`)
 - `setEta({id, minutes|null})` (normally sent automatically from navigation) · `claimArrival({id})` U/G (manual 我到了)
 

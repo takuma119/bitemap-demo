@@ -11,7 +11,7 @@ import { isParity } from '../onboarding/parity';
 import { useTheme } from '../../app/theme';
 import { setSessionState } from '../../app/useSession';
 import type { ThemeMode } from '../../app/theme';
-import { readJoystickPreference } from '../../map/Joystick';
+import { readJoystickPreference } from '../../map/MapJoystick';
 import { InstallCard } from '../../pwa/InstallCard';
 import { usePushToggle } from '../../pwa/usePushToggle';
 import { Icon, Page, Radio, Seg, Skeleton, Toggle } from '../../ui';

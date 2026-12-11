@@ -1,11 +1,14 @@
-/** 我的 (WP1.3): profile card, Bites card and the tile grid. */
-import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+/** 個人：profile summary, Bites balance and food-history shortcuts. */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { playSfx, useAudioSettings } from '../../lib/audio';
 import { useTRPC } from '../../lib/trpc';
+import { setSessionState } from '../../app/useSession';
 import { isParity } from '../onboarding/parity';
-import { Coin, Creature, Icon, Page, RoundButton, Skeleton, foodIconUrl } from '../../ui';
+import { Coin, Creature, Icon, Page, RoundButton, Skeleton, Toggle } from '../../ui';
+import { confirmInApp } from '../../ui/confirmInApp';
 import { visibilityLabel } from './labels';
 
 /** V5.ring: the butter level-progress ring behind the creature. */
@@ -44,17 +47,12 @@ function ProgressRing({ pct, size, colour }: { pct: number; size: number; colour
   );
 }
 
-interface TileSpec {
-  icon: ReactNode;
-  title: string;
-  subtitle: string;
-  go: string;
-  extra?: ReactNode;
-}
-
 export function MeScreen() {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const audio = useAudioSettings();
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   // Never call the user-only profile procedure while signed out: the public
   // session query decides first (a 401 would log a console error on every
   // signed-out visit).
@@ -64,12 +62,24 @@ export function MeScreen() {
     retry: false,
     enabled: session.data != null,
   });
+  const logout = useMutation(
+    trpc.auth.logout.mutationOptions({
+      onSuccess: async () => {
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        queryClient.setQueryData(trpc.auth.session.queryKey(), null);
+        setSessionState(null);
+        void navigate('/onboard-phone');
+      },
+      onError: () => setLogoutError('登出失敗，請再試一次'),
+    }),
+  );
 
   const gear = <RoundButton icon="gear" label="設定" onClick={() => void navigate('/settings')} />;
 
   if (session.data === null) {
     return (
-      <Page title="我的" back={false} hasTab right={gear}>
+      <Page title="個人" back={false} hasTab right={gear}>
         <span className="muted">請先登入</span>
       </Page>
     );
@@ -77,7 +87,7 @@ export function MeScreen() {
 
   if (me.isPending) {
     return (
-      <Page title="我的" back={false} hasTab right={gear}>
+      <Page title="個人" back={false} hasTab right={gear}>
         {me.data === undefined && !isParity() ? (
           <Skeleton lines={4} height={52} radius={14} />
         ) : (
@@ -89,7 +99,7 @@ export function MeScreen() {
 
   if (me.isError || me.data === undefined) {
     return (
-      <Page title="我的" back={false} hasTab right={gear}>
+      <Page title="個人" back={false} hasTab right={gear}>
         <span className="muted">載入失敗，請再試一次</span>
       </Page>
     );
@@ -98,207 +108,177 @@ export function MeScreen() {
   const data = me.data;
   const pct = data.xpToNext === 0 ? 1 : data.xpIntoLevel / data.xpToNext;
   const title = data.title ?? '';
-  const school = data.school?.verified === true ? data.school : null;
-
-  const tile = ({ icon, title: label, subtitle, go, extra }: TileSpec) => (
-    <button
-      key={go}
-      className="card tight"
-      type="button"
-      data-go={go}
-      onClick={() => void navigate(`/${go}`)}
-      style={{ alignItems: 'flex-start', textAlign: 'left', gap: 6 }}
-    >
-      <span className="tile" style={{ width: 40, height: 40, borderRadius: 12 }}>
-        {icon}
-      </span>
-      {extra}
-      <b style={{ fontSize: 15 }}>{label}</b>
-      <small className="muted">{subtitle}</small>
-    </button>
-  );
-
-  const tiles: TileSpec[] = [
-    {
-      icon: (
-        <span style={{ color: 'var(--c-butter-text)' }}>
-          <Icon name="star" />
-        </span>
-      ),
-      title: '美食名片',
-      subtitle: `Lv.${data.level} ${title}`,
-      go: 'bitecard',
-    },
-    {
-      icon: (
-        <span className="faces bm-me-faces">
-          {data.friendFaces.slice(0, 2).map((face, index) => (
-            <span className="face" key={`${face.species}-${index}`}>
-              <Creature
-                species={face.species}
-                colour={face.colour}
-                hat={face.hat}
-                acc={face.acc}
-                size={22}
-              />
-            </span>
-          ))}
-        </span>
-      ),
-      title: `好友 ${data.counts.friends}`,
-      subtitle: `一起吃過 ${data.counts.ateWith} 位`,
-      go: 'friends',
-    },
-    {
-      icon: (
-        <img
-          className="fi"
-          src={foodIconUrl('ramen')}
-          alt=""
-          draggable={false}
-          style={{ width: 26, height: 26 }}
-        />
-      ),
-      title: '美食護照',
-      subtitle: `${data.counts.passportStamped}/${data.counts.passportTotal}`,
-      go: 'passport',
-    },
-    {
-      icon: (
-        <span style={{ color: 'var(--c-butter-text)' }}>
-          <Icon name="hanger" />
-        </span>
-      ),
-      title: '換裝',
-      subtitle: `${data.counts.wardrobeUnlockable} 件現在就能解鎖`,
-      go: 'wardrobe',
-    },
-    {
-      icon: (
-        <span style={{ color: 'var(--c-sky)' }}>
-          <Icon name="eye" />
-        </span>
-      ),
-      title: '誰看得到我',
-      subtitle: visibilityLabel(data.visibility),
-      go: 'visibility',
-    },
-    {
-      icon: (
-        <span style={{ color: 'var(--c-sky)' }}>
-          <Icon name="shield" />
-        </span>
-      ),
-      title: '安全中心',
-      subtitle: '隨時隱身、檢舉',
-      go: 'safety',
-    },
-  ];
-
   return (
-    <Page title="我的" back={false} hasTab right={gear}>
-      <div className="card" style={{ alignItems: 'center', textAlign: 'center', gap: 6 }}>
-        <div
-          style={{
-            position: 'relative',
-            width: 150,
-            height: 150,
-            display: 'grid',
-            placeItems: 'center',
-          }}
-        >
-          <ProgressRing pct={pct} size={150} colour="var(--c-butter-deep)" />
-          <div
-            style={{
-              width: 120,
-              height: 120,
-              borderRadius: '50%',
-              background: 'var(--c-butter-soft)',
-              display: 'grid',
-              placeItems: 'center',
-            }}
+    <Page title="個人" back={false} hasTab right={gear} className="bm-profile-page">
+      <section className="bm-profile-summary">
+        <div className="bm-profile-head">
+          <div className="bm-profile-avatar">
+            <ProgressRing pct={pct} size={68} colour="var(--c-leaf)" />
+            <Creature
+              species={data.species}
+              colour={data.colour}
+              hat={data.hat}
+              acc={data.acc}
+              size={52}
+            />
+          </div>
+          <div className="bm-profile-identity">
+            <b>{data.displayName}</b>
+            <small>@{data.handle}</small>
+            <small>
+              Lv.{data.level} {title}
+            </small>
+          </div>
+          <button
+            type="button"
+            className="link"
+            aria-label="編輯個人資料"
+            onClick={() => void navigate('/profile-edit')}
           >
-            <div style={{ transform: 'translateY(-10px)' }}>
-              <Creature
-                species={data.species}
-                colour={data.colour}
-                hat={data.hat}
-                acc={data.acc}
-                size={92}
-              />
-            </div>
-          </div>
+            <Icon name="edit" />
+          </button>
         </div>
-        <h2 className="big-t" style={{ fontSize: 30 }}>
-          {data.displayName}
-        </h2>
-        <small className="muted">
-          @{data.handle}
-          {school === null ? null : (
-            <>
-              {' · '}
-              <Icon name="cap" className="ic-s" /> {school.name}
-            </>
-          )}
-        </small>
-        <div
-          style={{
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            marginTop: 6,
-          }}
+        <div className="bm-profile-xp">
+          <span>距離下一等級</span>
+          <span>
+            {data.xpIntoLevel} / {data.xpToNext} XP
+          </span>
+          <i>
+            <b style={{ width: `${(pct * 100).toFixed(0)}%` }} />
+          </i>
+        </div>
+        <div className="bm-profile-stats">
+          <button onClick={() => void navigate('/friends')}>
+            <b>{data.counts.friends}</b>
+            <small>好友</small>
+          </button>
+          <button onClick={() => void navigate('/passport')}>
+            <b>{data.counts.ateWith}</b>
+            <small>完成約飯</small>
+          </button>
+          <button onClick={() => void navigate('/passport')}>
+            <b>{data.counts.passportStamped}</b>
+            <small>探索店家</small>
+          </button>
+        </div>
+        <button
+          type="button"
+          className="bm-profile-passport-link"
+          onClick={() => void navigate('/bitecard')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-            <b>
-              Lv.{data.level} · {title}
-            </b>
-            <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {data.xpIntoLevel}/{data.xpToNext.toLocaleString()}
-            </span>
-          </div>
-          <div className="prog butter">
-            <i style={{ width: `${(pct * 100).toFixed(0)}%` }} />
-          </div>
-        </div>
-      </div>
+          <Icon name="star" /> 我的美食名片 <Icon name="chev" />
+        </button>
+      </section>
       <button
-        className="card"
+        className="bm-profile-bites"
         type="button"
         data-go="bites"
         onClick={() => void navigate('/bites')}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          background: 'var(--c-butter-soft)',
-          boxShadow: 'none',
-          border: '1.5px solid var(--c-butter-line)',
-          textAlign: 'left',
-        }}
       >
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <b style={{ fontSize: 16 }}>Bites</b>
-          <small style={{ color: 'var(--c-butter-text)' }}>
-            今天 +{data.bitesToday} · 用來換裝
-          </small>
+        <span>
+          <small>我的 Bites</small>
+          <b>
+            <Coin /> {data.bitesBalance.toLocaleString()}
+          </b>
+          <small>今日獲得 +{data.bitesToday}</small>
         </span>
-        <span
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            font: '400 34px/1 var(--f-disp)',
-          }}
-        >
-          <Coin large />
-          {data.bitesBalance.toLocaleString()}
+        <span className="bm-profile-change">
+          <Icon name="hanger" /> 角色換裝 <Icon name="chev" />
         </span>
       </button>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        {tiles.map((entry) => tile(entry))}
+      <div className="sec-t">我的美食足跡</div>
+      <button
+        className="bm-profile-passport"
+        type="button"
+        onClick={() => void navigate('/passport')}
+      >
+        <span>
+          <b>美食護照</b>
+          <small>
+            收集各地美食印章
+            <br />
+            尚未取得印章
+          </small>
+        </span>
+        <span className="bm-passport-locks">
+          {[0, 1, 2, 3].map((slot) => (
+            <i key={slot}>
+              <Icon name="lock" />
+            </i>
+          ))}
+        </span>
+      </button>
+      <div className="bm-profile-shortcuts">
+        <button type="button" onClick={() => void navigate('/map-half?view=favorites')}>
+          <Icon name="bookmark" />
+          <b>收藏店家</b>
+          <small>我的美食清單</small>
+        </button>
+        <button type="button" onClick={() => void navigate('/meals-home?scope=history')}>
+          <Icon name="calendar" />
+          <b>約飯紀錄</b>
+          <small>回顧一起吃過的美食</small>
+        </button>
       </div>
+      <button
+        type="button"
+        className="bm-profile-visibility bm-profile-safety"
+        onClick={() => void navigate('/safety')}
+      >
+        <Icon name="shield" />
+        安全中心
+        <Icon name="chev" />
+      </button>
+      <button
+        type="button"
+        className="bm-profile-visibility"
+        onClick={() => void navigate('/visibility')}
+      >
+        <Icon name="eye" />
+        {visibilityLabel(data.visibility)}
+        <Icon name="chev" />
+      </button>
+      {!isParity() ? (
+        <div className="bm-profile-visibility bm-profile-audio-row">
+          <Icon name="music" />
+          <span>背景音樂</span>
+          <Toggle
+            checked={audio.bgmEnabled}
+            label="背景音樂"
+            onChange={(next) => {
+              audio.setBgmEnabled(next);
+              playSfx(next ? 'toggleOn' : 'toggleOff');
+            }}
+          />
+        </div>
+      ) : null}
+      {logoutError ? (
+        <span role="alert" className="muted">
+          {logoutError}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className="b line full logout bm-profile-logout"
+        disabled={logout.isPending}
+        onClick={() => {
+          void (async () => {
+            if (
+              await confirmInApp({
+                title: '要登出 BiteMap 嗎？',
+                confirmLabel: '登出',
+                destructive: true,
+              })
+            ) {
+              setLogoutError(null);
+              logout.mutate();
+            }
+          })();
+        }}
+      >
+        <Icon name="logout" className="ic-s" />
+        {logout.isPending ? '登出中…' : '登出'}
+      </button>
     </Page>
   );
 }

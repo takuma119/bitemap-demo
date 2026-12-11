@@ -493,8 +493,8 @@ describe('tally rule (§8.9)', () => {
 
     const viewB = data<MealView>(await call(rig, cookieB, 'meals.get', { id: mealId }));
     const viewC = data<MealView>(await call(rig, cookieC, 'meals.get', { id: mealId }));
-    expect(viewB.tally).toBeNull();
-    expect(viewC.tally).toBeNull();
+    expect(viewB.tally).toEqual(viewA.tally);
+    expect(viewC.tally).toEqual(viewA.tally);
 
     const deckB = data<MealDeckOutput>(await call(rig, cookieB, 'meals.deck', { id: mealId }));
     const sentB = new Map(bSwipes.map(([position, liked]) => [places[position], liked]));

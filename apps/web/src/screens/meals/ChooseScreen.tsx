@@ -1,60 +1,27 @@
 /**
- * 一起滑 (`screens.md` §3, design.md §8): the meal's six-card deck swiped with
- * real pointer/touch gestures, each swipe saved through the retrying queue,
- * the teach animation on the first card and the resume/redeal rules.
+ * 一起滑 (pure info browser): real pointer/touch left-right swipe deck with
+ * follow-finger rotation, fly-out and snap-back animations. Browsing only —
+ * no swipe voting and no redirect to `/deck-strip`.
  */
-import {
-  DECK_FLY_MS,
-  DECK_NEXT_MS,
-  DECK_SNAP_MS,
-  DECK_TEACH_MS,
-  type MealDeckCard,
-} from '@bitemap/shared';
-import { useMutation } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { DECK_FLY_MS, DECK_NEXT_MS, DECK_SNAP_MS, type MealDeckCard } from '@bitemap/shared';
+import { useQueries } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
 import { playSfx } from '../../lib/audio';
+import { useTRPC } from '../../lib/trpc';
 import { useReducedMotion } from '../../lib/useReducedMotion';
-import { useTRPC, useTRPCClient } from '../../lib/trpc';
-import { Creature, Hand, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
+import { Creature, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
 import { cuisineZh, priceLabel } from '../map/browse';
 import { dragVisual, release, type DeckRelease } from './deckGesture';
-import { useToast } from './meal-shared';
-import { createSwipeQueue } from './swipe-queue';
-import { useDecisionRoute } from './useDecisionRoute';
 import { useMeal, useMealDeck, useMealIdParam } from './useMeal';
 
-/** Non-serialisable only; guest teach memory lives in the tab's storage. */
-const TAUGHT_KEY = 'bm.deckTaught';
-
-function readTaughtStorage(): boolean {
-  try {
-    return globalThis.sessionStorage?.getItem(TAUGHT_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-interface CardFaceProps {
-  card: MealDeckCard;
-  yesOpacity: number;
-  noOpacity: number;
-}
-
-/** The ticket face shared by the front, the peeking cards and the flying card. */
-function CardFace({ card, yesOpacity, noOpacity }: CardFaceProps): ReactNode {
+function CardFace({ card }: { card: MealDeckCard }): ReactNode {
   const price = priceLabel(card.priceMin, card.priceMax)?.replace('$', '') ?? '';
   return (
     <>
-      <span className="dk-stamp yes" style={{ opacity: yesOpacity }}>
-        想吃
-      </span>
-      <span className="dk-stamp no" style={{ opacity: noOpacity }}>
-        不想吃
-      </span>
       <div className="dk-hero">
         <Tag className="dk-cat">{cuisineZh(card.category)}</Tag>
         {card.friendSignal === null ? null : (
@@ -108,10 +75,8 @@ function cardStyle(card: MealDeckCard, zIndex: number): CSSProperties {
 
 interface ReleaseFly extends Extract<DeckRelease, { kind: 'fly' }> {
   card: MealDeckCard;
-  fromDx: number;
 }
 
-/** Remounts everything when the route's `?id=` changes. */
 export function ChooseScreen(): ReactNode {
   const mealId = useMealIdParam();
   return <ChooseScreenInner key={mealId ?? 'none'} />;
@@ -120,191 +85,146 @@ export function ChooseScreen(): ReactNode {
 function ChooseScreenInner(): ReactNode {
   const mealId = useMealIdParam();
   const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
-  const mealQuery = useMeal(mealId);
-  const deckQuery = useMealDeck(mealId);
-  const trpc = useTRPC();
-  const client = useTRPCClient();
   const navigate = useNavigate();
+  const trpc = useTRPC();
   const reducedMotion = useReducedMotion();
-  const { toast, showToast } = useToast();
-  const markTaught = useMutation(trpc.meals.markTaught.mutationOptions());
 
+  const mealQuery = useMeal(mealId);
   const meal = mealQuery.data;
-  const deck = deckQuery.data;
-  useDecisionRoute(meal);
+  const deckQuery = useMealDeck(meal?.mode === 'swipe' ? mealId : null);
 
-  const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
-  const [dx, setDx] = useState(0);
+  const placeIds =
+    meal?.mode === 'fixed'
+      ? meal.place === null
+        ? []
+        : [meal.place.id]
+      : (meal?.options.map((option) => option.placeId) ?? []);
+
+  const details = useQueries({
+    queries: placeIds.map((id) => ({ ...trpc.places.get.queryOptions({ id }), retry: false })),
+  });
+
+  const deckCards = new Map(deckQuery.data?.cards.map((card) => [card.placeId, card]) ?? []);
+  const cards = placeIds
+    .map((id, position): MealDeckCard | null => {
+      const existing = deckCards.get(id);
+      if (existing !== undefined) return existing;
+      const place = details[position]?.data;
+      if (place === undefined) return null;
+      return {
+        placeId: id,
+        position: Math.min(position, 5),
+        name: place.name,
+        category: place.category,
+        address: place.address,
+        lat: place.lat,
+        lng: place.lng,
+        walkMin: place.walkMin,
+        priceMin: place.priceMin,
+        priceMax: place.priceMax,
+        openAtMeet: null,
+        closesAtMeet: null,
+        why: place.why,
+        rating: place.rating,
+        ratingCount: place.ratingCount,
+        friendSignal: null,
+      };
+    })
+    .filter((card): card is MealDeckCard => card !== null);
+
+  const [index, setIndex] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [dx, setDx] = useState(0);
   const [snapping, setSnapping] = useState(false);
   const [fly, setFly] = useState<ReleaseFly | null>(null);
-  const [flyForward, setFlyForward] = useState(false);
-  const [teachStopped, setTeachStopped] = useState(false);
-  const [remoteTaught, setRemoteTaught] = useState(false);
+  const [ghost, setGhost] = useState(false);
 
-  const pointer = useRef<{ id: number; startX: number } | null>(null);
-  const marked = useRef(false);
-  const prevRound = useRef<number | null>(null);
-
-  const cards = deck?.cards ?? [];
-  const swiped = useMemo(() => new Set(deck?.mySwipes.map((entry) => entry.placeId) ?? []), [deck]);
-  const remaining = cards.filter(
-    (card) =>
-      !done.has(card.placeId) &&
-      // A server-confirmed swipe must not pull the card out from under its
-      // fly-off; the DECK_NEXT_MS step is the only thing that advances.
-      !(swiped.has(card.placeId) && card.placeId !== fly?.card.placeId),
-  );
-  const front = remaining[0];
-  const swipedCount = cards.length - remaining.length;
-  const round = deck?.round ?? 1;
-
-  const queue = useMemo(
-    () =>
-      mealId === null
-        ? null
-        : createSwipeQueue({
-            mealId,
-            round,
-            send: (op) =>
-              client.meals.swipe.mutate({ id: mealId, placeId: op.placeId, liked: op.liked }),
-          }),
-    [mealId, round, client],
-  );
+  const pointer = useRef<{ id: number; startX: number; dx: number } | null>(null);
+  const timers = useRef<number[]>([]);
 
   useEffect(() => {
-    if (queue === null) return undefined;
-    queue.start();
-    return () => queue.stop();
-  }, [queue]);
-
-  // A redeal changes the round while the screen is open: restart at card one.
-  useEffect(() => {
-    if (deck === undefined) return;
-    if (prevRound.current !== null && prevRound.current !== deck.round) {
-      setDone(new Set());
-      setFly(null);
-      setFlyForward(false);
-      showToast('這幾家都沒人想吃，再發一組');
-    }
-    prevRound.current = deck.round;
-  }, [deck, showToast]);
-
-  const taught = remoteTaught || deck?.taught === true || readTaughtStorage();
-  const teaching = !teachStopped && !taught && front !== undefined && swipedCount === 0;
-
-  useEffect(() => {
-    if (!teaching) return undefined;
-    const timer = setTimeout(() => setTeachStopped(true), DECK_TEACH_MS);
-    return () => clearTimeout(timer);
-  }, [teaching]);
-
-  // After the last card the strip is next (a decision routes there too).
-  useEffect(() => {
-    if (meal === undefined || meal.state !== 'choosing') return;
-    if (mealId === null || cards.length === 0 || remaining.length > 0) return;
-    void navigate(`/deck-strip?id=${encodeURIComponent(mealId)}`, { replace: true });
-  }, [meal, mealId, cards.length, remaining.length, navigate]);
-
-  // The fly-off: advance at DECK_NEXT_MS, keep the ghost for DECK_FLY_MS.
-  useEffect(() => {
-    if (!fly) return undefined;
-    const raf = requestAnimationFrame(() => setFlyForward(true));
-    const advance = setTimeout(() => {
-      setDone((current) => {
-        const next = new Set(current);
-        next.add(fly.card.placeId);
-        return next;
-      });
-    }, DECK_NEXT_MS);
-    const clear = setTimeout(() => {
-      setFly(null);
-      setFlyForward(false);
-    }, DECK_FLY_MS + 60);
+    const activeTimers = timers.current;
     return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(advance);
-      clearTimeout(clear);
+      for (const timer of activeTimers) window.clearTimeout(timer);
+      activeTimers.length = 0;
     };
-  }, [fly]);
+  }, []);
 
-  useEffect(() => {
-    if (!snapping) return undefined;
-    const timer = setTimeout(() => setSnapping(false), DECK_SNAP_MS);
-    return () => clearTimeout(timer);
-  }, [snapping]);
+  const total = cards.length;
+  const safeIndex = total === 0 ? 0 : ((index % total) + total) % total;
+  const front = cards[safeIndex];
+  const nextCard = total > 1 ? cards[(safeIndex + 1) % total] : undefined;
+  const thirdCard = total > 2 ? cards[(safeIndex + 2) % total] : undefined;
 
-  const markTaughtOnce = (): void => {
-    if (marked.current) return;
-    marked.current = true;
-    setRemoteTaught(true);
-    try {
-      globalThis.sessionStorage?.setItem(TAUGHT_KEY, '1');
-    } catch {
-      /* private mode: the server flag still remembers for users */
-    }
-    markTaught.mutate(undefined);
+  const schedule = (fn: () => void, ms: number): void => {
+    const id = window.setTimeout(fn, ms);
+    timers.current.push(id);
   };
 
-  const stopTeaching = (): void => {
-    setTeachStopped(true);
-    if (!taught) markTaughtOnce();
+  const commitFly = (direction: 1 | -1, card: MealDeckCard): void => {
+    if (total <= 1) return;
+    const outcome = release(direction * 140, reducedMotion);
+    if (outcome.kind !== 'fly') return;
+    playSfx(direction > 0 ? 'swipeYes' : 'swipeNo');
+    setFly({ ...outcome, card });
+    setGhost(false);
+
+    // Advance immediately after DECK_NEXT_MS while the flying ghost finishes exiting.
+    schedule(() => {
+      setIndex((current) => (current + (direction < 0 ? 1 : -1) + total) % total);
+      setGhost(true);
+    }, DECK_NEXT_MS);
+
+    schedule(() => {
+      setFly(null);
+      setGhost(false);
+    }, DECK_FLY_MS + 40);
   };
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (front === undefined || fly !== null) return;
-    stopTeaching();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    pointer.current = { id: event.pointerId, startX: event.clientX };
+    if (fly !== null || front === undefined) return;
     setSnapping(false);
     setDragging(true);
     setDx(0);
+    pointer.current = { id: event.pointerId, startX: event.clientX, dx: 0 };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events in tests may have no active pointer.
+    }
   };
 
   const moveDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const active = pointer.current;
-    if (active === null || active.id !== event.pointerId) return;
-    setDx(event.clientX - active.startX);
+    if (pointer.current === null || pointer.current.id !== event.pointerId) return;
+    const nextDx = event.clientX - pointer.current.startX;
+    pointer.current.dx = nextDx;
+    setDx(nextDx);
   };
 
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const active = pointer.current;
-    if (active === null || active.id !== event.pointerId) return;
+    if (pointer.current === null || pointer.current.id !== event.pointerId) return;
+    const finalDx = pointer.current.dx;
     pointer.current = null;
-    const delta = event.clientX - active.startX;
     setDragging(false);
-    if (front === undefined) return;
-    const result = release(delta, reducedMotion);
-    if (result.kind === 'fly') {
-      setDx(0);
-      setSnapping(false);
-      setFlyForward(false);
-      setFly({ ...result, card: front, fromDx: delta });
-      playSfx(result.liked ? 'swipeYes' : 'swipeNo');
-      queue?.enqueue({ placeId: front.placeId, liked: result.liked });
-      return;
-    }
     setDx(0);
-    setSnapping(true);
+
+    if (front === undefined) return;
+    const decision = release(finalDx, reducedMotion);
+    if (decision.kind === 'fly' && total > 1) {
+      commitFly(decision.liked ? 1 : -1, front);
+    } else {
+      setSnapping(true);
+      schedule(() => setSnapping(false), DECK_SNAP_MS);
+    }
   };
 
   const visual = dragVisual(dragging ? dx : 0);
-  const progress = Math.min(swipedCount + 1, cards.length || 6);
-  const flyingFront = fly !== null && front !== undefined && front.placeId === fly.card.placeId;
-  const ghost = fly !== null && !flyingFront;
+  const flyingFront = fly !== null && !ghost;
 
-  if (mealId === null) {
-    return (
-      <Page title="一起滑" back={false}>
-        <p className="muted">找不到飯局</p>
-      </Page>
-    );
-  }
-
-  if (deck === undefined) {
+  if (mealId === null || mealQuery.isError) {
     return (
       <Page title="一起滑" onBack={back}>
-        <p className="muted">載入中…</p>
+        <p className="muted">找不到這個飯局</p>
       </Page>
     );
   }
@@ -314,42 +234,37 @@ function ChooseScreenInner(): ReactNode {
       title="一起滑"
       onBack={back}
       right={
-        <span className="hd-t muted" style={{ fontSize: 15, fontWeight: 600, textAlign: 'right' }}>
-          {progress}/{cards.length || 6}
+        <span className="hd-t muted">
+          {total === 0 ? 0 : safeIndex + 1}/{total}
         </span>
       }
     >
       <div className="dk-prog">
-        {cards.map((card, index) => (
+        {cards.map((item, position) => (
           <i
-            key={card.placeId}
-            className={index < swipedCount ? 'done' : index === swipedCount ? 'cur' : ''}
+            key={item.placeId}
+            className={position < safeIndex ? 'done' : position === safeIndex ? 'cur' : ''}
           />
         ))}
       </div>
-      <div className="deck" id="deck">
-        {front === undefined ? null : (
+
+      {front === undefined ? (
+        <p className="muted">
+          {meal === undefined || details.some((detail) => detail.isPending)
+            ? '載入餐廳中…'
+            : '目前沒有可瀏覽的餐廳'}
+        </p>
+      ) : (
+        <div className="deck" id="deck">
           <div
-            className={[
-              'dk',
-              'front',
-              dragging ? 'drag' : '',
-              teaching ? 'teach' : '',
-              fly === null && swipedCount > 0 ? 'enter' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
+            className={`dk front${flyingFront ? ' flying' : ''}`}
             style={{
               ...cardStyle(front, 10),
               ...(flyingFront && fly !== null
                 ? {
-                    transition: flyForward
-                      ? `transform ${fly.ms}ms cubic-bezier(.5,0,.75,.4), opacity ${fly.ms}ms`
-                      : 'none',
-                    transform: flyForward
-                      ? `translateX(${fly.x}px) rotate(${fly.rotateDeg}deg)`
-                      : `translateX(${fly.fromDx}px) rotate(${fly.fromDx / 16}deg)`,
-                    opacity: flyForward ? 0 : 1,
+                    transition: `transform ${fly.ms}ms ease-out, opacity ${fly.ms}ms ease-out`,
+                    transform: `translateX(${fly.x}px) rotate(${fly.rotateDeg}deg)`,
+                    opacity: 0,
                   }
                 : dragging
                   ? {
@@ -370,60 +285,59 @@ function ChooseScreenInner(): ReactNode {
             data-place-id={front.placeId}
             data-flying={flyingFront ? '' : undefined}
           >
-            <CardFace
-              card={front}
-              yesOpacity={dragging && dx > 0 ? visual.stampOpacity : 0}
-              noOpacity={dragging && dx < 0 ? visual.stampOpacity : 0}
-            />
+            <CardFace card={front} />
           </div>
-        )}
-        {remaining[1] === undefined ? null : (
-          <div className="dk back1 enter" style={cardStyle(remaining[1], 9)}>
-            <CardFace card={remaining[1]} yesOpacity={0} noOpacity={0} />
-          </div>
-        )}
-        {remaining[2] === undefined ? null : (
-          <div className="dk back2 enter" style={cardStyle(remaining[2], 8)}>
-            <CardFace card={remaining[2]} yesOpacity={0} noOpacity={0} />
-          </div>
-        )}
-        {teaching ? (
-          <span className="dk-hand">
-            <Hand />
-          </span>
-        ) : null}
-        {ghost && fly !== null ? (
-          <div
-            className="dk front flying"
-            style={{
-              ...cardStyle(fly.card, 30),
-              transform: `translateX(${fly.x}px) rotate(${fly.rotateDeg}deg)`,
-              opacity: 0,
-              pointerEvents: 'none',
-            }}
-            data-flying
-            data-place-id={fly.card.placeId}
-          >
-            <CardFace card={fly.card} yesOpacity={0} noOpacity={0} />
-          </div>
-        ) : null}
-      </div>
-      <div className={`dk-hint${teaching ? ' teach' : ''}`}>
+
+          {nextCard === undefined ? null : (
+            <div className="dk back1 enter" style={cardStyle(nextCard, 9)}>
+              <CardFace card={nextCard} />
+            </div>
+          )}
+
+          {thirdCard === undefined ? null : (
+            <div className="dk back2 enter" style={cardStyle(thirdCard, 8)}>
+              <CardFace card={thirdCard} />
+            </div>
+          )}
+
+          {ghost && fly !== null ? (
+            <div
+              className="dk front flying"
+              style={{
+                ...cardStyle(fly.card, 30),
+                transform: `translateX(${fly.x}px) rotate(${fly.rotateDeg}deg)`,
+                opacity: 0,
+                pointerEvents: 'none',
+              }}
+              data-flying
+              data-place-id={fly.card.placeId}
+            >
+              <CardFace card={fly.card} />
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      <div className="dk-hint">
         <span className={`h-no${visual.hint === 'nope' ? ' lit' : ''}`}>
           <Icon name="back" className="ic-s" />
-          不想吃
+          下一家
         </span>
-        <span className="h-mid">左右滑</span>
+        <span className="h-mid">左右滑動瀏覽</span>
         <span className={`h-yes${visual.hint === 'like' ? ' lit' : ''}`}>
-          想吃
+          上一家
           <Icon name="chev" className="ic-s" />
         </span>
       </div>
-      <p className="cap">大家各自滑，滑完才看得到結果</p>
-      {toast === null ? null : (
-        <div className="bm-toast" role="status">
-          {toast}
-        </div>
+
+      {front === undefined ? null : (
+        <button
+          type="button"
+          className="link bm-deck-detail"
+          onClick={() => void navigate(`/map-place?id=${encodeURIComponent(front.placeId)}`)}
+        >
+          查看餐廳詳情
+        </button>
       )}
     </Page>
   );

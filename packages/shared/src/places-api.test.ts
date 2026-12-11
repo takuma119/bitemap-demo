@@ -5,6 +5,7 @@ import { NEARBY_PAGE_SIZE, NEARBY_RADIUS_M } from './constants';
 import {
   matchClass,
   nearbyInput,
+  nearbyOutput,
   placeFilters,
   placeGetInput,
   placeReportInput,
@@ -63,6 +64,21 @@ describe('placeFilters', () => {
     expect(placeFilters.safeParse({ walkMaxMin: 60 }).success).toBe(true);
     expect(placeFilters.safeParse({ walkMaxMin: 61 }).success).toBe(false);
   });
+
+  it('accepts crowd tags and rejects unknown or over-six tag lists', () => {
+    expect(placeFilters.safeParse({ tags: ['solo_ok', 'socket', 'long_stay'] }).success).toBe(true);
+    expect(placeFilters.safeParse({ tags: ['pizza'] }).success).toBe(false);
+    expect(
+      placeFilters.safeParse({
+        tags: ['solo_ok', 'no_queue', 'long_stay', 'socket', 'group_ok', 'student_price'],
+      }).success,
+    ).toBe(true);
+    expect(
+      placeFilters.safeParse({
+        tags: ['solo_ok', 'no_queue', 'long_stay', 'socket', 'group_ok', 'student_price', 'socket'],
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('nearbyInput', () => {
@@ -81,6 +97,20 @@ describe('nearbyInput', () => {
     expect(nearbyInput.safeParse({ lat: 24.95, lng: 121.24, limit: 51 }).success).toBe(false);
     expect(nearbyInput.safeParse({ lat: 24.95, lng: 121.24, limit: 0 }).success).toBe(false);
     expect(nearbyInput.safeParse({ lat: 24.95, lng: 121.24, limit: 50 }).success).toBe(true);
+  });
+
+  it('accepts each sort and rejects an unknown one', () => {
+    for (const sort of ['recommended', 'distance', 'revisit', 'price']) {
+      expect(nearbyInput.safeParse({ lat: 24.95, lng: 121.24, sort }).success, sort).toBe(true);
+    }
+    expect(nearbyInput.safeParse({ lat: 24.95, lng: 121.24, sort: 'rating' }).success).toBe(false);
+    expect(nearbyInput.parse({ lat: 24.95, lng: 121.24 }).sort).toBeUndefined();
+  });
+
+  it('requires a total on the output', () => {
+    expect(nearbyOutput.safeParse({ items: [], nextCursor: null, total: 0 }).success).toBe(true);
+    expect(nearbyOutput.safeParse({ items: [], nextCursor: null }).success).toBe(false);
+    expect(nearbyOutput.safeParse({ items: [], nextCursor: null, total: -1 }).success).toBe(false);
   });
 });
 
@@ -123,6 +153,14 @@ describe('searchInput', () => {
 
   it('exposes the seven match classes', () => {
     expect(matchClass.options).toHaveLength(7);
+  });
+
+  it('accepts applied place filters and rejects invalid ones', () => {
+    expect(
+      searchInput.safeParse({ q: '拉麵', filters: { cuisines: ['ramen'], tags: ['socket'] } })
+        .success,
+    ).toBe(true);
+    expect(searchInput.safeParse({ q: '拉麵', filters: { priceMax: 0 } }).success).toBe(false);
   });
 
   it('accepts a full search output sample', () => {

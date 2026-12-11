@@ -6,7 +6,7 @@ import type { JoystickKnob } from '@bitemap/shared';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { useMapEngine } from './MapContext';
-import { knobFromPointer } from './joystick';
+import { knobFromPointer } from './joystick-vector';
 
 const STORAGE_KEY = 'bm.joystick';
 

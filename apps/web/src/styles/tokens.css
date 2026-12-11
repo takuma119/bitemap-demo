@@ -51,7 +51,7 @@
   --t-moon: #d5d8ee;
   --f-ui: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --f-disp: 'Huninn', 'PingFang TC', 'Noto Sans TC', system-ui, sans-serif;
-  --st-h: max(env(safe-area-inset-top), 12px);
+  --st-h: max(env(safe-area-inset-top, 0px), 12px);
   --tab-h: 82px;
 }
 /* dark = v3's cool night palette (you picked it for the night map), used everywhere */

@@ -240,3 +240,24 @@ describe('recent searches', () => {
     });
   });
 });
+
+describe('places.search with applied filters', () => {
+  it('narrows place hits to the filters but keeps cuisine suggestions', async () => {
+    const h = newDb();
+    const caller = callerFor(h, null);
+
+    const unfiltered = await caller.places.search({ q: '拉麵' });
+    expect(unfiltered.places.length).toBeGreaterThan(0);
+    expect(unfiltered.places.every((place) => place.category === 'ramen')).toBe(true);
+
+    const filtered = await caller.places.search({
+      q: '拉麵',
+      filters: { cuisines: ['breakfast'] },
+    });
+    expect(filtered.places).toEqual([]);
+    expect(filtered.cuisines[0]).toMatchObject({ category: 'ramen', label: '拉麵' });
+
+    const priced = await caller.places.search({ q: '拉麵', filters: { priceMax: 1 } });
+    expect(priced.places).toEqual([]);
+  });
+});

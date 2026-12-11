@@ -128,7 +128,7 @@ export const EXTRA_SCREENS: ScreenMeta[] = [
   }),
   extra('safety-reports', '我的檢舉', 'me', '/safety/reports', {}),
   extra('safety-blocks', '封鎖名單', 'me', '/safety/blocks', {}),
-  extra('place-picker', '選一家店', null, '/place-picker', { base: 'meal-new' }),
+  extra('place-picker', '選一家店', null, '/place-picker'),
   extra('meal-menu', '飯局選單', null, '/meal-menu', { base: 'meal', scrimBack: true }),
   extra('notifications', '通知', null, '/notifications', {}),
   extra('admin', '管理', null, '/admin', {}),

@@ -38,6 +38,7 @@ function splitFilters(input: {
   solo?: boolean;
   noQueue?: boolean;
   walkMaxMin?: number;
+  tags?: PlaceFilters['tags'];
 }): PlaceFilters {
   return {
     cuisines: input.cuisines,
@@ -47,6 +48,7 @@ function splitFilters(input: {
     solo: input.solo,
     noQueue: input.noQueue,
     walkMaxMin: input.walkMaxMin,
+    tags: input.tags,
   };
 }
 

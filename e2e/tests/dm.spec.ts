@@ -66,7 +66,7 @@ async function trpcPost<T>(page: Page, path: string, input: unknown): Promise<T>
  */
 function rowByTitle(page: Page, title: string) {
   return page
-    .locator('.rows .row')
+    .locator('.rows .row:visible')
     .filter({ has: page.locator('.tx b', { hasText: new RegExp(`^${title}$`) }) });
 }
 
@@ -194,6 +194,7 @@ test.describe.serial('DM', () => {
       .toBe(0);
 
     await pageB.goto('/meals-home');
+    await pageB.getByRole('button', { name: '聊天', exact: true }).click();
     const tabBadge = pageB.locator('.ph-tabs button').nth(1).locator('.bdg');
     const row = rowByTitle(pageB, '阿哲');
     // Wait for the list to render this row with no badge before reading the
@@ -315,6 +316,7 @@ test.describe.serial('DM', () => {
     // Reloading A's 約飯 shows no DM row.
     await pageA.bringToFront();
     await pageA.goto('/meals-home');
+    await pageA.getByRole('button', { name: '聊天', exact: true }).click();
     // Wait for the list to load (the skeleton also renders `.rows .row`) and
     // confirm on the server before asserting zero DM rows.
     await expect(pageA.locator('.bm-chat-skeleton')).toHaveCount(0);

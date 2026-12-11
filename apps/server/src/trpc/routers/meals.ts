@@ -3,6 +3,11 @@
  * the wire contract; the business logic lands in the implementation pass.
  */
 import {
+  DECK_SIZE,
+  mealAddCandidateInputSchema,
+  mealAddCandidateOutputSchema,
+  mealAddOptionInputSchema,
+  mealAddOptionOutputSchema,
   mealAckTableRulesInputSchema,
   mealAckTableRulesOutputSchema,
   mealApproveJoinInputSchema,
@@ -46,11 +51,20 @@ import {
   mealTableOutputSchema,
   mealUpdateInputSchema,
   mealUpdateOutputSchema,
+  mealVoteInputSchema,
+  mealVoteOutputSchema,
   mealViewSchema,
 } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
 
-import { mealCaller, loadJoinedMeal, requireHost, runtimeOf } from '../../meals/access';
+import {
+  bumpVersion,
+  joinedHubKeys,
+  mealCaller,
+  loadJoinedMeal,
+  requireHost,
+  runtimeOf,
+} from '../../meals/access';
 import { claimArrival, setEta } from '../../meals/arrival';
 import { createMealAction, updateMealAction } from '../../meals/create';
 import {
@@ -61,6 +75,8 @@ import {
   swipeMeal,
 } from '../../meals/decisions';
 import { deckView, markDeckTaught } from '../../meals/deck-service';
+import { MealFanout } from '../../meals/fanout';
+import { addMealOption, voteMealOption } from '../../meals/options';
 import { createInviteLink } from '../../meals/guests';
 import { inviteAction, invitesForMe, respondInvite } from '../../meals/invites';
 import { cancelMeal, leaveMeal } from '../../meals/membership';
@@ -177,6 +193,72 @@ export const mealsRouter = router({
     .input(mealDeckInputSchema)
     .output(mealDeckOutputSchema)
     .query(({ ctx, input }) => deckView(ctx, loadJoinedMeal(ctx, input.id).meal)),
+
+  addCandidate: userProcedure
+    .input(mealAddCandidateInputSchema)
+    .output(mealAddCandidateOutputSchema)
+    .mutation(({ ctx, input }) => {
+      const { meal } = loadJoinedMeal(ctx, input.id);
+      if (meal.state !== 'choosing' || meal.mode !== 'swipe') {
+        throw new TRPCError({ code: 'CONFLICT', message: '飯局目前不能新增餐廳' });
+      }
+      const now = Math.trunc(ctx.clock.now());
+      const changed = ctx.h.sqlite.transaction(() => {
+        const exists = ctx.h.sqlite
+          .prepare(
+            'SELECT 1 FROM meal_candidates WHERE meal_id = ? AND deck_round = ? AND place_id = ?',
+          )
+          .get(meal.id, meal.deckRound, input.placeId);
+        if (exists !== undefined) return false;
+        const count = (
+          ctx.h.sqlite
+            .prepare(
+              'SELECT COUNT(*) AS n FROM meal_candidates WHERE meal_id = ? AND deck_round = ?',
+            )
+            .get(meal.id, meal.deckRound) as { n: number }
+        ).n;
+        if (count >= DECK_SIZE) throw new TRPCError({ code: 'CONFLICT', message: '候選餐廳已滿' });
+        const place = ctx.h.sqlite
+          .prepare("SELECT 1 FROM places WHERE id = ? AND status = 'active'")
+          .get(input.placeId);
+        if (place === undefined)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: '找不到這家餐廳' });
+        ctx.h.sqlite
+          .prepare(
+            'INSERT INTO meal_candidates (meal_id, deck_round, position, place_id, why, score, created_at) VALUES (?, ?, ?, ?, NULL, 0, ?)',
+          )
+          .run(meal.id, meal.deckRound, count, input.placeId, now);
+        ctx.h.sqlite
+          .prepare(
+            "UPDATE meal_members SET swipe_done_at = NULL WHERE meal_id = ? AND status = 'joined'",
+          )
+          .run(meal.id);
+        return true;
+      })();
+      if (changed) {
+        const version = bumpVersion(ctx.h, meal.id, now);
+        const fanout = new MealFanout(meal.id);
+        fanout.addRecipients(joinedHubKeys(ctx.h, meal.id));
+        fanout.publish(ctx.hub, version);
+      }
+      return { ok: true };
+    }),
+
+  addOption: guestOrUserProcedure
+    .input(mealAddOptionInputSchema)
+    .output(mealAddOptionOutputSchema)
+    .mutation(({ ctx, input }) => {
+      const { meal } = loadJoinedMeal(ctx, input.id);
+      return addMealOption(ctx, meal, mealCaller(ctx), input.placeId);
+    }),
+
+  vote: guestOrUserProcedure
+    .input(mealVoteInputSchema)
+    .output(mealVoteOutputSchema)
+    .mutation(({ ctx, input }) => {
+      const { meal } = loadJoinedMeal(ctx, input.id);
+      return voteMealOption(ctx, meal, mealCaller(ctx), input.placeId, input.liked);
+    }),
 
   swipe: guestOrUserProcedure
     .input(mealSwipeInputSchema)

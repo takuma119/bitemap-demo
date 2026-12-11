@@ -60,6 +60,11 @@ export function matchesPlaceFilters(
     return false;
   }
 
+  // Every requested crowd tag must be shown on the place (§21.3 threshold).
+  for (const tag of filters.tags ?? []) {
+    if ((place.tagVotes[tag] ?? 0) < CROWD_TAG_MIN_VOTES) return false;
+  }
+
   if (filters.walkMaxMin !== undefined && walkMinutes(distanceM) > filters.walkMaxMin) {
     return false;
   }

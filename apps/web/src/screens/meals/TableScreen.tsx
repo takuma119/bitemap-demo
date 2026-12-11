@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router';
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
 import { Button, Creature, Icon, Modal, Page, RoundButton, Scrim, Skeleton, Tag } from '../../ui';
+import { confirmInApp } from '../../ui/confirmInApp';
 import { isParity } from '../onboarding/parity';
 import { tasteZh, titleZh } from '../people/labels';
 import { meetClock, useToast } from './meal-shared';
@@ -99,6 +100,7 @@ export function TableScreen(): ReactNode {
   const [ackOpen, setAckOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [continueBrowsing, setContinueBrowsing] = useState(false);
 
   const ack = useMutation(trpc.meals.ackTableRules.mutationOptions());
   const requestJoin = useMutation(trpc.meals.requestJoin.mutationOptions());
@@ -115,9 +117,25 @@ export function TableScreen(): ReactNode {
 
   // Approved (or already a member): the meal screen owns the rest (§8.7).
   useEffect(() => {
-    if (table === undefined || status !== 'joined') return;
+    if (table === undefined || status !== 'joined' || continueBrowsing) return;
     void navigate(`/meal?id=${encodeURIComponent(table.id)}`, { replace: true });
-  }, [table, status, navigate]);
+  }, [table, status, continueBrowsing, navigate]);
+
+  const afterJoin = async (joined: boolean, id: string) => {
+    if (!joined) return;
+    const browse = await confirmInApp({
+      title: '已加入飯局',
+      description: '要繼續瀏覽餐廳資訊嗎？',
+      confirmLabel: '繼續找店',
+      cancelLabel: '查看飯局',
+    });
+    if (browse) {
+      setContinueBrowsing(true);
+      void navigate('/map-half?focus=search');
+    } else {
+      void navigate(`/meal?id=${encodeURIComponent(id)}`);
+    }
+  };
 
   if (mealId === null || tableQuery.isError) {
     return (
@@ -145,6 +163,7 @@ export function TableScreen(): ReactNode {
     try {
       const result = await requestJoin.mutateAsync({ id: table.id });
       setLocalStatus(result.status);
+      await afterJoin(result.status === 'joined', table.id);
     } catch (error) {
       showToast(errorText(error));
     } finally {
@@ -169,6 +188,7 @@ export function TableScreen(): ReactNode {
       setAcknowledged(true);
       const result = await requestJoin.mutateAsync({ id: table.id });
       setLocalStatus(result.status);
+      await afterJoin(result.status === 'joined', table.id);
       setAckOpen(false);
     } catch (error) {
       showToast(errorText(error));

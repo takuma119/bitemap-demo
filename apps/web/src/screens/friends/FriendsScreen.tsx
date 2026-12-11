@@ -8,7 +8,7 @@ import {
 } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
@@ -38,26 +38,38 @@ function searchErrorMessage(error: unknown): string {
 /** The v5 friend row: creature 44, name, 「{title} · 一起吃過 {n} 次」, msg icon. */
 function FriendRow({
   row,
-  onOpen,
+  onOpenCard,
+  onOpenDm,
 }: {
   row: FriendUser & { ateTogether: number };
-  onOpen: () => void;
+  onOpenCard: () => void;
+  onOpenDm: () => void;
 }) {
   return (
-    <button type="button" className="row" data-go="dm" onClick={onOpen}>
-      <span className="tile">
+    <div className="row" data-go="dm">
+      <button
+        type="button"
+        className="tile bm-friend-avatar-button"
+        aria-label={`查看 ${row.displayName} 的美食名片`}
+        onClick={onOpenCard}
+      >
         <Creature species={row.species} colour={row.colour} hat={row.hat} acc={row.acc} size={44} />
-      </span>
-      <span className="tx">
+      </button>
+      <button type="button" className="tx bm-friend-name-button" onClick={onOpenCard}>
         <b>{row.displayName}</b>
         <small>
           {titleZh(row.titleKey)} · 一起吃過 {row.ateTogether} 次
         </small>
-      </span>
-      <span style={{ color: 'var(--c-ink-2)' }}>
+      </button>
+      <button
+        type="button"
+        className="bm-friend-dm-button"
+        aria-label={`傳訊息給 ${row.displayName}`}
+        onClick={onOpenDm}
+      >
         <Icon name="msg" />
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 
@@ -78,7 +90,7 @@ function FriendSkeleton() {
   );
 }
 
-export function FriendsScreen() {
+export function FriendsScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const trpc = useTRPC();
   const trpcClient = useTRPCClient();
   const queryClient = useQueryClient();
@@ -101,7 +113,7 @@ export function FriendsScreen() {
 
   const [tab, setTab] = useState<FriendsTab>(() => {
     const raw = new URLSearchParams(location.search).get('tab');
-    return raw === 'inv' || raw === 'req' ? raw : 'friends';
+    return raw === 'inv' || (!embedded && raw === 'req') ? raw : 'friends';
   });
   const [text, setText] = useState('');
   const [searching, setSearching] = useState(false);
@@ -244,7 +256,7 @@ export function FriendsScreen() {
   const inviteCount = overview.data?.inviteCount ?? 0;
   const requestCount = overview.data?.requestCount ?? 0;
 
-  const tabs = [
+  const tabs: Array<{ value: FriendsTab; label: ReactNode }> = [
     { value: 'friends' as const, label: <>好友</> },
     {
       value: 'inv' as const,
@@ -255,15 +267,19 @@ export function FriendsScreen() {
         </>
       ),
     },
-    {
-      value: 'req' as const,
-      label: (
-        <>
-          陌生訊息
-          {requestCount > 0 ? <Badge>{requestCount}</Badge> : null}
-        </>
-      ),
-    },
+    ...(!embedded
+      ? [
+          {
+            value: 'req' as const,
+            label: (
+              <>
+                陌生訊息
+                {requestCount > 0 ? <Badge>{requestCount}</Badge> : null}
+              </>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const renderSearchResult = () => {
@@ -340,13 +356,8 @@ export function FriendsScreen() {
     );
   };
 
-  return (
-    <Page
-      title="好友"
-      tab
-      onBack={back}
-      right={<RoundButton icon="qr" label="我的 QR" onClick={() => void navigate('/my-qr')} />}
-    >
+  const content = (
+    <>
       <Seg options={tabs} value={tab} onChange={setTab} />
 
       {tab === 'friends' ? (
@@ -370,50 +381,16 @@ export function FriendsScreen() {
               onChange={(event) => setText(event.target.value)}
               onKeyDown={onKeyDown}
             />
+            <button
+              type="button"
+              className="bm-friends-qr-button"
+              aria-label="我的 QR"
+              onClick={() => void navigate('/my-qr')}
+            >
+              <Icon name="qr" className="ic-s" />
+            </button>
           </form>
           {renderSearchResult()}
-
-          {incomingItems.length > 0 ? (
-            <div className="bm-friend-incoming">
-              {incomingItems.map((item) => (
-                <div className="card bm-friend-result" key={item.requestId}>
-                  <div className="bm-friend-line">
-                    <span className="tile">
-                      <Creature
-                        species={item.from.species}
-                        colour={item.from.colour}
-                        hat={item.from.hat}
-                        acc={item.from.acc}
-                        size={44}
-                      />
-                    </span>
-                    <span className="tx">
-                      <b>{item.from.displayName} 想加你好友</b>
-                      <small className="muted">@{item.from.handle}</small>
-                    </span>
-                  </div>
-                  <div className="bm-friend-actions">
-                    <Button
-                      variant="coral"
-                      sm
-                      disabled={respond.isPending}
-                      onClick={() => respond.mutate({ requestId: item.requestId, accept: true })}
-                    >
-                      接受
-                    </Button>
-                    <Button
-                      variant="line"
-                      sm
-                      disabled={respond.isPending}
-                      onClick={() => respond.mutate({ requestId: item.requestId, accept: false })}
-                    >
-                      略過
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
 
           {suggestionItems.map((item) => {
             const sent = sentTo.has(item.user.userId);
@@ -455,6 +432,13 @@ export function FriendsScreen() {
           </div>
           {!enabled || list.isPending ? (
             <FriendSkeleton />
+          ) : list.isError ? (
+            <div className="tip" role="alert">
+              好友載入失敗{' '}
+              <button type="button" className="link" onClick={() => void list.refetch()}>
+                重試
+              </button>
+            </div>
           ) : friendRows.length === 0 ? (
             <p className="muted bm-empty">還沒有好友，用 ID 或 QR 加朋友</p>
           ) : (
@@ -463,7 +447,10 @@ export function FriendsScreen() {
                 <FriendRow
                   key={row.userId}
                   row={row}
-                  onOpen={() => openDm.mutate({ userId: row.userId })}
+                  onOpenCard={() =>
+                    void navigate(`/bitecard?userId=${encodeURIComponent(row.userId)}`)
+                  }
+                  onOpenDm={() => openDm.mutate({ userId: row.userId })}
                 />
               ))}
             </div>
@@ -472,10 +459,61 @@ export function FriendsScreen() {
       ) : null}
 
       {tab === 'inv' ? (
-        <div className="tip" role="status">
-          <Icon name="gift" className="ic-s" />
-          <span>邀請會出現在這裡</span>
-        </div>
+        !enabled || incoming.isPending ? (
+          <FriendSkeleton />
+        ) : incoming.isError ? (
+          <div className="tip" role="alert">
+            好友邀請載入失敗{' '}
+            <button type="button" className="link" onClick={() => void incoming.refetch()}>
+              重試
+            </button>
+          </div>
+        ) : incomingItems.length === 0 ? (
+          <div className="tip" role="status">
+            <Icon name="gift" className="ic-s" />
+            <span>目前沒有好友邀請</span>
+          </div>
+        ) : (
+          <div className="bm-friend-incoming">
+            {incomingItems.map((item) => (
+              <div className="card bm-friend-result" key={item.requestId}>
+                <div className="bm-friend-line">
+                  <span className="tile">
+                    <Creature
+                      species={item.from.species}
+                      colour={item.from.colour}
+                      hat={item.from.hat}
+                      acc={item.from.acc}
+                      size={44}
+                    />
+                  </span>
+                  <span className="tx">
+                    <b>{item.from.displayName} 想加你好友</b>
+                    <small className="muted">@{item.from.handle}</small>
+                  </span>
+                </div>
+                <div className="bm-friend-actions">
+                  <Button
+                    variant="coral"
+                    sm
+                    disabled={respond.isPending}
+                    onClick={() => respond.mutate({ requestId: item.requestId, accept: true })}
+                  >
+                    接受
+                  </Button>
+                  <Button
+                    variant="line"
+                    sm
+                    disabled={respond.isPending}
+                    onClick={() => respond.mutate({ requestId: item.requestId, accept: false })}
+                  >
+                    略過
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : null}
 
       {tab === 'req' ? (
@@ -540,6 +578,19 @@ export function FriendsScreen() {
           {toast}
         </div>
       )}
+    </>
+  );
+
+  return embedded ? (
+    <div className="bm-friends-embedded">{content}</div>
+  ) : (
+    <Page
+      title="好友"
+      tab
+      onBack={back}
+      right={<RoundButton icon="qr" label="我的 QR" onClick={() => void navigate('/my-qr')} />}
+    >
+      {content}
     </Page>
   );
 }

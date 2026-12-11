@@ -215,10 +215,12 @@ export const eventHandlers: EventHandlers = {
     void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
   },
   'conversation.read': (queryClient, event) => {
-    // Only the header's read pointer changes; the messages themselves do not.
+    // Read pointers update conversation previews and unread counts too.
     for (const queryKey of conversationGetKeysFor(queryClient, event.conversationId)) {
       void queryClient.invalidateQueries({ queryKey, exact: true });
     }
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('list') });
+    void queryClient.invalidateQueries({ queryKey: conversationsKey('badge') });
   },
   request: (queryClient) => {
     void queryClient.invalidateQueries({ queryKey: [['requests', 'inbox']] });

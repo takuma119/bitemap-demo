@@ -158,7 +158,7 @@ export function OnboardCreatureScreen() {
           </span>
         ) : null}
       </div>
-      <div className="pg-foot" style={{ paddingBottom: 36 }}>
+      <div className="pg-foot onboarding-foot">
         <button className="b coral full" type="button" onClick={next} disabled={save.isPending}>
           下一步
         </button>

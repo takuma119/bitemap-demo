@@ -63,6 +63,19 @@ body {
 :root:not([data-parity]) .sheet.notab {
   padding-bottom: calc(16px + max(var(--bm-sab), 14px));
 }
+:root:not([data-parity]) .pg:not(.has-tab) > .pg-foot {
+  padding-bottom: calc(var(--pg-foot-bottom, 14px) + var(--bm-sab));
+}
+
+/* Dev-only iPhone 17 Pro preview frame simulates real iOS safe areas. */
+:root[data-dev-phone='1'] {
+  --st-h: 62px;
+  --bm-sab: 34px;
+}
+:root[data-dev-phone='1'] .bm-app {
+  width: 100%;
+  box-shadow: none;
+}
 
 /* Dev-only iPhone 17 Pro preview frame simulates real iOS safe areas. */
 :root[data-dev-phone='1'] {

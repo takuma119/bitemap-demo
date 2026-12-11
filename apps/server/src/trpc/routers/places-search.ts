@@ -15,7 +15,13 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { places, profiles, recentSearches, towns } from '../../db/schema';
-import { PLACE_COLUMNS, loadPlaceExtras, summarisePlace, type PlaceRow } from '../../places/browse';
+import {
+  PLACE_COLUMNS,
+  loadPlaceExtras,
+  placeMatches,
+  summarisePlace,
+  type PlaceRow,
+} from '../../places/browse';
 import { search } from '../../places/matcher';
 import { buildSearchIndex } from '../../places/search-service';
 import { publicProcedure, router, userProcedure } from '../init';
@@ -116,7 +122,23 @@ export const placesSearchRouter = router({
       const extras = loadPlaceExtras(ctx.h, hitIds);
       const fallbackPoint: LatLng = { lat: town.centerLat, lng: town.centerLng };
 
-      const placeItems = result.places.map((hit) => {
+      // Applied map filters narrow the place hits; cuisine/location
+      // suggestions stay, and match-class order is preserved.
+      const searchFilters = input.filters;
+      const matchedHits =
+        searchFilters === undefined
+          ? result.places
+          : result.places.filter((hit) => {
+              const row = rowsById.get(hit.id);
+              const extra = extras.get(hit.id);
+              if (row === undefined || extra === undefined) return false;
+              const distanceM = haversineM(origin ?? fallbackPoint, {
+                lat: row.lat,
+                lng: row.lng,
+              });
+              return placeMatches(row, extra, searchFilters, now, distanceM);
+            });
+      const placeItems = matchedHits.map((hit) => {
         const row = rowsById.get(hit.id);
         const extra = extras.get(hit.id);
         if (row === undefined || extra === undefined) throw new Error('search hit missing a place');

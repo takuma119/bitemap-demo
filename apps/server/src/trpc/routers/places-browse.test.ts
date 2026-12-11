@@ -1224,11 +1224,15 @@ describe('places.favorite and places.report', () => {
 
     await caller.places.favorite({ id: placeId, on: true });
     await caller.places.favorite({ id: placeId, on: true });
+    await expect(caller.places.favorites()).resolves.toMatchObject({
+      items: [expect.objectContaining({ id: placeId })],
+    });
     expect((h.sqlite.prepare('SELECT COUNT(*) AS c FROM favorites').get() as { c: number }).c).toBe(
       1,
     );
     await caller.places.favorite({ id: placeId, on: false });
     await caller.places.favorite({ id: placeId, on: false });
+    await expect(caller.places.favorites()).resolves.toMatchObject({ items: [] });
     expect((h.sqlite.prepare('SELECT COUNT(*) AS c FROM favorites').get() as { c: number }).c).toBe(
       0,
     );
@@ -1239,6 +1243,9 @@ describe('places.favorite and places.report', () => {
     await expect(
       callerFor(h, null, MON_NOW).places.favorite({ id: placeId, on: true }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    await expect(callerFor(h, null, MON_NOW).places.favorites()).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
   });
 
   it('updates the note of a second open report instead of adding a row', async () => {
@@ -1266,5 +1273,168 @@ describe('places.favorite and places.report', () => {
     await expect(
       callerFor(h, null, MON_NOW).places.report({ id: placeId, kind: 'other' }),
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+});
+
+describe('places.nearby sorts, total and crowd tags', () => {
+  const ORIGIN = { lat: 24.957, lng: 121.245 };
+
+  function addTagVotes(h: DbHandle, placeId: string, tagKey: string, count: number): void {
+    for (let index = 0; index < count; index += 1) {
+      const userId = createUserWithProfile(h.sqlite);
+      insertRow(h.sqlite, 'place_tag_votes', {
+        place_id: placeId,
+        tag_key: tagKey,
+        user_id: userId,
+        created_at: MON_NOW,
+      });
+    }
+  }
+
+  function sortDb() {
+    const h = newDb({ mock: false });
+    const near = insertPlace(h, {
+      name: '排序近店',
+      lat: ORIGIN.lat + 0.001,
+      lng: ORIGIN.lng,
+      priceMin: 500,
+      priceMax: 600,
+      score: 0.1,
+      visitors: 100,
+      revisitRate: 0.9,
+    });
+    const mid = insertPlace(h, {
+      name: '排序中店',
+      lat: ORIGIN.lat + 0.005,
+      lng: ORIGIN.lng,
+      priceMin: 80,
+      priceMax: 100,
+      score: 0.9,
+      visitors: 50,
+      revisitRate: 0.2,
+    });
+    const zeroRevisit = insertPlace(h, {
+      name: '排序零再訪店',
+      lat: ORIGIN.lat + 0.008,
+      lng: ORIGIN.lng,
+      priceMin: 150,
+      priceMax: 200,
+      score: 0.5,
+      visitors: 20,
+      revisitRate: 0,
+    });
+    const farUnknown = insertPlace(h, {
+      name: '排序未知店',
+      lat: ORIGIN.lat + 0.012,
+      lng: ORIGIN.lng,
+      priceMin: null,
+      priceMax: null,
+    });
+    return { h, near, mid, zeroRevisit, farUnknown };
+  }
+
+  const idsOf = (items: ReadonlyArray<{ id: string }>): string[] => items.map((item) => item.id);
+
+  it('distance sort orders the whole set, pages by cursor and reports total', async () => {
+    const { h, near, mid, zeroRevisit, farUnknown } = sortDb();
+    const caller = callerFor(h, null, MON_NOW);
+
+    const first = await caller.places.nearby({ ...ORIGIN, sort: 'distance', limit: 2 });
+    expect(idsOf(first.items)).toEqual([near, mid]);
+    expect(first.total).toBe(4);
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = await caller.places.nearby({
+      ...ORIGIN,
+      sort: 'distance',
+      limit: 2,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(idsOf(second.items)).toEqual([zeroRevisit, farUnknown]);
+    expect(second.total).toBe(4);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('revisit sort puts known rates first and unknown last', async () => {
+    const { h, near, mid, zeroRevisit, farUnknown } = sortDb();
+    const caller = callerFor(h, null, MON_NOW);
+
+    const result = await caller.places.nearby({ ...ORIGIN, sort: 'revisit', limit: 50 });
+    expect(idsOf(result.items)).toEqual([near, mid, zeroRevisit, farUnknown]);
+    expect(result.total).toBe(4);
+  });
+
+  it('price sort ascends by priceMax with unknown prices last', async () => {
+    const { h, near, mid, zeroRevisit, farUnknown } = sortDb();
+    const caller = callerFor(h, null, MON_NOW);
+
+    const result = await caller.places.nearby({ ...ORIGIN, sort: 'price', limit: 50 });
+    expect(idsOf(result.items)).toEqual([mid, zeroRevisit, near, farUnknown]);
+    expect(result.total).toBe(4);
+  });
+
+  it('recommended keeps the open-bucket then score order', async () => {
+    const { h, near, mid, zeroRevisit, farUnknown } = sortDb();
+    const caller = callerFor(h, null, MON_NOW);
+
+    const result = await caller.places.nearby({ ...ORIGIN, limit: 50 });
+    expect(idsOf(result.items)).toEqual([mid, zeroRevisit, near, farUnknown]);
+  });
+
+  it('rejects a cursor minted for another sort', async () => {
+    const { h } = sortDb();
+    const caller = callerFor(h, null, MON_NOW);
+    const first = await caller.places.nearby({ ...ORIGIN, sort: 'distance', limit: 2 });
+    await expect(
+      caller.places.nearby({
+        ...ORIGIN,
+        sort: 'revisit',
+        limit: 2,
+        cursor: first.nextCursor ?? undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+
+  it('total counts every match, not the loaded page', async () => {
+    const h = newDb({ mock: false });
+    insertPlace(h, { lat: ORIGIN.lat + 0.001, lng: ORIGIN.lng, category: 'ramen' });
+    insertPlace(h, { lat: ORIGIN.lat + 0.002, lng: ORIGIN.lng, category: 'ramen' });
+    insertPlace(h, { lat: ORIGIN.lat + 0.003, lng: ORIGIN.lng, category: 'ramen' });
+    insertPlace(h, { lat: ORIGIN.lat + 0.004, lng: ORIGIN.lng, category: 'noodles' });
+    const caller = callerFor(h, null, MON_NOW);
+
+    const page = await caller.places.nearby({ ...ORIGIN, cuisines: ['ramen'], limit: 1 });
+    expect(page.items).toHaveLength(1);
+    expect(page.total).toBe(3);
+  });
+
+  it('tags filter requires every tag at the three-vote threshold', async () => {
+    const h = newDb({ mock: false });
+    const tagged = insertPlace(h, { lat: ORIGIN.lat + 0.001, lng: ORIGIN.lng });
+    const thin = insertPlace(h, { lat: ORIGIN.lat + 0.002, lng: ORIGIN.lng });
+    insertPlace(h, { lat: ORIGIN.lat + 0.003, lng: ORIGIN.lng });
+    addTagVotes(h, tagged, 'socket', 3);
+    addTagVotes(h, tagged, 'long_stay', 3);
+    addTagVotes(h, thin, 'socket', 2);
+    const caller = callerFor(h, null, MON_NOW);
+
+    const socketOnly = await caller.places.nearby({ ...ORIGIN, tags: ['socket'], limit: 50 });
+    expect(idsOf(socketOnly.items)).toEqual([tagged]);
+    expect(socketOnly.total).toBe(1);
+
+    const both = await caller.places.nearby({
+      ...ORIGIN,
+      tags: ['socket', 'long_stay'],
+      limit: 50,
+    });
+    expect(idsOf(both.items)).toEqual([tagged]);
+
+    const missing = await caller.places.nearby({
+      ...ORIGIN,
+      tags: ['socket', 'group_ok'],
+      limit: 50,
+    });
+    expect(missing.items).toEqual([]);
+    expect(missing.total).toBe(0);
   });
 });

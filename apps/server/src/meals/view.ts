@@ -233,11 +233,34 @@ export function mealView(ctx: Context, loaded: LoadedMeal): MealView {
     }
   }
 
-  const myMember = members.find((member) => member.memberKey === caller.memberKey);
-  const tally =
-    myMember !== undefined && (myMember.swipeDoneAt !== null || meal.state !== 'choosing')
-      ? tallyFor(ctx.h, meal, refs, members)
-      : null;
+  const tally = tallyFor(ctx.h, meal, refs, members);
+  const options = ctx.h.sqlite
+    .prepare(
+      `SELECT o.place_id AS placeId, o.position, o.score, v.member_key AS memberKey
+         FROM meal_options o LEFT JOIN meal_votes v
+           ON v.meal_id = o.meal_id AND v.place_id = o.place_id
+        WHERE o.meal_id = ? ORDER BY o.position, v.member_key`,
+    )
+    .all(meal.id) as Array<{
+    placeId: string;
+    position: number;
+    score: number;
+    memberKey: string | null;
+  }>;
+  const optionViews = [...new Map(options.map((row) => [row.placeId, row])).values()].map((row) => {
+    const voters = options
+      .filter((entry) => entry.placeId === row.placeId && entry.memberKey !== null)
+      .map((entry) => entry.memberKey as string)
+      .filter((key) => members.some((member) => member.memberKey === key));
+    return {
+      placeId: row.placeId,
+      position: row.position,
+      score: row.score,
+      votes: voters.length,
+      voterRefs: voters.map((key) => refs.get(key) ?? '').filter(Boolean),
+      myVote: voters.includes(caller.memberKey),
+    };
+  });
 
   const pendingInviteCount = (
     ctx.h.sqlite
@@ -286,6 +309,7 @@ export function mealView(ctx: Context, loaded: LoadedMeal): MealView {
       isGuest: caller.kind === 'guest',
     },
     members: memberViews,
+    options: optionViews,
     requests,
     pendingInviteCount,
     deck: {
@@ -348,17 +372,31 @@ function tallyFor(
   refs: ReadonlyMap<string, string>,
   members: readonly MealMemberRow[],
 ): TallyRow[] {
-  const candidates = readCandidates(h, meal.id, meal.deckRound);
+  const candidates =
+    meal.deckRound === 1
+      ? (h.sqlite
+          .prepare(
+            'SELECT place_id AS placeId, position FROM meal_options WHERE meal_id = ? ORDER BY position',
+          )
+          .all(meal.id) as Array<{ placeId: string; position: number }>)
+      : readCandidates(h, meal.id, meal.deckRound);
   if (candidates.length === 0) return [];
   const joinedKeys = new Set(members.map((member) => member.memberKey));
   const placeholders = candidates.map(() => '?').join(', ');
   const rows = h.sqlite
     .prepare(
-      `SELECT member_key AS memberKey, place_id AS placeId FROM meal_swipes
-        WHERE meal_id = ? AND deck_round = ? AND liked = 1
-          AND place_id IN (${placeholders})`,
+      meal.deckRound === 1
+        ? `SELECT member_key AS memberKey, place_id AS placeId FROM meal_votes
+            WHERE meal_id = ? AND place_id IN (${placeholders})`
+        : `SELECT member_key AS memberKey, place_id AS placeId FROM meal_swipes
+            WHERE meal_id = ? AND deck_round = ? AND liked = 1
+              AND place_id IN (${placeholders})`,
     )
-    .all(meal.id, meal.deckRound, ...candidates.map((candidate) => candidate.placeId)) as Array<{
+    .all(
+      meal.id,
+      ...(meal.deckRound === 1 ? [] : [meal.deckRound]),
+      ...candidates.map((candidate) => candidate.placeId),
+    ) as Array<{
     memberKey: string;
     placeId: string;
   }>;
@@ -390,7 +428,7 @@ function tallyFor(
 /** `meals.listMine` (§8.9). */
 export function listMineView(
   ctx: Context,
-  input: { cursor?: string | undefined; limit?: number | undefined },
+  input: { scope?: 'active' | 'history'; cursor?: string | undefined; limit?: number | undefined },
 ): MealListMineOutput {
   const rt = runtimeOf(ctx);
   const caller = mealCaller(ctx);
@@ -400,6 +438,7 @@ export function listMineView(
   const limit = input.limit ?? 20;
   const hides = hidesMockMeal(rt, caller.userId);
 
+  const history = input.scope === 'history';
   const rows = ctx.h.sqlite
     .prepare(
       `SELECT m.id, m.title, m.state, m.mode, m.meet_at AS meetAt, m.meet_label AS meetLabel,
@@ -408,11 +447,10 @@ export function listMineView(
          FROM meal_members mm
          JOIN meals m ON m.id = mm.meal_id
         WHERE mm.member_key = ? AND mm.status = 'joined'
-          AND m.state IN ('choosing', 'decided', 'done')
-          AND m.meet_at > ?
+          AND ${history ? "m.state IN ('done', 'expired', 'cancelled')" : "m.state IN ('choosing', 'decided', 'done') AND m.meet_at > ?"}
         ORDER BY m.updated_at DESC, m.id DESC`,
     )
-    .all(caller.memberKey, cutoff) as Array<{
+    .all(...(history ? [caller.memberKey] : [caller.memberKey, cutoff])) as Array<{
     id: string;
     title: string;
     state: MealRow['state'];

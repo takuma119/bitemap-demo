@@ -5,12 +5,15 @@
 import {
   DAY_MS,
   MINUTE_MS,
+  NEARBY_SORT_KEYS,
   PHOTO_CARD_COUNT,
   PLACE_REMOVE_WINDOW_MS,
   PLACE_REPORT_HIDE_COUNT,
+  REVISIT_MIN_VISITORS,
   TODAY_PICKS_RADIUS_M,
   bboxAround,
   favoriteInput,
+  favoritesOutput,
   haversineM,
   nearbyInput,
   nearbyOutput,
@@ -21,6 +24,7 @@ import {
   picksOutput,
   taipeiMinute,
   type LatLng,
+  type NearbySort,
   type PlaceFilters,
 } from '@bitemap/shared';
 import { TRPCError } from '@trpc/server';
@@ -59,39 +63,96 @@ import { publicProcedure, router, userProcedure } from '../init';
 
 const okOutput = z.object({ ok: z.boolean() });
 
-interface SortTuple {
-  rank: number;
-  score: number;
-  distanceM: number;
-  id: string;
-}
+/** Ascending sort keys: a smaller key sorts first; the place id breaks ties. */
+type SortKeys = readonly number[];
 
-function sortTupleOf(entry: {
-  rank: number;
-  score: number;
-  distanceM: number;
+const SORT_KEY_COUNTS: Record<NearbySort, number> = {
+  recommended: 3,
+  distance: 2,
+  revisit: 2,
+  price: 2,
+};
+
+/** Above every accepted price, so unknown prices sort last under `price`. */
+const UNKNOWN_PRICE_KEY = 1_000_000;
+
+interface RankedPlace {
   row: PlaceRow;
-}): SortTuple {
-  return { rank: entry.rank, score: entry.score, distanceM: entry.distanceM, id: entry.row.id };
+  distanceM: number;
+  rank: number;
+  score: number;
+  /** Revisit rate, or -1 when the summary revisit is null (too few visitors). */
+  revisitRate: number;
+  revisitVisitors: number;
 }
 
-function encodeCursor(tuple: SortTuple): string {
-  const values = [tuple.rank, tuple.score, tuple.distanceM, tuple.id];
-  return Buffer.from(JSON.stringify(values), 'utf8').toString('base64url');
+function sortKeysOf(sort: NearbySort, entry: RankedPlace): SortKeys {
+  switch (sort) {
+    case 'distance':
+      return [entry.distanceM, -entry.score];
+    case 'revisit':
+      return [-entry.revisitRate, -entry.revisitVisitors];
+    case 'price':
+      return [entry.row.priceMax ?? UNKNOWN_PRICE_KEY, entry.row.priceMin ?? UNKNOWN_PRICE_KEY];
+    default:
+      return [entry.rank, -entry.score, entry.distanceM];
+  }
+}
+
+function compareKeys(a: SortKeys, b: SortKeys): number {
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const delta = (a[index] ?? 0) - (b[index] ?? 0);
+    if (delta !== 0) return delta;
+  }
+  return a.length - b.length;
+}
+
+function compareRanked(sort: NearbySort, a: RankedPlace, b: RankedPlace): number {
+  const delta = compareKeys(sortKeysOf(sort, a), sortKeysOf(sort, b));
+  if (delta !== 0) return delta;
+  return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
+}
+
+function encodeCursor(sort: NearbySort, keys: SortKeys, id: string): string {
+  return Buffer.from(JSON.stringify([sort, ...keys, id]), 'utf8').toString('base64url');
 }
 
 function badCursor(): never {
   throw new TRPCError({ code: 'BAD_REQUEST', message: 'invalid cursor' });
 }
 
-function decodeCursor(raw: string): SortTuple {
+interface CursorTuple {
+  keys: SortKeys;
+  id: string;
+}
+
+function decodeCursor(raw: string, sort: NearbySort): CursorTuple {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
   } catch {
     return badCursor();
   }
-  if (Array.isArray(parsed) && parsed.length === 4) {
+  if (!Array.isArray(parsed)) return badCursor();
+  const [head, ...rest] = parsed as unknown[];
+  // Current cursors carry their sort name first: [sort, ...keys, id].
+  if (typeof head === 'string' && (NEARBY_SORT_KEYS as readonly string[]).includes(head)) {
+    if (head !== sort) return badCursor();
+    const id = rest[rest.length - 1];
+    const keys = rest.slice(0, -1);
+    if (
+      typeof id === 'string' &&
+      id.length > 0 &&
+      keys.length === SORT_KEY_COUNTS[sort] &&
+      keys.every((key) => typeof key === 'number' && Number.isFinite(key))
+    ) {
+      return { keys: keys as number[], id };
+    }
+    return badCursor();
+  }
+  // Legacy recommended cursors: [rank, score, distanceM, id].
+  if (sort === 'recommended' && parsed.length === 4) {
     const [rank, score, distanceM, id] = parsed as unknown[];
     if (
       typeof rank === 'number' &&
@@ -99,35 +160,17 @@ function decodeCursor(raw: string): SortTuple {
       typeof distanceM === 'number' &&
       typeof id === 'string'
     ) {
-      return { rank, score, distanceM, id };
+      return { keys: [rank, -score, distanceM], id };
     }
   }
   return badCursor();
 }
 
-/** True when `entry` sorts strictly after the cursor tuple. */
-function afterCursor(
-  entry: { rank: number; score: number; distanceM: number; row: PlaceRow },
-  tuple: SortTuple,
-): boolean {
-  if (entry.rank !== tuple.rank) return entry.rank > tuple.rank;
-  if (entry.score !== tuple.score) return entry.score < tuple.score;
-  if (entry.distanceM !== tuple.distanceM) return entry.distanceM > tuple.distanceM;
-  return entry.row.id > tuple.id;
-}
-
-interface RankedPlace {
-  row: PlaceRow;
-  distanceM: number;
-  rank: number;
-  score: number;
-}
-
-function compareRanked(a: RankedPlace, b: RankedPlace): number {
-  if (a.rank !== b.rank) return a.rank - b.rank;
-  if (a.score !== b.score) return b.score - a.score;
-  if (a.distanceM !== b.distanceM) return a.distanceM - b.distanceM;
-  return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;
+/** True when the entry sorts strictly after the cursor tuple. */
+function afterCursor(keys: SortKeys, id: string, tuple: CursorTuple): boolean {
+  const delta = compareKeys(keys, tuple.keys);
+  if (delta !== 0) return delta > 0;
+  return id > tuple.id;
 }
 
 function splitFilters(input: ReturnType<typeof nearbyInput.parse>): PlaceFilters {
@@ -139,6 +182,7 @@ function splitFilters(input: ReturnType<typeof nearbyInput.parse>): PlaceFilters
     solo: input.solo,
     noQueue: input.noQueue,
     walkMaxMin: input.walkMaxMin,
+    tags: input.tags,
   };
 }
 
@@ -171,6 +215,7 @@ export const placesBrowseRouter = router({
         rows.map((row) => row.id),
       );
       const filters = splitFilters(input);
+      const sort: NearbySort = input.sort ?? 'recommended';
 
       const ranked: RankedPlace[] = [];
       for (const row of rows) {
@@ -179,19 +224,27 @@ export const placesBrowseRouter = router({
         const entry = extras.get(row.id);
         if (entry === undefined) continue;
         if (!placeMatches(row, entry, filters, now, distanceM)) continue;
+        const stats = entry.stats;
+        const hasRevisit = stats !== undefined && stats.visitors >= REVISIT_MIN_VISITORS;
         ranked.push({
           row,
           distanceM,
           rank: placeOpenRank(entry, now),
-          score: entry.stats?.score ?? 0,
+          score: stats?.score ?? 0,
+          revisitRate: hasRevisit ? stats.revisitRate : -1,
+          revisitVisitors: hasRevisit ? stats.visitors : 0,
         });
       }
-      ranked.sort(compareRanked);
+      // The sort runs over the whole filtered set before paging, so every
+      // page continues the same order and `total` counts every match.
+      ranked.sort((a, b) => compareRanked(sort, a, b));
 
       let start = 0;
       if (input.cursor !== undefined) {
-        const tuple = decodeCursor(input.cursor);
-        const found = ranked.findIndex((entry) => afterCursor(entry, tuple));
+        const tuple = decodeCursor(input.cursor, sort);
+        const found = ranked.findIndex((entry) =>
+          afterCursor(sortKeysOf(sort, entry), entry.row.id, tuple),
+        );
         start = found === -1 ? ranked.length : found;
       }
       const page = ranked.slice(start, start + input.limit);
@@ -222,7 +275,11 @@ export const placesBrowseRouter = router({
       const last = page[page.length - 1];
       return {
         items,
-        nextCursor: hasMore && last !== undefined ? encodeCursor(sortTupleOf(last)) : null,
+        nextCursor:
+          hasMore && last !== undefined
+            ? encodeCursor(sort, sortKeysOf(sort, last), last.row.id)
+            : null,
+        total: ranked.length,
       };
     }),
 
@@ -456,6 +513,40 @@ export const placesBrowseRouter = router({
       }
       return { ok: true };
     }),
+
+  favorites: userProcedure.output(favoritesOutput).query(({ ctx }) => {
+    const now = ctx.clock.now();
+    const rows = ctx.h.db
+      .select(PLACE_COLUMNS)
+      .from(favorites)
+      .innerJoin(places, eq(places.id, favorites.placeId))
+      .where(and(eq(favorites.userId, ctx.userId), eq(places.status, 'active')))
+      .orderBy(desc(favorites.createdAt))
+      .limit(100)
+      .all() as PlaceRow[];
+    const extras = loadPlaceExtras(
+      ctx.h,
+      rows.map((row) => row.id),
+    );
+    const social = socialFor(ctx);
+    const lines = loadSocialLines(
+      ctx.h,
+      social,
+      rows.map((row) => ({ id: row.id, category: row.category, townId: row.townId })),
+      now,
+    );
+    return {
+      items: rows.map((row) => {
+        const entry = extras.get(row.id);
+        if (entry === undefined) throw new Error('place extras missing');
+        return summarisePlace(
+          { place: row, extras: entry, distanceM: 0 },
+          now,
+          lines.get(row.id) ?? null,
+        );
+      }),
+    };
+  }),
 
   report: userProcedure
     .input(placeReportInput)

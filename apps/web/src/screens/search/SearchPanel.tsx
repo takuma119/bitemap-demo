@@ -25,7 +25,7 @@ import {
 import { useNavigate } from 'react-router';
 
 import { useSession } from '../../app/useSession';
-import { useMapFilters } from '../../map/filters';
+import { toSearchPlaceFilters, useMapFilters } from '../../map/filters';
 import { useMapEngine } from '../../map/MapContext';
 import { useTRPC } from '../../lib/trpc';
 import { Coin, Icon, Tile, catVar, type IconName } from '../../ui';
@@ -85,11 +85,18 @@ export function usePlacesSearch(options: UsePlacesSearchOptions = {}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const engine = useMapEngine();
-  const { setQuick, setCuisines } = useMapFilters();
+  const mapFilters = useMapFilters();
+  const { setQuick, setCuisines, setSearchText } = mapFilters;
   const session = useSession();
   const signedIn = session.ready && session.session !== null;
 
-  const [text, setText] = useState('');
+  // The query text lives in the shared map-filter store, so it survives the
+  // trip to a place detail and back; this local state only mirrors it.
+  const [text, setTextInternal] = useState(() => mapFilters.searchText);
+  const setText = (value: string) => {
+    setTextInternal(value);
+    setSearchText(value);
+  };
   const [focused, setFocused] = useState(false);
   const trimmed = text.trim();
   const debounced = useDebounced(trimmed, SEARCH_DEBOUNCE_MS);
@@ -110,8 +117,14 @@ export function usePlacesSearch(options: UsePlacesSearchOptions = {}) {
       ? null
       : { lat: engine.town.centerLat, lng: engine.town.centerLng };
   const origin = engine?.mode === 'away' ? townCentre : (engine?.fix ?? townCentre);
+  // Applied map filters (minus the default-on 營業中 chip) narrow the hits;
+  // with none applied the search input stays exactly as before.
+  const searchFilters = toSearchPlaceFilters(mapFilters);
+  const filterSpread = Object.keys(searchFilters).length > 0 ? { filters: searchFilters } : {};
   const searchInput =
-    origin === null ? { q: debounced } : { q: debounced, lat: origin.lat, lng: origin.lng };
+    origin === null
+      ? { q: debounced, ...filterSpread }
+      : { q: debounced, lat: origin.lat, lng: origin.lng, ...filterSpread };
 
   const search = useQuery({
     ...trpc.places.search.queryOptions(searchInput),

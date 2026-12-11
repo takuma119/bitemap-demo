@@ -66,22 +66,28 @@ test.describe.serial('meal flow', () => {
     await contextC.close();
   });
 
-  test('A builds a swipe meal with a spot, B and a LINE link', async () => {
+  test('A creates a swipe meal, then invites B and shares a LINE link', async () => {
     test.setTimeout(120_000);
     await pageA.goto('/meal-new');
+    await expect(pageA.getByRole('group', { name: '飯局建立流程' })).toBeVisible();
 
-    const friendButton = pageA.locator('.whos .who').filter({ hasText: B_NAME });
-    await expect(friendButton).toBeVisible({ timeout: 15_000 });
     await pageA.getByRole('button', { name: '校門口' }).click();
-    await pageA.getByRole('button', { name: '一起滑' }).click();
-    await friendButton.click();
-    await pageA.getByRole('button', { name: 'LINE 邀請' }).click();
+    await pageA.getByRole('button', { name: '搜尋及新增餐廳' }).click();
+    await expect(pageA).toHaveURL(/\/place-picker/);
+    await pageA.getByRole('textbox', { name: '搜尋地點或店家' }).fill('拉麵職人');
+    await pageA.locator('.rows .row:visible .tx').filter({ hasText: '拉麵職人' }).first().click();
+    await expect(pageA).toHaveURL(/\/meal-new/);
+    await expect(pageA.getByText('已選 1 家')).toBeVisible();
 
     const start = pageA.getByRole('button', { name: '揪起來' });
     await expect(start).toBeEnabled();
     await start.click();
 
-    await expect(pageA).toHaveURL(/\/meal\?id=[^&]+&share=1/);
+    await expect(pageA).toHaveURL(/\/meal\?id=[^&]+/);
+    await pageA.getByRole('button', { name: '加朋友' }).click();
+    await pageA.locator('.modal .row').filter({ hasText: B_NAME }).click();
+    await pageA.locator('.modal').getByRole('button', { name: '邀請', exact: true }).click();
+    await pageA.getByRole('button', { name: 'LINE 連結' }).click();
     const linkInput = pageA.locator('#bm-share-link');
     await expect(linkInput).toBeVisible();
     await expect.poll(async () => linkInput.inputValue(), { timeout: 15_000 }).toMatch(/\/j\/.+/);
@@ -89,6 +95,7 @@ test.describe.serial('meal flow', () => {
     mealId = new URL(pageA.url()).searchParams.get('id') ?? '';
     expect(mealId.length).toBeGreaterThan(0);
     guestLink = new URL(await linkInput.inputValue()).toString();
+    await pageA.getByRole('button', { name: '關閉' }).click();
 
     const members = pageA.locator('.bm-meal-members');
     await expect(members).toContainText(A_NAME);
@@ -113,6 +120,18 @@ test.describe.serial('meal flow', () => {
     await expect(pageA.locator('.bm-meal-members')).toContainText(B_NAME, {
       timeout: 15_000,
     });
+
+    await pageA.getByRole('button', { name: '投票', exact: true }).click();
+    await expect(pageA.getByText('已投票', { exact: true })).toBeVisible();
+    await expect(pageB.getByText('1 票', { exact: false })).toBeVisible({ timeout: 15_000 });
+
+    const meal = await trpcGet<{ title: string }>(pageB, 'meals.get', { id: mealId });
+    await pageB.goto('/meals-home');
+    await pageB.getByRole('button', { name: '聊天', exact: true }).click();
+    await pageB.locator('.rows .row:visible').filter({ hasText: meal.title }).first().click();
+    await expect(pageB).toHaveURL(
+      (url) => url.pathname === '/meal-chat' && url.searchParams.get('id') === mealId,
+    );
 
     expect(errorsA, 'A console errors').toEqual([]);
     expect(errorsB, 'B console errors').toEqual([]);

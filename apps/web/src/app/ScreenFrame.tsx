@@ -21,7 +21,7 @@ import { PlaceNewScreen } from '../screens/places/PlaceNewScreen';
 import { PlacePinScreen } from '../screens/places/PlacePinScreen';
 import { Page } from '../ui';
 import { AppTabBar } from './AppTabBar';
-import { SCREEN_BY_ID, TAB_TARGETS } from './screens';
+import { isMapScreen, SCREEN_BY_ID, TAB_TARGETS } from './screens';
 import type { ScreenMeta } from './screens';
 import { useForceDark } from './theme';
 import { useSession } from './useSession';
@@ -150,6 +150,11 @@ function ScreenBody({ screen, hasTab }: { screen: ScreenMeta; hasTab: boolean })
   );
 }
 
+/** Standalone page screens own an opaque surface; map-backed and based screens stay transparent. */
+function hasOpaquePageSurface(screen: ScreenMeta): boolean {
+  return screen.base === undefined && !isMapScreen(screen.id);
+}
+
 export interface ScreenFrameProps {
   id: string;
 }
@@ -198,7 +203,12 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   const Screen = ONBOARDING_SCREENS[found.id];
   if (Screen) {
     return (
-      <div key={found.id} className="ph-view" data-screen={found.id}>
+      <div
+        key={found.id}
+        className="ph-view"
+        data-screen={found.id}
+        data-page-surface={hasOpaquePageSurface(found) ? 'opaque' : undefined}
+      >
         <Screen />
       </div>
     );
@@ -208,7 +218,12 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   if (FriendsScreen) {
     return (
       <>
-        <div key={found.id} className="ph-view" data-screen={found.id}>
+        <div
+          key={found.id}
+          className="ph-view"
+          data-screen={found.id}
+          data-page-surface={hasOpaquePageSurface(found) ? 'opaque' : undefined}
+        >
           <ScreenBoundary>
             <FriendsScreen />
           </ScreenBoundary>
@@ -229,7 +244,12 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
   if (MeScreen) {
     return (
       <>
-        <div key={found.id} className="ph-view" data-screen={found.id}>
+        <div
+          key={found.id}
+          className="ph-view"
+          data-screen={found.id}
+          data-page-surface={hasOpaquePageSurface(found) ? 'opaque' : undefined}
+        >
           <ScreenBoundary>
             <MeScreen />
           </ScreenBoundary>
@@ -266,13 +286,19 @@ export function ScreenFrame({ id }: ScreenFrameProps) {
 
   return (
     <>
-      <div key={found.id} className="ph-view" data-screen={found.id}>
+      <div
+        key={found.id}
+        className="ph-view"
+        data-screen={found.id}
+        data-page-surface={hasOpaquePageSurface(found) ? 'opaque' : undefined}
+      >
         {base !== undefined && drawsBase ? (
           <>
             <div className="ph-base" inert>
               <div
                 className="ph-view"
                 data-screen={base.id}
+                data-page-surface={hasOpaquePageSurface(base) ? 'opaque' : undefined}
                 data-under-overlay={parity ? undefined : '1'}
               >
                 <ScreenBody screen={base} hasTab={base.tab !== null} />

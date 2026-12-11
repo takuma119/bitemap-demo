@@ -4,7 +4,7 @@ The 45 v5 screens, made real, and the screens v5 lacks. For **layout, copy and m
 
 Conventions:
 - Each screen keeps its prototype id as its route: `/map-home`, `/meal/:id` … (`/` = map-home). Overlays (`base` in the prototype: ghost-card, ghost-eat, wave, intent, precise, chengju) render over their base screen with a scrim, as in v5.
-- Tabs: 地圖 `/` · 約飯 `/meals` · 排行榜 `/rank` · 我的 `/me`. The 約飯 badge = unread meal + DM messages + pending invites and requests.
+- Tabs: 地圖 `/` · 約飯 `/meals` · 排行榜 `/rank` · 個人 `/me`. The 約飯 badge = unread meal + DM messages + pending invites and requests.
 - Copy in 「」 is the v5 string with real values substituted. `{x}` marks a variable.
 - Every list has loading (skeleton rows), empty and error states, composed from v5 components (§7).
 
@@ -19,7 +19,8 @@ Conventions:
   - Me: my 食靈 with the leaf ring at my GPS fix (exact; only I see it).
 - **Top:** me-pill (creature, name, Lv, Bites) → `me`; bell with a dot when notifications are unread → `notifications` (new, §7).
 - **Second row:** 「附近 {n} 人」 (§3.5) toggles the ghost layer (local preference). 「誰看得到我 · {大概位置|只有好友|隱身}」 → `visibility` (label mapping anon / count / hidden).
-- 「想約飯？」 → `intent`. While an intent is active the pill reads 「想約飯中 · 到 {HH:MM}」 and opens the same sheet with 結束.
+- 「想約飯？」 → `intent`, shown as a coral pill beside the locate button above the bottom sheet. It moves with the locate button when the sheet collapses. While an intent is active it reads 「想約飯中 · 到 {HH:MM}」 and opens the same sheet with 更新／結束.
+- A white calendar pill 「我的飯局」 sits just below the notification bell. Its count combines the saved meal draft and active meals, excluding meal history. It toggles a right-aligned popover with a close button and independently scrollable content, capped at about half the viewport. A yellow draft row opens `/meal-new`; active rows show title, time, restaurant or candidate count, and status and open `/meal`; the footer opens `/meals-home`. Tapping outside or pressing Escape dismisses the popover. It leaves the map camera and search sheet geometry intact.
 - Locate (leaf icon) recentres on me with an animated fly-to.
 - **Sheet (collapsed):** search field → `map-search`; dice → `map-dice`; chips 營業中 (on by default) plus all 9 cuisines, multi-select. They filter map labels and every list on the map tab (session-persisted). Handle or swipe up → `map-half`.
 - **Taps:** ghost → `ghost-card` (or `ghost-eat` while they are checked in somewhere); label or bubble → `map-place`; friend → their DM.
@@ -40,6 +41,7 @@ Conventions:
   - 「新增照片」 (only for the creator or people who stamped here) → photo upload; tap a photo → `photo-viewer`.
   - 「編輯資訊」 → `place-edit`. 「營業時間正確」 sits next to 「時間不對」 (both underlined links).
   - 「由{name}新增」 for user-added places.
+- Current map sheet exposes a full-width, low-emphasis 「查看店家詳情與評價」 control below the photo cards. It shares the existing expanded/collapsed state with drag gestures and the handle; the label and arrow change when expanded. Tapping the rating summary expands the same sheet and smoothly scrolls to 「大家說」. The details area owns the remaining sheet height and scrolls independently; its pinned action row keeps a solid background and separator so long content can scroll fully clear of the controls.
 - 出發 → `map-nav` to this place. 約飯 → `meal-new` with this place preset (mode fixed). Bookmark toggles favourite. Share uses the Web Share API with a deep link (LINE share fallback). 「時間不對」 → `place-report` sheet (new). × closes.
 
 ### map-dice · 今天吃什麼
@@ -96,36 +98,40 @@ Conventions:
 
 ## 2. Meals (11)
 
-### meals-home · 約飯 — `/meals` (tab 約飯)
-- Header: 好友 → `friends`; 約飯 → `meal-new`.
+**2026-12-11 flow update:** 約飯首頁 separates 飯局、聊天、好友 into three peer tabs. Each pane remains mounted and restores its own scroll position when switching; `/meals-home?view=meals|chat|friends` preserves the selected pane. 飯局列開飯局詳情；聊天列依最近訊息排序並提供聊天室搜尋、群組／私訊篩選、陌生訊息入口及未讀數；好友頁重用好友搜尋、好友邀請、QR 和私訊流程。飯局主要清單依草稿、進行中、附近可加入、歷史的次序呈現，邀請位於飯局分頁的獨立邀請區；歷史預設收合並顯示筆數。個人頁以單一登出入口取代重複快捷卡，登出、刪除草稿、替換店家及跨流程選擇一律使用 App 內確認框。發起約飯提供共同選店（可編輯候選清單）與指定店家（單一餐廳）；搜尋和集合點返回後保留草稿。地圖餐廳詳情可加入草稿或投票中的共同選店飯局。滑一滑兩模式都沿用原餐廳卡，只用手勢／左右按鈕快速瀏覽；瀏覽不寫入票選，投票與轉盤只由投票定案流程觸發。
+
+### meals-home · 約飯 — `/meals-home` (tab 約飯)
+- Header: `+ 發起約飯` → `meal-new`; tabs 飯局／聊天／好友 are peers. Search/filter state, pane data and scroll positions survive tab changes.
+- 飯局分頁：主要清單依序顯示草稿、進行中飯局及附近可加入飯局；飯局邀請顯示在獨立邀請區。草稿更多選單刪除前確認；沒有草稿時不顯示草稿卡。沒有進行中飯局時顯示精簡建立入口。歷史飯局摘要顯示筆數，點擊後進入獨立歷史頁，不在進行中清單下方展開；歷史列表每頁 20 筆，可上一頁／下一頁，沿用游標 API。完整飯局列顯示日期時間、集合點、指定店家或候選數、成員數／頭像與真實狀態，點擊後開詳情。
+- 聊天分頁：全部、飯局群組、好友私訊、陌生訊息及各分類的搜尋結果都每頁 5 筆。有資料時顯示頁碼與上一頁／下一頁；換頁後回到列表頂部，下一頁載入失敗時保留當前清單並可重試。聊天室依最近訊息排序，可搜尋名稱與最後訊息，列表顯示最後訊息、時間與未讀數。聊天未讀與底部約飯徽章共用 `conversations.badge`。陌生訊息來源為 `requests.inbox`，可搜尋暱稱與內容，接受後開獨立私訊。
+- 好友分頁：重用好友搜尋與新增、好友邀請、我的 QR、美食名片及私訊功能；好友資料取自 `friends.list`，點名字／頭像開好友名片，訊息按鈕開獨立 DM。`/friends` 和個人頁好友數入口沿用同一套好友畫面。
 - New users find v5's content here from the starter pack (§20.2); it's mock and hides when 示範資料 is off.
 - Pending invite cards (`meals.invitesForMe`): 「{name} 邀你」, 「{HH:MM} {place|spot} · 「{note}」」. 好啊 → join → `meal/:id`; 這次不了 → decline.
 - 「可加入」 (`meals.joinable`): open tables nearby (「{HH:MM} {spot} · {見面再決定|place}」, 「{n}/{cap} 人 · {需要我同意}」, tag 開放飯局 → `table/:id`), plus friends' active intents (「{friend} 想吃{food} · 到 {HH:MM}」 → their DM, with the intent shown).
-- 「飯局與私訊」: my active meals and DMs sorted by last activity. Meal rows show the title, last message, state tag (滑選中 coral / 已決定 leaf / 成局 butter) and an unread badge to the right of the tag (user's v4 note). DM rows show the creature, name, last message and time.
-- Rows → `meal/:id`, `meal-chat/:id` (once decided) or `dm/:id`.
+- 飯局清單依最後活動排序並可開飯局詳情；聊天清單依最後訊息排序，保留群組及私訊未讀數，列分別開 `meal-chat/:id` 或 `dm/:id`。
 
 ### meal-new · 發起約飯
-- **幾點？** Time wheel 今天/明天 × 09–23 × 5 min, as v5. Times earlier than now + 15 min are disabled. Default: the next :00 or :30 at least 30 min from now. The summary pill updates live.
-- **在哪集合？** A mini map (non-interactive MapLibre or a static snapshot of the real map) where a tap moves the pin. Within 80 m of a town spot it snaps to the spot's name, otherwise 「{nearest spot}附近」. Spot chips list the town's top 3 spots. The search field (places and spots) and 「選一家店」 open `place-picker` (new); picking a place sets mode fixed.
-- **吃什麼？** 一起滑 / 已經選好店 (the second opens `place-picker` if no place is set).
-- **跟誰？** Friends (recent first, multi-select, ink check). LINE 邀請 creates an invite link (`meals.createInviteLink`) and opens the share sheet. 「也開放給附近的人」 toggle; when on it reveals rules (new rows from v5 components): 需要我同意 (on by default), 限女生 (only if I set gender 女, D8), 同校 (only if my school is verified).
-- 揪起來 creates the meal (`meals.create`), sends invites and goes to `meal/:id`. It needs at least one invitee, the open toggle, or a created link.
-- As built (WP4.3): the mini map is a second, non-interactive MapLibre instance created on mount and removed on unmount (meal-new isn't a map screen, so the shared map is hidden); spot snapping at 80 m (`MEAL_SPOT_SNAP_M`). The draft survives the place-picker round trip in `sessionStorage` (`bm-meal-draft`). LINE 邀請 marks a link to create; after 揪起來 the app opens `/meal?id=…&share=1`, whose share sheet has 複製 and the system share (the share needs a fresh user gesture, so it can't fire straight after create).
+- **用餐時間**：日期與時間使用可點選欄位；日期可選今天／明天，時間以小時與 5 分鐘刻度挑選。早於現在 + 15 分鐘的時間無效。預設為至少 30 分鐘後最近的 :00 或 :30。
+- 建立前不選好友或分享 LINE。可搜尋集合地點與餐廳，以料理及預算篩選，返回後保留時間、集合點、模式、候選店與搜尋條件；指定店家替換需確認。飯局建立後由詳情頁邀請。
+- **集合地點**：Mini map tap snaps within 80 m to a town spot；提供集合點／餐廳搜尋、料理與價格篩選，以及分頁瀏覽。
+- **吃什麼？** 共同選店 keeps an ordered editable candidate list; 指定店家 keeps one selected restaurant and confirms replacement.
+- **開放飯局** toggle reveals approval, women-only and same-school rules when eligible. 揪起來 needs a valid time, meeting point and at least one selected restaurant, then opens the meal detail. Friends and LINE links are available there.
+- As built: the mini map is a second MapLibre instance removed on unmount. The `sessionStorage` draft keeps time, meet point, mode, selected places and picker search state across navigation and reload, then clears after successful creation.
 
-### choose · 一起滑 — `/meal/:id/choose`
-- The meal's 6 candidates (`meals.deck`, same for every member, §8.3), swiped one by one: right 想吃, left 不想吃. Each swipe is saved immediately (`meals.swipe`, queued offline and retried). The teach animation shows on the first card for users who haven't been taught (stored per user).
-- Card content (v5 ticket layout): cuisine tag, friend signal (「{friend}也想吃」 = a friend in this meal already liked it, else 「{friend}上週來過」), food art on its cuisine tint, name, address, walk minutes from the meeting point, price, 「營業到 {close at meet time}」, why line (§8.4), 「★{r} · {n} 則評論」 when the place has a rating.
-- The 6-step progress bar and 「{i}/6」. After the last card → `deck-strip`, or straight to the result if the meal is already decided.
-- Guests (LINE) use the same screen.
-- As built (WP4.4): Pointer Events (one path for mouse and touch), thresholds in `constants.ts` (`DECK_*`), pure gesture math in `screens/meals/deckGesture.ts`. Swipes that fail are queued per meal and round (`sessionStorage`) and retried in order every 5 s and on `online`. The friend signal shows only 「{friend}上週來過」 (blind swiping, user decision 2026-12-07).
+### choose · 一起滑 — `/choose?id=:id`
+- 2026-12-11：兩種飯局模式都可開啟原有餐廳票券卡。共同選店逐張瀏覽所有候選店；指定店家顯示唯一指定餐廳。保留左右滑卡操作，兩側增加上一家／下一家按鈕。
+- 2026-12-11 UI：詳情顯示建立／投票／確認餐廳步驟、成員管理入口、候選店篩選和 sticky 確認列；投票與快速瀏覽維持分開。
+- 滑動與按鈕只切換瀏覽位置，不寫入 `meal_votes` 或 `meal_swipes`。進度列表示瀏覽位置，最後一張可往前看；餐廳詳情可由卡片下方開啟。投票與撤票在飯局詳情，投票定案後才進入結果或平手轉盤。
+- 卡片沿用原有餐廳視覺與欄位；候選店不在舊六張牌內時，以餐廳資料補足卡片。
 
 ### meal · 飯局 — `/meal/:id`
-- Title (auto 「{slot}{n}人組」, e.g. 午餐四人組; the host can rename). State card with the state tag; 「{HH:MM} · {spot}」; 「{k}/{n} 人滑完」.
+- 共同選店顯示所有候選餐廳、即時票數、投票成員與可切換的投票按鈕；投票中可新增候選店。一起滑的介面與手勢用於快速瀏覽，不改變投票。指定店家顯示唯一餐廳並隱藏投票，但仍可開啟一起滑看店。飯局決定後仍可進詳情及群組聊天。
+- Title (auto 「{slot}{n}人組」, e.g. 午餐四人組; the host can rename). State card with the state tag, meeting time, point and option count.
 - 想吃什麼 chips (multi) and 預算 (single): the host edits them before the deck is first opened; afterwards they're read-only with 「重新發牌」 for the host (confirm; resets swipes).
-- Members row: creature, name, ✓ or 「{k}/6」.
-- 開始滑 → `choose`. 現在決定 (host only; others see 「等主揪決定」) → `meals.decideNow` (§8.5).
+- Members row: creature and name. 瀏覽進度只在一起滑頁顯示。
+- 一起滑 · 快速看店 → `choose`。現在決定 (host only; others see 「等主揪決定」) → `meals.decideNow` (§8.5) → 投票結果／平手轉盤。
 - Chat preview (last 2 messages) and 打開聊天 with the unread badge → `meal-chat/:id`. The ⋯ menu → `meal-menu` (new: leave, cancel (host), report).
-- Fixed-place meals skip straight to the decided view (`meal-chat`).
+- Fixed-place meals show their selected restaurant on the detail page with invite and chat actions.
 
 ### deck-strip · 滑完了
 - 「你滑完了」, 「等 {names} 滑完」 with animated dots, member chips (✓ / k/6).
@@ -219,14 +225,15 @@ Conventions:
 - Emergency rows dial `tel:110`, `tel:113`, `tel:165`. The header shield opens the same emergency rows as a sheet.
 - 安全聯絡人 (≤ 3): list, add, edit (name, phone) → `safety-contact` sheet (new). 「飯後沒回報會通知{name}」 appears only when D12 is enabled.
 - 我的檢舉 (my reports with status) → `/safety/reports`; 封鎖名單 (list plus unblock) → `/safety/blocks`; 檢舉 → `/safety/reports` with the hint 「從對話或個人頁的 ⋯ 檢舉」, since a report needs a target (lead, 2026-12-07, WP3.8).
-- 見面守則 and the footer copy as v5.
+- Mobile layout groups five icon-led 見面安全守則, 安全聯絡人 with capacity count and an empty state, a quick SOS entry to the emergency-number sheet, three 安全管理 rows, and a 隱私保護 card with the current server visibility state. 「操作說明」 explains the existing go-invisible + undo behavior; emergency actions still dial the existing 110/113/165 numbers. The footer states SOS is not a substitute for emergency response.
 
 ## 4. Me (8)
 
-### me · 我的 — `/me` (tab 我的)
-- Profile card: creature centred in the butter ring (ring = level progress), name, 「@{handle} · {school}」 (school only if verified), 「Lv.{n} · {title}」, 「{xp}/{xpToNext}」 with the butter bar.
-- Bites card: 「今天 +{earned today} · 用來換裝」 and the balance → `bites`.
-- Tiles: 美食名片 → `bitecard`; 「好友 {n}」 with 「一起吃過 {k} 位」 → `friends`; 「美食護照 {stamped}/{total}」 → `passport`; 「換裝 · {n} 件現在就能解鎖」 (affordable or unlocked-not-owned) → `wardrobe`; 誰看得到我 (current mode) → `visibility`; 安全中心 → `safety`. Gear → `settings`.
+### me · 個人 — `/me` (tab 個人)
+- Profile summary shows creature, name, @handle, level, XP progress, friends, completed-meal and explored-place counts; edit profile opens `profile-edit`, 美食名片 opens `bitecard`.
+- Bites balance and today's earnings open `bites`; food tracks include passport stamps and shortcuts to saved places and meal history. Visibility remains available as a compact row; gear opens settings. Remove duplicate 美食名片／換裝／安全中心 cards below visibility; show one 登出 button there and confirm with the in-app modal before `auth.logout`.
+- 收藏店家 opens `/map-half?view=favorites`, backed by `places.favorites`, with real saved places and links to each place detail. 約飯紀錄 opens `/meals-home?scope=history` and shows past meals only. Friends search has a QR shortcut beside the search field; the QR screen copies the `@handle` beside the code.
+- Meals home puts draft and history summary cards above the active-meal list. Draft summary resumes its saved state; history summary expands history. Each meal card shows its time, meeting point, chosen place or candidate count, member count/avatars and current state. Meal creation shows the three-step progress strip.
 
 ### bites · Bites
 - Balance; 「今天已賺 {e} / 100」 plus bar (§12). Daily check-in: a 7-day strip (+10 ×6, +50 on day 7), 「連續第 {n} 天」, 簽到 +{n} → `bites.checkIn` (once per Taipei day), then disabled 「今天簽到了」.

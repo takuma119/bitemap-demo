@@ -359,7 +359,7 @@ export function OnboardVisibleScreen() {
           </span>
         ) : null}
       </div>
-      <div className="pg-foot" style={{ paddingBottom: 36 }}>
+      <div className="pg-foot onboarding-foot">
         <button className="b coral full" type="button" onClick={() => void start()} disabled={busy}>
           開始
         </button>

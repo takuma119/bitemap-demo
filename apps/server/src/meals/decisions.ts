@@ -60,22 +60,44 @@ function placeName(rt: MealRuntime, placeId: string): string | null {
 }
 
 function storedSwipes(rt: MealRuntime, mealId: string, round: number): DecideSwipe[] {
+  if (round > 1) {
+    return (
+      rt.h.sqlite
+        .prepare(
+          'SELECT member_key AS memberKey, place_id AS placeId, liked FROM meal_swipes WHERE meal_id = ? AND deck_round = ?',
+        )
+        .all(mealId, round) as Array<{ memberKey: string; placeId: string; liked: number }>
+    ).map((row) => ({ ...row, liked: row.liked === 1 }));
+  }
   return (
     rt.h.sqlite
       .prepare(
-        `SELECT member_key AS memberKey, place_id AS placeId, liked
-           FROM meal_swipes WHERE meal_id = ? AND deck_round = ?`,
+        `SELECT member_key AS memberKey, place_id AS placeId, 1 AS liked
+           FROM meal_votes WHERE meal_id = ?`,
       )
-      .all(mealId, round) as Array<{ memberKey: string; placeId: string; liked: number }>
+      .all(mealId) as Array<{ memberKey: string; placeId: string; liked: number }>
   ).map((row) => ({ ...row, liked: row.liked === 1 }));
 }
 
 function candidateInputs(rt: MealRuntime, meal: MealRow): DecideCandidate[] {
-  return readCandidates(rt.h, meal.id, meal.deckRound).map((candidate) => ({
-    placeId: candidate.placeId,
-    position: candidate.position,
-    score: candidate.score,
-  }));
+  if (meal.deckRound > 1)
+    return readCandidates(rt.h, meal.id, meal.deckRound).map(({ placeId, position, score }) => ({
+      placeId,
+      position,
+      score,
+    }));
+  const options = rt.h.sqlite
+    .prepare(
+      'SELECT place_id AS placeId, position, score FROM meal_options WHERE meal_id = ? ORDER BY position',
+    )
+    .all(meal.id) as Array<{ placeId: string; position: number; score: number }>;
+  return (options.length > 0 ? options : readCandidates(rt.h, meal.id, meal.deckRound)).map(
+    (candidate) => ({
+      placeId: candidate.placeId,
+      position: candidate.position,
+      score: candidate.score,
+    }),
+  );
 }
 
 function joinedDecisionMembers(
@@ -263,6 +285,24 @@ export function swipeMeal(
   let swiped = 0;
   let done = false;
   rt.h.sqlite.transaction(() => {
+    const option = rt.h.sqlite
+      .prepare('SELECT 1 FROM meal_options WHERE meal_id = ? AND place_id = ?')
+      .get(meal.id, placeId);
+    if (option === undefined) {
+      const position = (
+        rt.h.sqlite
+          .prepare(
+            'SELECT COALESCE(MAX(position), -1) + 1 AS n FROM meal_options WHERE meal_id = ?',
+          )
+          .get(meal.id) as { n: number }
+      ).n;
+      const score = candidates.find((entry) => entry.placeId === placeId)?.score ?? 0;
+      rt.h.sqlite
+        .prepare(
+          'INSERT INTO meal_options (meal_id, place_id, position, score, added_by_member_key, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(meal.id, placeId, position, score, caller.memberKey, now);
+    }
     rt.h.sqlite
       .prepare(
         `INSERT INTO meal_swipes
@@ -285,6 +325,17 @@ export function swipeMeal(
           'UPDATE meal_members SET swipe_done_at = COALESCE(swipe_done_at, ?) WHERE meal_id = ? AND member_key = ?',
         )
         .run(now, meal.id, caller.memberKey);
+    }
+    if (liked) {
+      rt.h.sqlite
+        .prepare(
+          'INSERT INTO meal_votes (meal_id, member_key, place_id, voted_at, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(meal_id, member_key, place_id) DO UPDATE SET voted_at = excluded.voted_at',
+        )
+        .run(meal.id, caller.memberKey, placeId, now, now);
+    } else {
+      rt.h.sqlite
+        .prepare('DELETE FROM meal_votes WHERE meal_id = ? AND member_key = ? AND place_id = ?')
+        .run(meal.id, caller.memberKey, placeId);
     }
   })();
 

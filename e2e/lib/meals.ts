@@ -19,6 +19,7 @@ export interface MealCreateInput {
   meet: { spotId: string } | { lat: number; lng: number; label: string };
   mode: 'swipe' | 'fixed';
   placeId?: string;
+  candidatePlaceIds?: string[];
   foodKeys: string[];
   budgetMax?: number | null;
   inviteUserIds: string[];

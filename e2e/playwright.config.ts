@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -59,6 +60,7 @@ const e2eDbPath = join(tmpdir(), `bitemap-e2e-${apiPort}.db`);
 const parityDbPath = join(tmpdir(), `bitemap-e2e-${parityApiPort}.db`);
 const contribDbPath = join(tmpdir(), `bitemap-e2e-contrib-${contribApiPort}.db`);
 const presenceDbPath = join(tmpdir(), `bitemap-e2e-presence-${PRESENCE_API_PORT}.db`);
+mkdirSync(PRESENCE_LOG_DIR, { recursive: true });
 const mockworldDbPath = join(tmpdir(), `bitemap-e2e-mockworld-${MOCKWORLD_API_PORT}.db`);
 
 function envWith(extra: Record<string, string>): Record<string, string> {
@@ -241,7 +243,7 @@ export default defineConfig({
     {
       // Both streams go to a known temp file so the spec can assert the
       // privacy engine never logs a coordinate.
-      command: `mkdir -p "${PRESENCE_LOG_DIR}" && pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts > "${PRESENCE_LOG_PATH}" 2>&1`,
+      command: `node -e "require('node:fs').mkdirSync('${PRESENCE_LOG_DIR.replaceAll('\\', '\\\\')}',{recursive:true})" && pnpm --filter @bitemap/server db:reset && pnpm --filter @bitemap/server seed:mock && pnpm --filter @bitemap/server exec tsx src/index.ts > "${PRESENCE_LOG_PATH}" 2>&1`,
       url: presenceHealthURL,
       reuseExistingServer: false,
       timeout: 60_000,

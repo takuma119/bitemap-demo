@@ -76,7 +76,7 @@ const TABS: { key: TabKey; label: string; icon: IconName }[] = [
   { key: 'map', label: '地圖', icon: 'map' },
   { key: 'meals', label: '約飯', icon: 'users' },
   { key: 'rank', label: '排行榜', icon: 'trophy' },
-  { key: 'me', label: '我的', icon: 'user' },
+  { key: 'me', label: '個人', icon: 'user' },
 ];
 
 export interface TabBarProps {

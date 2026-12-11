@@ -202,6 +202,10 @@ describe('<MapSearchSheet />', () => {
     await waitFor(() =>
       expect(calls.filter((call) => call.path === 'places.search')).toHaveLength(1),
     );
+    // With no applied filters past the default 營業中 chip,
+    // `toSearchPlaceFilters` is `{}` and `usePlacesSearch` omits `filters`
+    // entirely (its `filterSpread`), so the input is exactly the pre-filter
+    // shape. The applied-filters case below asserts the `filters` object.
     expect(calls.find((call) => call.path === 'places.search')?.input).toEqual({
       q: 'ㄋㄖㄇ',
       lat: 24.957,
@@ -210,6 +214,30 @@ describe('<MapSearchSheet />', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(calls.filter((call) => call.path === 'places.search')).toHaveLength(1);
+    // First render in the file pays the cold-start cost; under parallel
+    // workers on a shared machine that can exceed the 5 s default.
+  }, 30_000);
+
+  it('passes applied map filters, minus openNow, to places.search', async () => {
+    mapFilterStore.setCuisines(['ramen']);
+    mapFilterStore.setAdvancedFilters({
+      openNow: true,
+      priceMax: 200,
+      walkMaxMin: 10,
+      tags: ['socket'],
+    });
+    const { link, calls } = createLink({});
+    renderSheet({ link });
+
+    fireEvent.change(screen.getByLabelText('搜尋'), { target: { value: '牛肉' } });
+
+    await waitFor(() => expect(calls.some((call) => call.path === 'places.search')).toBe(true));
+    expect(calls.find((call) => call.path === 'places.search')?.input).toEqual({
+      q: '牛肉',
+      lat: 24.957,
+      lng: 121.24,
+      filters: { cuisines: ['ramen'], priceMax: 200, walkMaxMin: 10, tags: ['socket'] },
+    });
   });
 
   it('never lets a stale earlier response overwrite the latest one', async () => {

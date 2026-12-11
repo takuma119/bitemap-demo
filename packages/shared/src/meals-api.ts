@@ -92,6 +92,10 @@ export const mealCreateInputSchema = z.object({
   meet: mealMeetInput,
   mode: mealMode,
   placeId: id.optional(),
+  candidatePlaceIds: z
+    .array(id)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   foodKeys: mealFoodKeys,
   budgetMax: z.number().int().nullable().optional(),
   inviteUserIds: mealInviteUserIds,
@@ -222,11 +226,21 @@ export const mealViewSchema = z.object({
   me: z.object({ ref: mealRef, role: mealMemberRole, isGuest: z.boolean() }),
   /** Joined only, host first, then `joined_at`, then ref. */
   members: z.array(mealMemberViewSchema),
+  options: z.array(
+    z.object({
+      placeId: id,
+      position: z.number().int().min(0),
+      score: z.number(),
+      votes: z.number().int().min(0),
+      voterRefs: z.array(mealRef),
+      myVote: z.boolean(),
+    }),
+  ),
   /** Pending join requests; empty unless I am the host. */
   requests: z.array(mealRequestViewSchema),
   pendingInviteCount: z.number().int().min(0),
   deck: mealDeckProgressSchema,
-  /** Null unless I finished this round or the state is no longer `choosing`. */
+  /** Live vote totals, visible to joined members during choosing. */
   tally: z
     .array(
       z.object({
@@ -249,11 +263,21 @@ export type MealView = z.infer<typeof mealViewSchema>;
 // ---------------------------------------------------------------------------
 
 export const mealListMineInputSchema = z.object({
+  scope: z.enum(['active', 'history']).default('active'),
   cursor: z.string().max(256).optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
 export type MealListMineInput = z.infer<typeof mealListMineInputSchema>;
+
+export const mealVoteInputSchema = z.object({ id, placeId: id, liked: z.boolean() });
+export type MealVoteInput = z.infer<typeof mealVoteInputSchema>;
+export const mealVoteOutputSchema = z.object({ liked: z.boolean(), version: z.number().int() });
+export const mealAddOptionInputSchema = z.object({ id, placeId: id });
+export const mealAddOptionOutputSchema = z.object({
+  added: z.boolean(),
+  version: z.number().int(),
+});
 
 export const mealListItemSchema = z.object({
   id,
@@ -605,6 +629,9 @@ export const mealSwipeInputSchema = z.object({
   placeId: id,
   liked: z.boolean(),
 });
+
+export const mealAddCandidateInputSchema = z.object({ id, placeId: id });
+export const mealAddCandidateOutputSchema = z.object({ ok: z.boolean() });
 
 export type MealSwipeInput = z.infer<typeof mealSwipeInputSchema>;
 
