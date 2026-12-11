@@ -7,7 +7,7 @@ import {
   taipeiMinute,
 } from '@bitemap/shared';
 import type { CrowdTag, PlaceComment, PlaceDetail, ReportKind } from '@bitemap/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -322,7 +322,9 @@ export function MapPlaceSheet({
     ...trpc.places.get.queryOptions(detailInput),
     enabled: id !== null && id.length > 0,
     retry: false,
+    placeholderData: keepPreviousData,
   });
+  const isSwitching = detail.isPlaceholderData;
 
   const [favourite, setFavourite] = useState<boolean | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -354,7 +356,16 @@ export function MapPlaceSheet({
     setExpandedForId(id);
     setExpanded(false);
     setPhotoIndex(0);
+    setFavourite(null);
+    setReportOpen(false);
+    setReportKind(null);
+    setNote('');
+    setViewerPhotoId(null);
   }
+
+  useEffect(() => {
+    if (scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+  }, [id]);
 
   const close = () => {
     engine?.selectPlace(null);
@@ -493,10 +504,14 @@ export function MapPlaceSheet({
     selectPlaceRef.current = engine?.selectPlace;
   });
   useEffect(() => {
-    if (id === null) return undefined;
-    selectPlaceRef.current?.(id);
-    return () => selectPlaceRef.current?.(null);
+    if (id !== null) selectPlaceRef.current?.(id);
   }, [id]);
+  useEffect(
+    () => () => {
+      selectPlaceRef.current?.(null);
+    },
+    [],
+  );
 
   // Centre the opened place in the visible map area above the sheet: the
   // bottom padding reserves the sheet (plus the tab bar below it), so the
@@ -506,9 +521,21 @@ export function MapPlaceSheet({
   const centredPlaceId = detail.data?.id;
   const centredLat = detail.data?.lat;
   const centredLng = detail.data?.lng;
+  const mapRef = useRef(map);
+  const parityRef = useRef(parity);
+  useEffect(() => {
+    mapRef.current = map;
+    parityRef.current = parity;
+  });
   useEffect(() => {
     if (parity || map === null || centredLat === undefined || centredLng === undefined) {
-      return undefined;
+      return;
+    }
+    // While switching places the data is still the previous place's
+    // (placeholder): never re-ease to it, and never reset the padding —
+    // the camera stays put until the new place resolves.
+    if (detail.isPlaceholderData || centredPlaceId !== id) {
+      return;
     }
     const tabHeight = document.querySelector('.ph-tabs')?.getBoundingClientRect().height ?? 82;
     // The sheet is full-height in the DOM now; only the part above the
@@ -525,15 +552,38 @@ export function MapPlaceSheet({
       duration: prefersReducedMotion() ? 0 : 450,
       easing: cubicOut,
     });
-    return () => {
-      if (navigatingToNavRef.current || window.location.pathname === '/map-nav') return;
-      map.easeTo({
+  }, [
+    parity,
+    map,
+    centredPlaceId,
+    centredLat,
+    centredLng,
+    sheetHeight,
+    sheetHeightPx,
+    previewY,
+    id,
+    detail.isPlaceholderData,
+  ]);
+  // Unmount only: give the sheet's padding back to the bare map. Kept out
+  // of the centering effect so switching places never flashes it to zero.
+  useEffect(
+    () => () => {
+      if (
+        parityRef.current ||
+        mapRef.current === null ||
+        navigatingToNavRef.current ||
+        window.location.pathname === '/map-nav'
+      ) {
+        return;
+      }
+      mapRef.current.easeTo({
         padding: { top: 0, left: 0, right: 0, bottom: 0 },
         duration: prefersReducedMotion() ? 0 : 320,
         easing: cubicOut,
       });
-    };
-  }, [parity, map, centredPlaceId, centredLat, centredLng, sheetHeight, sheetHeightPx, previewY]);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (toast === null) return undefined;
@@ -688,7 +738,7 @@ export function MapPlaceSheet({
     );
   }
 
-  if (detail.isPending) {
+  if (detail.isPending && detail.data === undefined) {
     return (
       <div className="sheet place">
         <div className="handle" />
@@ -878,10 +928,14 @@ export function MapPlaceSheet({
         }${parity ? '' : ' bm-sheet-detents'}${sheetDrag.className}`}
         style={sheetDrag.style}
         ref={sheetCallbackRef}
+        aria-busy={isSwitching || undefined}
         onClickCapture={sheetDrag.onClickCapture}
         {...(parity ? {} : sheetDrag.dragProps)}
       >
-        <div className="bm-place-sc" ref={scrollRef}>
+        <div
+          className={isSwitching ? 'bm-place-sc bm-place-switching' : 'bm-place-sc'}
+          ref={scrollRef}
+        >
           {parity ? <div className="handle" /> : null}
           <section className="bm-pl2-hero">
             {parity ? null : (

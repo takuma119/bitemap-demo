@@ -1019,6 +1019,10 @@
   flex-direction: column;
   gap: 12px;
   overflow-y: hidden;
+  transition: opacity 150ms ease;
+}
+.sheet.place .bm-place-sc.bm-place-switching {
+  opacity: 0.72;
 }
 /* In preview the body does not scroll: a swipe anywhere drags the sheet.
    In expanded it scrolls normally, with clearance for the docked action
@@ -1072,7 +1076,8 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet.place.bm-place-preview,
   .sheet.place.bm-place-expanded,
-  .bm-place-act-dock {
+  .bm-place-act-dock,
+  .sheet.place .bm-place-sc {
     transition: none;
   }
 }
