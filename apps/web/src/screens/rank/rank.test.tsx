@@ -7,7 +7,10 @@ import {
   buildRankSearch,
   formatPlaceSubtitle,
   formatRevisitPercent,
+  getRevisitTier,
+  orderPodiumSlots,
   parseRankSearch,
+  splitPodiumAndRest,
   type RankBoard,
   type RankChipFilter,
 } from './RankScreen';
@@ -29,6 +32,14 @@ describe('RankScreen helpers (WP5.7)', () => {
         'revisit',
       ),
     ).toBe('再訪 86%（52 人）· 拉麵');
+  });
+
+  it('tiers revisit percent at the 80 and 65 boundaries', () => {
+    expect(getRevisitTier(87)).toBe('high');
+    expect(getRevisitTier(80)).toBe('high');
+    expect(getRevisitTier(79)).toBe('mid');
+    expect(getRevisitTier(65)).toBe('mid');
+    expect(getRevisitTier(64)).toBe('low');
   });
 
   it('formats cold-mode subtitle with rating and rating count', () => {
@@ -86,5 +97,37 @@ describe('RankScreen helpers (WP5.7)', () => {
       board: 'place',
       filter: 'hot',
     });
+  });
+
+  it('splits 20 items into podium 3 + rest 17', () => {
+    const items = Array.from({ length: 20 }, (_, i) => ({ rank: i + 1 }));
+    const { podium, rest } = splitPodiumAndRest(items);
+    expect(podium).toHaveLength(3);
+    expect(rest).toHaveLength(17);
+    expect(podium.map((item) => item.rank)).toEqual([1, 2, 3]);
+    expect(rest.map((item) => item.rank)).toEqual(Array.from({ length: 17 }, (_, i) => i + 4));
+  });
+
+  it('splits 2 items into podium 2 + rest 0, and 0 items into 0 + 0', () => {
+    const two = splitPodiumAndRest([{ rank: 1 }, { rank: 2 }]);
+    expect(two.podium).toHaveLength(2);
+    expect(two.rest).toHaveLength(0);
+
+    const none = splitPodiumAndRest<{ rank: number }>([]);
+    expect(none.podium).toHaveLength(0);
+    expect(none.rest).toHaveLength(0);
+  });
+
+  it('orders podium slots as [2, 1, 3], [2, 1] for two, [1] for one', () => {
+    const three = orderPodiumSlots([{ rank: 1 }, { rank: 2 }, { rank: 3 }]);
+    expect(three.map((item) => item.rank)).toEqual([2, 1, 3]);
+
+    const two = orderPodiumSlots([{ rank: 1 }, { rank: 2 }]);
+    expect(two.map((item) => item.rank)).toEqual([2, 1]);
+
+    const one = orderPodiumSlots([{ rank: 1 }]);
+    expect(one.map((item) => item.rank)).toEqual([1]);
+
+    expect(orderPodiumSlots<{ rank: number }>([])).toEqual([]);
   });
 });

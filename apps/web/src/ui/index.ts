@@ -6,5 +6,6 @@ export * from './Wheel';
 export * from './Icon';
 export * from './icons';
 export * from './food';
+export * from './place-icons';
 export * from './Creature';
 export * from './Skeleton';

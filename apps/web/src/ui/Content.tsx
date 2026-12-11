@@ -4,7 +4,7 @@ import type { ColourKey, SpeciesKey } from '@bitemap/shared';
 
 import { Creature } from './Creature';
 import { Icon } from './Icon';
-import { catVar, foodIconUrl } from './food';
+import { resolvePlaceVisual } from './place-icons';
 
 export type MealState = 'choose' | 'decided' | 'done' | 'invite';
 
@@ -82,6 +82,7 @@ export type TileSize = 'm' | 'l';
 
 export interface TileProps {
   cuisine: string;
+  placeName?: string;
   size?: TileSize;
   iconSize?: number;
   ring?: boolean;
@@ -89,15 +90,23 @@ export interface TileProps {
 }
 
 /** A place tile: cuisine key → --cat tint, with the matching food icon (V5.tf). */
-export function Tile({ cuisine, size, iconSize = 32, ring = false, className }: TileProps) {
+export function Tile({
+  cuisine,
+  placeName,
+  size,
+  iconSize = 32,
+  ring = false,
+  className,
+}: TileProps) {
+  const visual = resolvePlaceVisual(cuisine, placeName);
   return (
     <span
       className={['tile', size, ring ? 'ring' : '', className].filter(Boolean).join(' ')}
-      style={{ '--cat': catVar(cuisine) } as CSSProperties}
+      style={{ '--cat': visual.tintColor } as CSSProperties}
     >
       <img
         className="fi"
-        src={foodIconUrl(cuisine)}
+        src={visual.iconUrl}
         alt=""
         draggable={false}
         style={{ width: iconSize, height: iconSize }}
