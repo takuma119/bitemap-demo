@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { shouldShowDevPhone, type DevPhoneEnv } from './detect';
+import { isViewOnlyDevPlatform, shouldShowDevPhone, type DevPhoneEnv } from './detect';
 
 /** A desktop top-window dev page: the one shape that shows the shell. */
 const desktop: DevPhoneEnv = {
@@ -63,6 +63,12 @@ describe('shouldShowDevPhone', () => {
     for (const pathname of ['/', '/meals', '/me', '/onboard-phone', '/j/some-token']) {
       expect(shouldShowDevPhone({ ...desktop, pathname }), pathname).toBe(true);
     }
+  });
+
+  it('is view-only on win32 only', () => {
+    expect(isViewOnlyDevPlatform('win32')).toBe(true);
+    expect(isViewOnlyDevPlatform('linux')).toBe(false);
+    expect(isViewOnlyDevPlatform('darwin')).toBe(false);
   });
 
   it('hides on a non-finite viewport width', () => {

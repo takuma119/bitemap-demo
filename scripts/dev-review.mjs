@@ -14,15 +14,18 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildAgentPrompt,
+  cancelDesignConcepts,
   clearListener,
   getGitInfo,
   getReviewDir,
   isListenerOwnedByOther,
+  readConcepts,
   readRounds,
   readState,
   readyRound,
   revertToRound,
   startRound,
+  submitDesignConcepts,
   unlockReview,
   writeListenerHeartbeat,
 } from './dev-review-core.mjs';
@@ -42,6 +45,10 @@ Commands:
   history [--json]                          List all rounds
   revert <round>                            Restore an earlier round as a new checkpoint commit
   unlock                                  Unlock a working round without committing
+  concepts publish <img1> <img2> <img3>     Publish 3 design concept screenshots for the current request
+      [--titles "T1|T2|T3"] [--descriptions "D1|D2|D3"] [--agent <name>]
+  concepts status [--json]                Show design concepts status
+  concepts cancel                         Cancel the design concepts session
   help                                      Show this help
 
 State lives in .dev-review/ (gitignored). Run from the repo root.`;
@@ -90,6 +97,8 @@ function parseArgs(argv) {
     agent: undefined,
     session: undefined,
     timeout: undefined,
+    titles: undefined,
+    descriptions: undefined,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -116,6 +125,16 @@ function parseArgs(argv) {
       flags.timeout = argv[i];
     } else if (arg.startsWith('--timeout=')) {
       flags.timeout = arg.slice('--timeout='.length);
+    } else if (arg === '--titles') {
+      i += 1;
+      flags.titles = argv[i];
+    } else if (arg.startsWith('--titles=')) {
+      flags.titles = arg.slice('--titles='.length);
+    } else if (arg === '--descriptions') {
+      i += 1;
+      flags.descriptions = argv[i];
+    } else if (arg.startsWith('--descriptions=')) {
+      flags.descriptions = arg.slice('--descriptions='.length);
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown flag ${arg}. Run \`pnpm review help\` for usage.`);
     } else {
@@ -166,6 +185,8 @@ async function cmdWait(root, flags) {
   const initialState = readState(root);
   const initialUpdatedAt = initialState.updatedAt;
   const initialRound = initialState.round;
+  const initialConcepts = readConcepts(root);
+  const initialConceptsUpdatedAt = initialConcepts.updatedAt;
   const waitForNext = flags.next === true;
 
   const heartbeat = () => {
@@ -241,6 +262,60 @@ async function cmdWait(root, flags) {
         }
         return 0;
       }
+      const concepts = readConcepts(root);
+      const conceptActionableStatuses = ['requested', 'regenerating', 'selected', 'cancelled'];
+      const isNewConceptUpdate = !waitForNext || concepts.updatedAt !== initialConceptsUpdatedAt;
+      if (conceptActionableStatuses.includes(concepts.status) && isNewConceptUpdate) {
+        if (concepts.status === 'requested' || concepts.status === 'regenerating') {
+          console.log(
+            concepts.status === 'requested'
+              ? 'Design concepts requested.'
+              : 'Design concepts feedback received — regenerating requested.',
+          );
+          console.log(`Iteration: ${concepts.iteration}`);
+          console.log(`Route: ${concepts.route}`);
+          console.log(`Theme: ${concepts.theme}`);
+          console.log(
+            `Target: ${concepts.target === 'new_page' ? 'Design a new page' : `Redesign current page (${concepts.route})`}`,
+          );
+          console.log(`Prompt: ${concepts.prompt}`);
+          if (concepts.status === 'regenerating' && concepts.feedback !== '') {
+            console.log(`Feedback: ${concepts.feedback}`);
+          }
+          if (concepts.preferredOption !== null && concepts.preferredOption !== undefined) {
+            console.log(`Preferred option: ${concepts.preferredOption}`);
+          }
+          if (Array.isArray(concepts.options) && concepts.options.length > 0) {
+            for (const option of concepts.options) {
+              console.log(`Previous option ${option.index}: ${option.imagePath}`);
+            }
+          }
+          console.log('Request details: .dev-review/concepts/request.md');
+          console.log(
+            'Design 3 frontend-only screenshots (402x874, no backend changes), then run: pnpm review concepts publish <img1.png> <img2.png> <img3.png> --titles "Title 1|Title 2|Title 3" --descriptions "Desc 1|Desc 2|Desc 3" && pnpm review wait --next',
+          );
+        } else if (concepts.status === 'selected') {
+          const selectedOption = Array.isArray(concepts.options)
+            ? concepts.options.find((entry) => entry.index === concepts.selectedOption)
+            : undefined;
+          console.log(`Design concept selected: option ${concepts.selectedOption ?? '(none)'}.`);
+          if (selectedOption?.title) console.log(`Title: ${selectedOption.title}`);
+          if (selectedOption?.description)
+            console.log(`Description: ${selectedOption.description}`);
+          if (selectedOption?.imagePath) console.log(`Image: ${selectedOption.imagePath}`);
+          console.log(
+            `Target: ${concepts.target === 'new_page' ? 'Design a new page' : `Redesign current page (${concepts.route})`}`,
+          );
+          console.log(`Prompt: ${concepts.prompt}`);
+          if (concepts.selectionNote !== '') {
+            console.log(`Selection note: ${concepts.selectionNote}`);
+          }
+          console.log('Selection details: .dev-review/concepts/selection.md');
+        } else if (concepts.status === 'cancelled') {
+          console.log('The user cancelled the design concepts session.');
+        }
+        return 0;
+      }
       if (Date.now() >= deadline) {
         console.error(
           `Timed out after ${timeoutSeconds}s waiting for review feedback (status: ${state.status}). ` +
@@ -256,6 +331,89 @@ async function cmdWait(root, flags) {
     process.off('SIGTERM', onSignal);
     clearListenerQuietly();
   }
+}
+
+function splitPipeFlag(value) {
+  if (typeof value !== 'string') return [];
+  return value.split('|');
+}
+
+function cmdConcepts(root, positional, flags) {
+  const subcommand = positional[0];
+  if (subcommand === 'publish') {
+    const images = positional.slice(1);
+    if (images.length !== 3) {
+      console.error(
+        'Usage: pnpm review concepts publish <img1> <img2> <img3> [--titles "T1|T2|T3"] [--descriptions "D1|D2|D3"] [--agent <name>]',
+      );
+      return 2;
+    }
+    const titles = splitPipeFlag(flags.titles);
+    const descriptions = splitPipeFlag(flags.descriptions);
+    const options = images.map((filePath, index) => ({
+      filePath,
+      title:
+        titles[index] !== undefined && titles[index].trim() !== ''
+          ? titles[index].trim()
+          : `Option ${index + 1}`,
+      description: descriptions[index] !== undefined ? descriptions[index] : '',
+    }));
+    const { concepts } = submitDesignConcepts(root, {
+      options,
+      agent: flags.agent ?? null,
+    });
+    console.log(
+      `Published ${concepts.options.length} design concepts (iteration ${concepts.iteration}, status: ${concepts.status}).`,
+    );
+    for (const option of concepts.options) {
+      console.log(`  Option ${option.index}: ${option.title} (${option.imagePath})`);
+      if (option.description !== '') console.log(`    ${option.description}`);
+    }
+    return 0;
+  }
+  if (subcommand === 'status') {
+    const concepts = readConcepts(root);
+    if (flags.json) {
+      console.log(JSON.stringify({ concepts }, null, 2));
+      return 0;
+    }
+    console.log('Design concepts:');
+    console.log(`Status:     ${concepts.status}`);
+    console.log(`Iteration:  ${concepts.iteration}`);
+    if (concepts.id) console.log(`Session:    ${concepts.id}`);
+    console.log(`Route:      ${concepts.route}`);
+    console.log(`Theme:      ${concepts.theme}`);
+    console.log(
+      `Target: ${concepts.target === 'new_page' ? 'Design a new page' : `Redesign current page (${concepts.route})`}`,
+    );
+    if (concepts.prompt !== '') console.log(`Prompt:     ${concepts.prompt}`);
+    if (concepts.feedback !== '') console.log(`Feedback:   ${concepts.feedback}`);
+    if (concepts.preferredOption !== null) {
+      console.log(`Preferred:  option ${concepts.preferredOption}`);
+    }
+    if (concepts.selectedOption !== null) {
+      console.log(`Selected:   option ${concepts.selectedOption}`);
+    }
+    if (concepts.selectionNote !== '') console.log(`Note:       ${concepts.selectionNote}`);
+    if (concepts.agent) console.log(`Agent:      ${concepts.agent}`);
+    if (concepts.options.length > 0) {
+      console.log('Options:');
+      for (const option of concepts.options) {
+        console.log(`  Option ${option.index}: ${option.title} (${option.imagePath})`);
+        if (option.description !== '') console.log(`    ${option.description}`);
+      }
+    }
+    return 0;
+  }
+  if (subcommand === 'cancel') {
+    const { concepts } = cancelDesignConcepts(root);
+    console.log(`Design concepts cancelled (status: ${concepts.status}).`);
+    return 0;
+  }
+  console.error(
+    'Usage: pnpm review concepts <publish|status|cancel> [args]. Run `pnpm review help` for usage.',
+  );
+  return 2;
 }
 
 function cmdStatus(root, flags) {
@@ -411,6 +569,8 @@ async function main(argv) {
       );
       return 0;
     }
+    case 'concepts':
+      return cmdConcepts(root, positional, flags);
     case 'unlock': {
       const { state } = unlockReview(root);
       console.log(`Round ${state.round} unlocked (status: ${state.status}).`);

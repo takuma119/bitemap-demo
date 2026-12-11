@@ -17,3 +17,5 @@ e2e/playwright-report/
 .claude/channel/
 .test-media/
 .dev-review/
+.eslintcache
+.prettiercache

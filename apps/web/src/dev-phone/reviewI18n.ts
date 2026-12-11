@@ -259,6 +259,57 @@ export interface ReviewStrings {
   pinAria: (number: number, categoryLabel: string) => string;
   pinChangePlaceholder: string;
   addedShapePurposeAria: string;
+  // Design 3 Concepts modal
+  designConcepts: string;
+  conceptsTitle: string;
+  conceptsClose: string;
+  conceptsCloseAria: string;
+  conceptsIteration: (iteration: number) => string;
+  conceptsPromptLabel: string;
+  conceptsPromptPlaceholder: string;
+  conceptsGenerate: string;
+  conceptsDesigning: string;
+  conceptsDesigningWithAgent: (agent: string) => string;
+  conceptsRegenerating: string;
+  conceptsRegeneratingWithAgent: (agent: string) => string;
+  conceptsAgentConnected: (agent: string) => string;
+  conceptsAiHint: string;
+  conceptsYourPrompt: string;
+  conceptsYourFeedback: string;
+  conceptsPreviousDesigns: string;
+  conceptsOptionLabel: (index: number) => string;
+  conceptsOptionImageAlt: (index: number, title: string) => string;
+  conceptsZoom: string;
+  conceptsZoomAria: (index: number) => string;
+  conceptsPickedAria: (index: number) => string;
+  conceptsPickAria: (index: number) => string;
+  conceptsFeedbackLabel: string;
+  conceptsFeedbackPlaceholder: string;
+  conceptsPreferredNote: (index: number) => string;
+  conceptsRegenerate: string;
+  conceptsSelectOption: (index: number) => string;
+  conceptsSelectPrompt: string;
+  conceptsSelectedSent: (index: number) => string;
+  conceptsStartNew: string;
+  conceptsCancelledHint: string;
+  conceptsRequestFailed: string;
+  conceptsFeedbackFailed: string;
+  conceptsSelectFailed: string;
+  conceptsCancelFailed: string;
+  conceptsResetFailed: string;
+  conceptsTimeout: string;
+  // Floating "Generate 3 Designs" bubble on the right side of the stage
+  conceptsBubbleGenerate: string;
+  conceptsBubbleDesigning: string;
+  conceptsBubbleReady: string;
+  conceptsBubbleTitle: string;
+  // Compose target choice: redesign the current page vs a new page
+  conceptsTargetQuestion: string;
+  conceptsTargetRedesign: string;
+  conceptsTargetNewPage: string;
+  conceptsTargetNewPageSubtitle: string;
+  conceptsTargetBadgeNewPage: string;
+  conceptsTargetBadgeRedesign: (route: string) => string;
 }
 
 const EN_STRINGS: ReviewStrings = {
@@ -423,6 +474,60 @@ const EN_STRINGS: ReviewStrings = {
   pinAria: (number, categoryLabel) => `Pin ${number}: ${categoryLabel}`,
   pinChangePlaceholder: 'What should change here?',
   addedShapePurposeAria: 'Added shape purpose',
+  designConcepts: '3 Designs',
+  conceptsTitle: '3 Frontend Designs',
+  conceptsClose: 'Close',
+  conceptsCloseAria: 'Close design window',
+  conceptsIteration: (iteration) => `Iteration ${iteration}`,
+  conceptsPromptLabel: 'What do you want designed?',
+  conceptsPromptPlaceholder:
+    'Describe the screen, layout, vibe, or component you want 3 frontend screenshots for…',
+  conceptsGenerate: 'Generate 3 Designs',
+  conceptsDesigning: 'AI agent is designing 3 frontend-only screenshots…',
+  conceptsDesigningWithAgent: (agent) =>
+    `AI agent (${agent}) is designing 3 frontend-only screenshots…`,
+  conceptsRegenerating: 'AI agent is regenerating 3 designs from your opinions…',
+  conceptsRegeneratingWithAgent: (agent) =>
+    `AI agent (${agent}) is regenerating 3 designs from your opinions…`,
+  conceptsAgentConnected: (agent) => `Connected to AI agent (${agent})`,
+  conceptsAiHint:
+    'No AI agent is connected yet — run pnpm review wait so an agent can receive your design request.',
+  conceptsYourPrompt: 'Your request',
+  conceptsYourFeedback: 'Your opinions',
+  conceptsPreviousDesigns: 'Previous 3 designs',
+  conceptsOptionLabel: (index) => `Option ${index}`,
+  conceptsOptionImageAlt: (index, title) => `Option ${index} screenshot: ${title}`,
+  conceptsZoom: 'Zoom',
+  conceptsZoomAria: (index) => `Zoom option ${index}`,
+  conceptsPickedAria: (index) => `Option ${index} picked as your starting point`,
+  conceptsPickAria: (index) => `Pick option ${index}`,
+  conceptsFeedbackLabel: 'Opinions & Regenerate',
+  conceptsFeedbackPlaceholder:
+    'Give opinions to regenerate 3 new designs, e.g. combine Option 1’s header with Option 2’s colors…',
+  conceptsPreferredNote: (index) => `Option ${index} will be sent as your starting point.`,
+  conceptsRegenerate: 'Regenerate 3 Designs',
+  conceptsSelectOption: (index) => `Select Option ${index}`,
+  conceptsSelectPrompt: 'Select an option first',
+  conceptsSelectedSent: (index) => `Option ${index} selected and sent to your AI agent!`,
+  conceptsStartNew: 'Start New Design',
+  conceptsCancelledHint:
+    'The previous design run was cancelled. Describe a new screen to start again.',
+  conceptsRequestFailed: 'Requesting designs failed.',
+  conceptsFeedbackFailed: 'Sending your opinions failed.',
+  conceptsSelectFailed: 'Sending your selection failed.',
+  conceptsCancelFailed: 'Cancelling failed.',
+  conceptsResetFailed: 'Resetting failed.',
+  conceptsTimeout: 'Request timed out — please retry.',
+  conceptsBubbleGenerate: 'Generate 3 Designs',
+  conceptsBubbleDesigning: 'Designing 3...',
+  conceptsBubbleReady: '3 Designs Ready',
+  conceptsBubbleTitle: 'Generate 3 design concepts with the AI agent',
+  conceptsTargetQuestion: 'What would you like to design?',
+  conceptsTargetRedesign: 'Redesign current page',
+  conceptsTargetNewPage: 'Design a new page',
+  conceptsTargetNewPageSubtitle: 'Start fresh from scratch',
+  conceptsTargetBadgeNewPage: 'New Page',
+  conceptsTargetBadgeRedesign: (route) => `Redesign ${route}`,
 };
 
 const ZH_TW_STRINGS: ReviewStrings = {
@@ -585,6 +690,55 @@ const ZH_TW_STRINGS: ReviewStrings = {
   pinAria: (number, categoryLabel) => `圖釘 ${number}：${categoryLabel}`,
   pinChangePlaceholder: '這裡應該做什麼變更？',
   addedShapePurposeAria: '新增圖形的用途',
+  designConcepts: '3 方案設計',
+  conceptsTitle: '3 方案設計',
+  conceptsClose: '關閉',
+  conceptsCloseAria: '關閉設計視窗',
+  conceptsIteration: (iteration) => `第 ${iteration} 次迭代`,
+  conceptsPromptLabel: '想設計什麼？',
+  conceptsPromptPlaceholder:
+    '描述你想要的畫面、版面、氛圍或元件，我們會請 AI 生成 3 張前端設計截圖…',
+  conceptsGenerate: '生成 3 個設計',
+  conceptsDesigning: 'AI 正在設計 3 張前端截圖…',
+  conceptsDesigningWithAgent: (agent) => `AI（${agent}）正在設計 3 張前端截圖…`,
+  conceptsRegenerating: '正在依你的意見重新設計 3 張前端截圖…',
+  conceptsRegeneratingWithAgent: (agent) => `AI（${agent}）正在依你的意見重新設計 3 張前端截圖…`,
+  conceptsAgentConnected: (agent) => `已連線至 AI（${agent}）`,
+  conceptsAiHint: '尚未連線 AI — 請先執行 pnpm review wait，AI 就能接收你的設計需求。',
+  conceptsYourPrompt: '你的需求',
+  conceptsYourFeedback: '你的意見',
+  conceptsPreviousDesigns: '上一輪的 3 個設計',
+  conceptsOptionLabel: (index) => `方案 ${index}`,
+  conceptsOptionImageAlt: (index, title) => `方案 ${index} 截圖：${title}`,
+  conceptsZoom: '放大',
+  conceptsZoomAria: (index) => `放大方案 ${index}`,
+  conceptsPickedAria: (index) => `方案 ${index} 已選取為出發點`,
+  conceptsPickAria: (index) => `選取方案 ${index}`,
+  conceptsFeedbackLabel: '意見與重新生成',
+  conceptsFeedbackPlaceholder: '告訴 AI 如何調整，例如：結合方案 1 的頁首與方案 2 的配色…',
+  conceptsPreferredNote: (index) => `已選取方案 ${index} 作為出發點，一併送給 AI。`,
+  conceptsRegenerate: '重新生成 3 個設計',
+  conceptsSelectOption: (index) => `選取方案 ${index}`,
+  conceptsSelectPrompt: '請先點選一個方案',
+  conceptsSelectedSent: (index) => `方案 ${index} 已選取並送至你的 AI！`,
+  conceptsStartNew: '開始新設計',
+  conceptsCancelledHint: '上一輪設計已取消。描述新的畫面即可重新開始。',
+  conceptsRequestFailed: '送出設計需求失敗。',
+  conceptsFeedbackFailed: '送出意見失敗。',
+  conceptsSelectFailed: '送出選取失敗。',
+  conceptsCancelFailed: '取消失敗。',
+  conceptsResetFailed: '重設失敗。',
+  conceptsTimeout: '要求逾時 — 請再試一次。',
+  conceptsBubbleGenerate: '生成 3 款設計',
+  conceptsBubbleDesigning: '正在設計 3 款...',
+  conceptsBubbleReady: '3 款設計已完成',
+  conceptsBubbleTitle: '請 AI 生成 3 款設計概念',
+  conceptsTargetQuestion: '想設計什麼？',
+  conceptsTargetRedesign: '重新設計目前頁面',
+  conceptsTargetNewPage: '設計全新頁面',
+  conceptsTargetNewPageSubtitle: '從零開始設計新頁面',
+  conceptsTargetBadgeNewPage: '新頁面',
+  conceptsTargetBadgeRedesign: (route) => `重新設計 ${route}`,
 };
 
 const JA_STRINGS: ReviewStrings = {
@@ -750,6 +904,59 @@ const JA_STRINGS: ReviewStrings = {
   pinAria: (number, categoryLabel) => `ピン ${number}：${categoryLabel}`,
   pinChangePlaceholder: 'ここでは何を変更しますか？',
   addedShapePurposeAria: '追加図形の目的',
+  designConcepts: '3案デザイン',
+  conceptsTitle: '3案デザイン',
+  conceptsClose: '閉じる',
+  conceptsCloseAria: 'デザインモーダルを閉じる',
+  conceptsIteration: (iteration) => `イテレーション ${iteration}`,
+  conceptsPromptLabel: '何をデザインしますか？',
+  conceptsPromptPlaceholder:
+    '3つのフロントエンドスクリーンショットにしてほしい画面、レイアウト、雰囲気、コンポーネントを説明してください…',
+  conceptsGenerate: '3案を生成',
+  conceptsDesigning: 'AI がフロントエンド専用のスクリーンショット 3 案をデザイン中…',
+  conceptsDesigningWithAgent: (agent) =>
+    `AI（${agent}）がフロントエンド専用のスクリーンショット 3 案をデザイン中…`,
+  conceptsRegenerating: 'あなたの意見をもとに 3 案を再生成中…',
+  conceptsRegeneratingWithAgent: (agent) => `AI（${agent}）があなたの意見をもとに 3 案を再生成中…`,
+  conceptsAgentConnected: (agent) => `AI（${agent}）に接続中`,
+  conceptsAiHint:
+    'AI が未接続です — pnpm review wait を実行すると、AI がデザイン依頼を受け取れます。',
+  conceptsYourPrompt: 'あなたの依頼',
+  conceptsYourFeedback: 'あなたの意見',
+  conceptsPreviousDesigns: '前の 3 案',
+  conceptsOptionLabel: (index) => `案 ${index}`,
+  conceptsOptionImageAlt: (index, title) => `案 ${index} のスクリーンショット：${title}`,
+  conceptsZoom: '拡大',
+  conceptsZoomAria: (index) => `案 ${index} を拡大`,
+  conceptsPickedAria: (index) => `案 ${index} を出発点として選択中`,
+  conceptsPickAria: (index) => `案 ${index} を選択`,
+  conceptsFeedbackLabel: '意見と再生成',
+  conceptsFeedbackPlaceholder:
+    'AI への意見を書いてください（例：案 1 のヘッダーと案 2 の配色を組み合わせる）…',
+  conceptsPreferredNote: (index) => `案 ${index} を出発点として AI に送ります。`,
+  conceptsRegenerate: '3 案を再生成',
+  conceptsSelectOption: (index) => `案 ${index} を選択`,
+  conceptsSelectPrompt: 'まず案をクリックしてください',
+  conceptsSelectedSent: (index) => `案 ${index} を選択し、AI に送信しました！`,
+  conceptsStartNew: '新しいデザインを開始',
+  conceptsCancelledHint:
+    '前のデザインはキャンセルされました。新しい画面を説明して再開してください。',
+  conceptsRequestFailed: 'デザイン依頼の送信に失敗しました。',
+  conceptsFeedbackFailed: '意見の送信に失敗しました。',
+  conceptsSelectFailed: '選択の送信に失敗しました。',
+  conceptsCancelFailed: 'キャンセルに失敗しました。',
+  conceptsResetFailed: 'リセットに失敗しました。',
+  conceptsTimeout: 'リクエストがタイムアウトしました — もう一度お試しください。',
+  conceptsBubbleGenerate: '3案デザイン生成',
+  conceptsBubbleDesigning: '3案デザイン中...',
+  conceptsBubbleReady: '3案デザイン完了',
+  conceptsBubbleTitle: 'AI に 3 案のデザインを生成させる',
+  conceptsTargetQuestion: '何をデザインしますか？',
+  conceptsTargetRedesign: '現在のページを再デザイン',
+  conceptsTargetNewPage: '新しいページをデザイン',
+  conceptsTargetNewPageSubtitle: 'ゼロから新しいページを作成',
+  conceptsTargetBadgeNewPage: '新しいページ',
+  conceptsTargetBadgeRedesign: (route) => `再デザイン ${route}`,
 };
 
 /** All reviewer strings by language. */

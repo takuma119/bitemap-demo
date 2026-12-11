@@ -339,7 +339,9 @@ function PeoplePodiumSlot({ item }: { item: RankFriendItem }) {
       <span className="bm-podium-name">
         {item.isMe ? `${item.displayName} · 你` : item.displayName}
       </span>
-      <span className={`bm-podium-stat${item.isMe ? ' is-me' : ''}`}>{item.places} 家</span>
+      <span className={`bm-podium-stat${first ? ' is-champ' : ''}${item.isMe ? ' is-me' : ''}`}>
+        {item.places} 家
+      </span>
       <PodiumBlock rank={item.rank} cat={titleZh} micro={`${item.places} 家`} />
     </div>
   );
@@ -423,11 +425,15 @@ function PeopleRankRow({ item }: { item: RankFriendItem }) {
           alt={item.displayName}
         />
       </span>
-      <span className="tx">
-        <b>{nameLabel}</b>
-        <small>{titleZh}</small>
+      <span className="tx bm-rank-main">
+        <b className="bm-rank-name">{nameLabel}</b>
+        <span className="bm-rank-meta">
+          <small className="bm-rank-sub">{titleZh}</small>
+        </span>
       </span>
-      <span className="bm-rank-places-pill">{item.places} 家</span>
+      <span className="bm-rank-metric">
+        <span className="bm-rank-places-pill">{item.places} 家</span>
+      </span>
     </div>
   );
 }
@@ -579,10 +585,6 @@ export function RankScreen() {
         </>
       ) : (
         <>
-          <div className="sec-t" style={{ marginTop: 0 }}>
-            本月吃過的店
-          </div>
-
           {session.data === null ? (
             <p className="cap">請先登入</p>
           ) : friendsQuery.isPending ? (
@@ -595,37 +597,43 @@ export function RankScreen() {
             <p className="cap">載入失敗，請再試一次</p>
           ) : (
             <>
-              {splitPodiumAndRest(friendsQuery.data.items).podium.length > 0 ? (
-                <PodiumStage
-                  key={`${board}-${filter}`}
-                  people
-                  title="本月吃遍最多店 TOP 3"
-                  lead="看看誰是本月最會吃的好友"
-                  compact={splitPodiumAndRest(friendsQuery.data.items).podium.length < 3}
-                  totalCount={friendsQuery.data.items.length}
-                  restCount={splitPodiumAndRest(friendsQuery.data.items).rest.length}
-                  onScrollToRest={scrollToRest}
-                >
-                  {orderPodiumSlots(splitPodiumAndRest(friendsQuery.data.items).podium).map(
-                    (item) => (
-                      <PeoplePodiumSlot key={item.userId} item={item} />
-                    ),
-                  )}
-                </PodiumStage>
-              ) : null}
-              {splitPodiumAndRest(friendsQuery.data.items).rest.length > 0 ? (
+              {friendsQuery.data.items.length === 0 ? (
+                <p className="cap">本月還沒有好友上榜</p>
+              ) : (
                 <>
-                  <div ref={restRef} className="bm-rank-rest-head">
-                    <span>{`第 4 – ${friendsQuery.data.items.length} 名`}</span>
-                    <span className="bm-rank-rest-sort">依本月家數排序</span>
-                  </div>
-                  <div className="rows bm-rank-list">
-                    {splitPodiumAndRest(friendsQuery.data.items).rest.map((item) => (
-                      <PeopleRankRow key={item.userId} item={item} />
-                    ))}
-                  </div>
+                  {splitPodiumAndRest(friendsQuery.data.items).podium.length > 0 ? (
+                    <PodiumStage
+                      key={`${board}-${filter}`}
+                      people
+                      title="本月吃遍最多店 TOP 3"
+                      lead="看看誰是本月最會吃的好友"
+                      compact={splitPodiumAndRest(friendsQuery.data.items).podium.length < 3}
+                      totalCount={friendsQuery.data.items.length}
+                      restCount={splitPodiumAndRest(friendsQuery.data.items).rest.length}
+                      onScrollToRest={scrollToRest}
+                    >
+                      {orderPodiumSlots(splitPodiumAndRest(friendsQuery.data.items).podium).map(
+                        (item) => (
+                          <PeoplePodiumSlot key={item.userId} item={item} />
+                        ),
+                      )}
+                    </PodiumStage>
+                  ) : null}
+                  {splitPodiumAndRest(friendsQuery.data.items).rest.length > 0 ? (
+                    <>
+                      <div ref={restRef} className="bm-rank-rest-head">
+                        <span>{`第 4 – ${friendsQuery.data.items.length} 名`}</span>
+                        <span className="bm-rank-rest-sort">依本月家數排序</span>
+                      </div>
+                      <div className="rows bm-rank-list">
+                        {splitPodiumAndRest(friendsQuery.data.items).rest.map((item) => (
+                          <PeopleRankRow key={item.userId} item={item} />
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
                 </>
-              ) : null}
+              )}
               <p className="cap">只有好友看得到這個榜</p>
             </>
           )}

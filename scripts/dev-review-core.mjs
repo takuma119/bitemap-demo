@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -33,6 +34,18 @@ const REVIEW_DIR_NAME = '.dev-review';
 const VALID_STATUSES = ['idle', 'working', 'ready', 'changes_requested', 'approved'];
 const VALID_ROUND_STATUSES = ['baseline', 'ready', 'changes_requested', 'approved', 'reverted'];
 const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.json', '.md']);
+const CONCEPT_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const CONCEPTS_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.json', '.md']);
+const VALID_CONCEPT_STATUSES = [
+  'idle',
+  'requested',
+  'ready',
+  'regenerating',
+  'selected',
+  'cancelled',
+];
+const CONCEPT_OPTION_INDEXES = [1, 2, 3];
+const VALID_CONCEPT_TARGETS = ['redesign', 'new_page'];
 const MAX_DIFF_LINES = 200;
 
 /** A listener heartbeat older than this (ms) counts as disconnected. */
@@ -1841,13 +1854,461 @@ export function getRoundDiff(repoRoot, roundNum) {
   };
 }
 
+/** Absolute path of the design-concepts data directory for a repo root. */
+function conceptsRoot(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'concepts');
+}
+
+function conceptsPath(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'concepts.json');
+}
+
+function normalizeConceptTarget(value) {
+  return VALID_CONCEPT_TARGETS.includes(value) ? value : 'redesign';
+}
+
+function formatConceptTarget(concepts) {
+  return concepts?.target === 'new_page'
+    ? 'Design a new page'
+    : `Redesign current page (${concepts?.route ?? '/'})`;
+}
+
+function defaultConcepts() {
+  return {
+    id: null,
+    status: 'idle',
+    target: 'redesign',
+    iteration: 0,
+    route: '/',
+    theme: 'light',
+    prompt: '',
+    feedback: '',
+    preferredOption: null,
+    selectedOption: null,
+    selectionNote: '',
+    options: [],
+    history: [],
+    agent: null,
+    updatedAt: nowIso(),
+  };
+}
+
+function normalizeConceptOptionNumber(value) {
+  return CONCEPT_OPTION_INDEXES.includes(value) ? value : null;
+}
+
+function normalizeConceptOption(raw) {
+  if (!isPlainObject(raw)) return null;
+  const index = normalizeConceptOptionNumber(toFiniteNumber(raw.index));
+  if (index === null) return null;
+  if (typeof raw.imagePath !== 'string' || raw.imagePath.trim() === '') return null;
+  return {
+    index,
+    title: typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title : `Option ${index}`,
+    description: typeof raw.description === 'string' ? raw.description : '',
+    imagePath: raw.imagePath,
+  };
+}
+
+function normalizeConceptOptions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => normalizeConceptOption(entry))
+    .filter((entry) => entry !== null)
+    .sort((a, b) => a.index - b.index);
+}
+
+function normalizeConceptHistoryEntry(raw) {
+  if (!isPlainObject(raw)) return null;
+  const iteration = toFiniteNumber(raw.iteration);
+  if (iteration === null) return null;
+  return {
+    iteration,
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+    feedback: typeof raw.feedback === 'string' && raw.feedback !== '' ? raw.feedback : null,
+    preferredOption: normalizeConceptOptionNumber(raw.preferredOption),
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt !== '' ? raw.createdAt : nowIso(),
+    options: normalizeConceptOptions(raw.options),
+  };
+}
+
+function normalizeConcepts(raw) {
+  const base = defaultConcepts();
+  if (!isPlainObject(raw)) return base;
+  const iteration = toFiniteNumber(raw.iteration);
+  return {
+    id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : null,
+    status: VALID_CONCEPT_STATUSES.includes(raw.status) ? raw.status : 'idle',
+    target: normalizeConceptTarget(raw.target),
+    iteration: iteration !== null && iteration >= 0 ? Math.trunc(iteration) : 0,
+    route: typeof raw.route === 'string' && raw.route !== '' ? raw.route : '/',
+    theme: raw.theme === 'dark' ? 'dark' : 'light',
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
+    feedback: typeof raw.feedback === 'string' ? raw.feedback : '',
+    preferredOption: normalizeConceptOptionNumber(raw.preferredOption),
+    selectedOption: normalizeConceptOptionNumber(raw.selectedOption),
+    selectionNote: typeof raw.selectionNote === 'string' ? raw.selectionNote : '',
+    options: normalizeConceptOptions(raw.options),
+    history: Array.isArray(raw.history)
+      ? raw.history
+          .map((entry) => normalizeConceptHistoryEntry(entry))
+          .filter((entry) => entry !== null)
+      : [],
+    agent: typeof raw.agent === 'string' && raw.agent !== '' ? raw.agent : null,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && raw.updatedAt !== '' ? raw.updatedAt : base.updatedAt,
+  };
+}
+
+/**
+ * Reads `.dev-review/concepts.json`, normalized with safe idle defaults
+ * when the file is missing or corrupt.
+ */
+export function readConcepts(repoRoot) {
+  const raw = readJsonFile(conceptsPath(repoRoot), null);
+  return normalizeConcepts(raw);
+}
+
+function writeConcepts(repoRoot, concepts) {
+  writeJsonAtomic(conceptsPath(repoRoot), concepts);
+}
+
+function conceptArgOf(value) {
+  return isPlainObject(value) ? value : {};
+}
+
+function buildConceptRequestMarkdown(concepts) {
+  const lines = [`# Design concepts request — iteration ${concepts.iteration}`, ''];
+  if (concepts.id) lines.push(`- Session: \`${concepts.id}\``);
+  lines.push(
+    `- Iteration: ${concepts.iteration}`,
+    `- Route: \`${concepts.route}\``,
+    `- Theme: ${concepts.theme}`,
+    `- Target: ${formatConceptTarget(concepts)}`,
+    `- Status: ${concepts.status}`,
+    '',
+    '## Prompt',
+    '',
+    concepts.prompt !== '' ? concepts.prompt : '_(empty)_',
+    '',
+  );
+  if (typeof concepts.feedback === 'string' && concepts.feedback !== '') {
+    lines.push(
+      '## Latest feedback',
+      '',
+      concepts.feedback,
+      '',
+      `- Preferred option: ${
+        concepts.preferredOption !== null ? String(concepts.preferredOption) : '_(none given)_'
+      }`,
+      '',
+    );
+  }
+  if (Array.isArray(concepts.options) && concepts.options.length > 0) {
+    lines.push('## Previous options', '');
+    for (const option of concepts.options) {
+      const detail = option.description !== '' ? ` — ${option.description}` : '';
+      lines.push(`- Option ${option.index}: \`${option.imagePath}\` — ${option.title}${detail}`);
+    }
+    lines.push('');
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function buildConceptSelectionMarkdown(concepts, selectedOption) {
+  const lines = [
+    '# Design concept selected',
+    '',
+    `- Iteration: ${concepts.iteration}`,
+    `- Route: \`${concepts.route}\``,
+    `- Theme: ${concepts.theme}`,
+    `- Target: ${formatConceptTarget(concepts)}`,
+    `- Selected option: ${concepts.selectedOption}`,
+    `- Title: ${selectedOption ? selectedOption.title : ''}`,
+    `- Image: \`${selectedOption ? selectedOption.imagePath : ''}\``,
+    '',
+    '## Description',
+    '',
+    selectedOption && selectedOption.description !== '' ? selectedOption.description : '_(none)_',
+    '',
+    '## Prompt',
+    '',
+    concepts.prompt !== '' ? concepts.prompt : '_(empty)_',
+    '',
+    '## Selection note',
+    '',
+    concepts.selectionNote !== '' ? concepts.selectionNote : '_(none)_',
+    '',
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Starts a new design-concepts session: stores the user's prompt/route/
+ * theme at iteration 1 with status `requested` and writes
+ * `.dev-review/concepts/request.md` for the waiting agent.
+ */
+export function requestDesignConcepts(repoRoot, input = {}) {
+  const source = conceptArgOf(input);
+  if (typeof source.prompt !== 'string' || source.prompt.trim() === '') {
+    throw new Error('Design concepts prompt must be a non-empty string.');
+  }
+  const concepts = {
+    id: randomBytes(8).toString('hex'),
+    status: 'requested',
+    target: normalizeConceptTarget(source.target),
+    iteration: 1,
+    route:
+      typeof source.route === 'string' && source.route.trim() !== '' ? source.route.trim() : '/',
+    theme: source.theme === 'dark' ? 'dark' : 'light',
+    prompt: source.prompt.trim(),
+    feedback: '',
+    preferredOption: null,
+    selectedOption: null,
+    selectionNote: '',
+    options: [],
+    history: [],
+    agent: null,
+    updatedAt: nowIso(),
+  };
+  mkdirSync(conceptsRoot(repoRoot), { recursive: true });
+  writeTextAtomic(
+    path.join(conceptsRoot(repoRoot), 'request.md'),
+    buildConceptRequestMarkdown(concepts),
+  );
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
+const CONCEPT_DATA_URL_EXTENSIONS = new Map([
+  ['image/png', '.png'],
+  ['image/jpeg', '.jpg'],
+  ['image/jpg', '.jpg'],
+  ['image/webp', '.webp'],
+]);
+
+function decodeConceptDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) return null;
+  const header = dataUrl.slice(0, comma);
+  if (!header.includes(';base64')) return null;
+  const mime = header.slice('data:'.length).split(';')[0].trim().toLowerCase();
+  const extension = CONCEPT_DATA_URL_EXTENSIONS.get(mime);
+  if (!extension) return null;
+  try {
+    const buffer = Buffer.from(dataUrl.slice(comma + 1), 'base64');
+    return buffer.length > 0 ? { buffer, extension } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Publishes exactly 3 design-concept screenshots: copies each source
+ * image into `.dev-review/concepts/iter-<n>/option-<idx>.<ext>`, marks
+ * the session `ready`, and appends the iteration to `history`.
+ */
+export function submitDesignConcepts(repoRoot, input = {}) {
+  const source = conceptArgOf(input);
+  const rawOptions = source.options;
+  if (!Array.isArray(rawOptions) || rawOptions.length !== 3) {
+    throw new Error('submitDesignConcepts requires exactly 3 options.');
+  }
+  const current = readConcepts(repoRoot);
+  const iteration = Math.max(1, current.iteration);
+
+  const prepared = rawOptions.map((rawItem, offset) => {
+    const index = offset + 1;
+    const item =
+      typeof rawItem === 'string' ? { filePath: rawItem } : isPlainObject(rawItem) ? rawItem : null;
+    if (item === null) {
+      throw new Error(`Design concept option ${index} must be an object with a filePath.`);
+    }
+    const title =
+      typeof item.title === 'string' && item.title.trim() !== '' ? item.title : `Option ${index}`;
+    const description = typeof item.description === 'string' ? item.description : '';
+
+    const dataUrl =
+      typeof item.dataUrl === 'string' && item.dataUrl !== ''
+        ? item.dataUrl
+        : typeof item.data === 'string' && item.data !== ''
+          ? item.data
+          : null;
+    if (dataUrl !== null) {
+      const decoded = decodeConceptDataUrl(dataUrl);
+      if (decoded === null) {
+        throw new Error(
+          `Design concept option ${index} has an unsupported data URL: only base64 PNG, JPEG and WebP images are allowed.`,
+        );
+      }
+      return { index, title, description, buffer: decoded.buffer, extension: decoded.extension };
+    }
+
+    const filePath =
+      typeof item.filePath === 'string' && item.filePath !== ''
+        ? item.filePath
+        : typeof item.path === 'string' && item.path !== ''
+          ? item.path
+          : typeof item.imagePath === 'string' && item.imagePath !== ''
+            ? item.imagePath
+            : null;
+    if (filePath === null) {
+      throw new Error(`Design concept option ${index} requires a filePath (or a dataUrl).`);
+    }
+    const extension = path.extname(filePath).toLowerCase();
+    if (!CONCEPT_IMAGE_EXTENSIONS.has(extension)) {
+      throw new Error(
+        `Design concept option ${index} has unsupported extension "${extension || '(none)'}": only .png, .jpg, .jpeg and .webp images are allowed (${filePath}).`,
+      );
+    }
+    const normalizedRaw = filePath.replace(/\\/g, '/');
+    const sourceAbs = path.isAbsolute(filePath)
+      ? path.resolve(filePath)
+      : path.join(repoRoot, normalizedRaw);
+    if (!existsSync(sourceAbs) || !statSync(sourceAbs).isFile()) {
+      throw new Error(`Design concept option ${index} file not found: ${filePath}.`);
+    }
+    return { index, title, description, sourceAbs, extension };
+  });
+
+  const iterDir = path.join(conceptsRoot(repoRoot), `iter-${iteration}`);
+  mkdirSync(iterDir, { recursive: true });
+  const options = prepared.map((entry) => {
+    const destAbs = path.join(iterDir, `option-${entry.index}${entry.extension}`);
+    if (entry.buffer) {
+      writeFileSync(destAbs, entry.buffer);
+    } else if (path.resolve(entry.sourceAbs) !== path.resolve(destAbs)) {
+      copyFileSync(entry.sourceAbs, destAbs);
+    }
+    return {
+      index: entry.index,
+      title: entry.title,
+      description: entry.description,
+      imagePath: `.dev-review/concepts/iter-${iteration}/option-${entry.index}${entry.extension}`,
+    };
+  });
+
+  const historyEntry = {
+    iteration,
+    prompt: current.prompt,
+    feedback: current.feedback !== '' ? current.feedback : null,
+    preferredOption: current.preferredOption ?? null,
+    createdAt: nowIso(),
+    options: options.map((option) => ({ ...option })),
+  };
+  const history = [
+    ...current.history.filter((entry) => entry.iteration !== iteration),
+    historyEntry,
+  ];
+  const agent =
+    typeof source.agent === 'string' && source.agent !== ''
+      ? source.agent
+      : (current.agent ?? null);
+  const concepts = {
+    ...current,
+    status: 'ready',
+    iteration,
+    options,
+    history,
+    agent,
+    updatedAt: nowIso(),
+  };
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
+/**
+ * Records regeneration feedback: bumps the iteration, flips the session
+ * to `regenerating` (keeping the previous options/history intact), and
+ * refreshes `request.md` with the prompt, feedback and previous paths.
+ */
+export function submitConceptFeedback(repoRoot, input = {}) {
+  const source = conceptArgOf(input);
+  if (typeof source.feedback !== 'string' || source.feedback.trim() === '') {
+    throw new Error('Design concept feedback must be a non-empty string.');
+  }
+  const preferredOption = source.preferredOption === undefined ? null : source.preferredOption;
+  if (preferredOption !== null && !CONCEPT_OPTION_INDEXES.includes(preferredOption)) {
+    throw new Error('Design concept preferredOption must be 1, 2 or 3 (or null).');
+  }
+  const current = readConcepts(repoRoot);
+  const concepts = {
+    ...current,
+    status: 'regenerating',
+    iteration: Math.max(1, current.iteration) + 1,
+    feedback: source.feedback.trim(),
+    preferredOption: preferredOption ?? null,
+    selectedOption: null,
+    updatedAt: nowIso(),
+  };
+  mkdirSync(conceptsRoot(repoRoot), { recursive: true });
+  writeTextAtomic(
+    path.join(conceptsRoot(repoRoot), 'request.md'),
+    buildConceptRequestMarkdown(concepts),
+  );
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
+/**
+ * Marks one published option as selected and writes
+ * `.dev-review/concepts/selection.md` with its details and the note.
+ */
+export function selectDesignConcept(repoRoot, input = {}) {
+  const source = conceptArgOf(input);
+  const option = source.option;
+  if (!CONCEPT_OPTION_INDEXES.includes(option)) {
+    throw new Error('Selected design concept option must be 1, 2 or 3.');
+  }
+  const current = readConcepts(repoRoot);
+  const selected = current.options.find((entry) => entry.index === option);
+  if (!selected) {
+    throw new Error(
+      `Design concept option ${option} does not exist; publish 3 options before selecting one.`,
+    );
+  }
+  const concepts = {
+    ...current,
+    status: 'selected',
+    selectedOption: option,
+    selectionNote: String(source.note ?? '').trim(),
+    updatedAt: nowIso(),
+  };
+  mkdirSync(conceptsRoot(repoRoot), { recursive: true });
+  writeTextAtomic(
+    path.join(conceptsRoot(repoRoot), 'selection.md'),
+    buildConceptSelectionMarkdown(concepts, selected),
+  );
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
+/** Cancels the design-concepts session, keeping its history/options. */
+export function cancelDesignConcepts(repoRoot) {
+  const current = readConcepts(repoRoot);
+  const concepts = { ...current, status: 'cancelled', updatedAt: nowIso() };
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
+/** Resets `concepts.json` back to the default idle state. */
+export function resetDesignConcepts(repoRoot) {
+  const concepts = defaultConcepts();
+  writeConcepts(repoRoot, concepts);
+  return { concepts };
+}
+
 /**
  * Resolves a caller-supplied asset path strictly inside
- * `<repoRoot>/.dev-review/rounds/`. Accepts repo-relative forms starting
- * with `.dev-review/rounds/` or `rounds/`, or a bare subpath under
- * `rounds/`. Rejects absolute paths, `..` traversal, disallowed
- * extensions (only `.png`/`.json`/`.md`), and symlink escapes. Throws on
- * any violation; returns the absolute resolved path otherwise.
+ * `<repoRoot>/.dev-review/rounds/` or `<repoRoot>/.dev-review/concepts/`.
+ * Accepts repo-relative forms starting with `.dev-review/rounds/` or
+ * `rounds/`, a bare subpath under `rounds/`, and forms starting with
+ * `.dev-review/concepts/` or `concepts/` under `concepts/`. Rejects
+ * absolute paths, `..` traversal, disallowed extensions (rounds:
+ * `.png`/`.json`/`.md`; concepts also allows `.jpg`/`.jpeg`/`.webp`),
+ * and symlink escapes. Throws on any violation; returns the absolute
+ * resolved path otherwise.
  */
 export function resolveSafeAssetPath(repoRoot, relPath) {
   if (typeof relPath !== 'string' || relPath.trim() === '') {
@@ -1870,25 +2331,36 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
   }
 
   let subSegments = segments;
-  if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'rounds') {
+  let isConcepts = false;
+  if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'concepts') {
+    subSegments = segments.slice(2);
+    isConcepts = true;
+  } else if (segments[0] === 'concepts') {
+    subSegments = segments.slice(1);
+    isConcepts = true;
+  } else if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'rounds') {
     subSegments = segments.slice(2);
   } else if (segments[0] === 'rounds') {
     subSegments = segments.slice(1);
   }
+  const rootLabel = isConcepts ? '.dev-review/concepts/' : '.dev-review/rounds/';
   if (subSegments.length === 0) {
     throw new Error(
-      `Unsafe review asset path: path must name a file under .dev-review/rounds/ (${relPath}).`,
+      `Unsafe review asset path: path must name a file under ${rootLabel} (${relPath}).`,
     );
   }
   const fileName = subSegments[subSegments.length - 1];
   const extension = path.extname(fileName).toLowerCase();
-  if (!ALLOWED_ASSET_EXTENSIONS.has(extension)) {
+  const allowedExtensions = isConcepts ? CONCEPTS_ASSET_EXTENSIONS : ALLOWED_ASSET_EXTENSIONS;
+  if (!allowedExtensions.has(extension)) {
     throw new Error(
-      `Unsafe review asset path: only .png, .json and .md assets can be served (${relPath}).`,
+      isConcepts
+        ? `Unsafe review asset path: only .png, .jpg, .jpeg, .webp, .json and .md assets can be served (${relPath}).`
+        : `Unsafe review asset path: only .png, .json and .md assets can be served (${relPath}).`,
     );
   }
 
-  const root = path.resolve(roundsRoot(repoRoot));
+  const root = path.resolve(isConcepts ? conceptsRoot(repoRoot) : roundsRoot(repoRoot));
   const resolved = path.resolve(root, ...subSegments);
   const isWindows = process.platform === 'win32';
   const normalizeForCompare = (value) => (isWindows ? value.toLowerCase() : value);
@@ -1898,7 +2370,7 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
     normalizedResolved === normalizedRoot ||
     !normalizedResolved.startsWith(normalizedRoot + path.sep)
   ) {
-    throw new Error(`Unsafe review asset path: path escapes .dev-review/rounds/ (${relPath}).`);
+    throw new Error(`Unsafe review asset path: path escapes ${rootLabel} (${relPath}).`);
   }
 
   if (existsSync(resolved)) {
@@ -1910,9 +2382,7 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
       normalizedRealTarget !== normalizedRealRoot &&
       !normalizedRealTarget.startsWith(normalizedRealRoot + path.sep)
     ) {
-      throw new Error(
-        `Unsafe review asset path: symlink escapes .dev-review/rounds/ (${relPath}).`,
-      );
+      throw new Error(`Unsafe review asset path: symlink escapes ${rootLabel} (${relPath}).`);
     }
   }
   return resolved;

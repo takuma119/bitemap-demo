@@ -25,6 +25,15 @@ export interface DevPhoneEnv {
 export const DEV_PHONE_MIN_VIEWPORT_WIDTH = 768;
 
 /**
+ * True on Windows dev hosts, which get only the lightweight view-only
+ * preview shell (no interactive reviewer tooling). The Vite config reads
+ * `process.platform` directly; this pure twin keeps the rule unit-testable.
+ */
+export function isViewOnlyDevPlatform(platform: string): boolean {
+  return platform === 'win32';
+}
+
+/**
  * Reads an env field, tolerating the alias spellings callers naturally use
  * (`innerWidth` for the viewport width, `path` for the pathname). Unknown
  * shapes fail closed instead of throwing.

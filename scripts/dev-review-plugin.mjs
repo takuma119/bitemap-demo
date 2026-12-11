@@ -35,6 +35,7 @@ import { gzipSync } from 'node:zlib';
 
 import {
   approveRound,
+  cancelDesignConcepts,
   ensureCommitVersion,
   getCommitPreviewDistDir,
   getGitInfo,
@@ -45,16 +46,21 @@ import {
   injectPreviewBootstrap,
   isValidCommitSha,
   prunePreviewBuilds,
+  readConcepts,
   readDraft,
   readListener,
   readRounds,
   readState,
   readViewport,
   recordRoundSnapshot,
+  requestDesignConcepts,
+  resetDesignConcepts,
   resolveSafeAssetPath,
   revertToRound,
   saveDraft,
   saveViewport,
+  selectDesignConcept,
+  submitConceptFeedback,
   submitFeedback,
   unlockReview,
 } from './dev-review-core.mjs';
@@ -296,6 +302,9 @@ function firstHeaderValue(value) {
 
 const ASSET_CONTENT_TYPES = {
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
 };
@@ -361,7 +370,13 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
 
       const stateFileSignature = () => {
         const parts = [];
-        for (const name of ['state.json', 'rounds.json', 'draft.json', 'listener.json']) {
+        for (const name of [
+          'state.json',
+          'rounds.json',
+          'draft.json',
+          'listener.json',
+          'concepts.json',
+        ]) {
           try {
             const stat = statSync(path.join(reviewDir, name));
             parts.push(`${name}:${stat.mtimeMs}:${stat.size}`);
@@ -383,6 +398,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           hasPreviewBuild: hasPreviewBuild(root, record.round, record.commitSha),
         })),
         draft: readDraft(root),
+        concepts: readConcepts(root),
         git: getGitInfo(root),
         listener: readListener(root),
         capturing: capturingNow,
@@ -948,6 +964,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
                 hasPreviewBuild: hasPreviewBuild(root, record.round, record.commitSha),
               })),
               draft: readDraft(root),
+              concepts: readConcepts(root),
               git: getGitInfo(root),
               listener: readListener(root),
               capturing: capturingNow,
@@ -972,6 +989,67 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
             const { state } = unlockReview(root);
             broadcastStateIfChanged(true);
             sendJson(res, 200, { ok: true, state });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/concepts/request') {
+            const body = await readJsonBody(req);
+            try {
+              const { concepts } = requestDesignConcepts(root, {
+                prompt: body?.prompt,
+                route: body?.route,
+                theme: body?.theme,
+                target: body?.target,
+              });
+              broadcastStateIfChanged(true);
+              sendJson(res, 200, { ok: true, concepts });
+            } catch (error) {
+              sendJson(res, 400, { ok: false, error: error?.message ?? String(error) });
+            }
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/concepts/feedback') {
+            const body = await readJsonBody(req);
+            try {
+              const { concepts } = submitConceptFeedback(root, {
+                feedback: body?.feedback,
+                preferredOption: body?.preferredOption,
+              });
+              broadcastStateIfChanged(true);
+              sendJson(res, 200, { ok: true, concepts });
+            } catch (error) {
+              sendJson(res, 400, { ok: false, error: error?.message ?? String(error) });
+            }
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/concepts/select') {
+            const body = await readJsonBody(req);
+            try {
+              const { concepts } = selectDesignConcept(root, {
+                option: body?.option,
+                note: body?.note,
+              });
+              broadcastStateIfChanged(true);
+              sendJson(res, 200, { ok: true, concepts });
+            } catch (error) {
+              sendJson(res, 400, { ok: false, error: error?.message ?? String(error) });
+            }
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/concepts/cancel') {
+            const { concepts } = cancelDesignConcepts(root);
+            broadcastStateIfChanged(true);
+            sendJson(res, 200, { ok: true, concepts });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/concepts/reset') {
+            const { concepts } = resetDesignConcepts(root);
+            broadcastStateIfChanged(true);
+            sendJson(res, 200, { ok: true, concepts });
             return;
           }
 

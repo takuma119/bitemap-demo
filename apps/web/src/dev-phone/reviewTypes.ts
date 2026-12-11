@@ -173,6 +173,63 @@ export interface BuildingPreviewInfo {
   round: number;
 }
 
+export type DesignConceptStatus =
+  'idle' | 'requested' | 'ready' | 'regenerating' | 'selected' | 'cancelled';
+
+export type DesignConceptTarget = 'redesign' | 'new_page';
+
+export interface DesignConceptOption {
+  index: 1 | 2 | 3;
+  title: string;
+  description: string;
+  imagePath: string;
+}
+
+export interface DesignConceptIteration {
+  iteration: number;
+  prompt: string;
+  feedback: string | null;
+  preferredOption: 1 | 2 | 3 | null;
+  createdAt: string;
+  options: DesignConceptOption[];
+}
+
+export interface DesignConceptsState {
+  id: string | null;
+  status: DesignConceptStatus;
+  target: DesignConceptTarget;
+  iteration: number;
+  route: string;
+  theme: ReviewTheme;
+  prompt: string;
+  feedback: string;
+  preferredOption: 1 | 2 | 3 | null;
+  selectedOption: 1 | 2 | 3 | null;
+  selectionNote: string;
+  options: DesignConceptOption[];
+  history: DesignConceptIteration[];
+  agent: string | null;
+  updatedAt: string;
+}
+
+export const IDLE_DESIGN_CONCEPTS: DesignConceptsState = {
+  id: null,
+  status: 'idle',
+  target: 'redesign',
+  iteration: 0,
+  route: '/',
+  theme: 'light',
+  prompt: '',
+  feedback: '',
+  preferredOption: null,
+  selectedOption: null,
+  selectionNote: '',
+  options: [],
+  history: [],
+  agent: null,
+  updatedAt: '',
+};
+
 /** Response of `GET /__dev-review/state` and the SSE `state` event payload. */
 export interface ReviewBackendState {
   state: ReviewState;
@@ -182,6 +239,7 @@ export interface ReviewBackendState {
   listener?: ReviewListenerInfo | null;
   capturing?: CapturingInfo | null;
   buildingPreview?: BuildingPreviewInfo | null;
+  concepts?: DesignConceptsState;
 }
 
 /** Default state when the backend is unreachable (isolated shell, restart). */

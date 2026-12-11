@@ -7859,11 +7859,24 @@ button.pl-photo {
 .bm-picks-row {
   background: transparent;
   border-radius: 0;
-  padding: 0;
+  padding: 2px 16px 6px;
   margin: 0 -16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  cursor: grab;
+}
+.bm-picks-row.bm-picks-row-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
 }
 :root:not([data-parity]) .sheet.half .pick {
-  width: 112px;
+  flex: 0 0 auto;
+  width: 152px;
+  scroll-snap-align: start;
   min-height: 94px;
   border: 0;
   background: color-mix(in srgb, var(--cat) 36%, var(--c-card));

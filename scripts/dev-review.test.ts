@@ -91,6 +91,40 @@ interface ScreenshotRecord {
   capturedAt?: string | null;
 }
 
+interface DesignConceptOption {
+  index: number;
+  title: string;
+  description: string;
+  imagePath: string;
+}
+
+interface DesignConceptHistoryEntry {
+  iteration: number;
+  prompt: string;
+  feedback: string | null;
+  preferredOption: number | null;
+  createdAt: string;
+  options: DesignConceptOption[];
+}
+
+interface ConceptsState {
+  id: string | null;
+  status: string;
+  target: string;
+  iteration: number;
+  route: string;
+  theme: string;
+  prompt: string;
+  feedback: string;
+  preferredOption: number | null;
+  selectedOption: number | null;
+  selectionNote: string;
+  options: DesignConceptOption[];
+  history: DesignConceptHistoryEntry[];
+  agent: string | null;
+  updatedAt: string;
+}
+
 interface ListenerInfo {
   pid: number;
   agent: string;
@@ -184,6 +218,33 @@ interface DevReviewCore {
   readListener(repoRoot: string, nowMs?: number): ListenerInfo | null;
   isListenerOwnedByOther(repoRoot: string, pid?: number, nowMs?: number): ListenerInfo | null;
   clearListener(repoRoot: string, pid?: number | null): void;
+  readConcepts(repoRoot: string): ConceptsState;
+  requestDesignConcepts(
+    repoRoot: string,
+    options: { prompt: string; route?: string; theme?: string; target?: string },
+  ): { concepts: ConceptsState };
+  submitDesignConcepts(
+    repoRoot: string,
+    options: {
+      options: Array<{
+        filePath?: string;
+        dataUrl?: string;
+        title?: string;
+        description?: string;
+      }>;
+      agent?: string | null;
+    },
+  ): { concepts: ConceptsState };
+  submitConceptFeedback(
+    repoRoot: string,
+    options: { feedback: string; preferredOption?: number | null },
+  ): { concepts: ConceptsState };
+  selectDesignConcept(
+    repoRoot: string,
+    options: { option: number; note?: string },
+  ): { concepts: ConceptsState };
+  cancelDesignConcepts(repoRoot: string): { concepts: ConceptsState };
+  resetDesignConcepts(repoRoot: string): { concepts: ConceptsState };
   getPreviewDistDir(repoRoot: string, roundNum: number): string;
   hasPreviewBuild(repoRoot: string, roundNum: number): boolean;
   prunePreviewBuilds(repoRoot: string, maxKeep?: number): number[];
@@ -248,6 +309,19 @@ function writeFileIn(repo: string, relPath: string, content: string): void {
   const target = join(repo, relPath);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content, 'utf8');
+}
+
+/** Writes three distinct concept source images and returns their repo-relative paths. */
+function writeConceptSources(repo: string, prefix = 'concept-src'): [string, string, string] {
+  const paths: [string, string, string] = [
+    `${prefix}/a.png`,
+    `${prefix}/b.jpg`,
+    `${prefix}/c.webp`,
+  ];
+  writeFileIn(repo, paths[0], 'concept-image-one');
+  writeFileIn(repo, paths[1], 'concept-image-two');
+  writeFileIn(repo, paths[2], 'concept-image-three');
+  return paths;
 }
 
 /** Creates a fake pre-built preview bundle under `.dev-review/rounds/round-N/dist/`. */
@@ -2444,5 +2518,900 @@ describe('interactive preview serving', () => {
     } finally {
       harness.cleanup();
     }
+  });
+});
+
+describe('design concepts core', () => {
+  it('readConcepts defaults to idle when missing or corrupt', () => {
+    const repo = makeRepo('main');
+    const missing = core.readConcepts(repo);
+    expect(missing.id).toBeNull();
+    expect(missing.status).toBe('idle');
+    expect(missing.target).toBe('redesign');
+    expect(missing.iteration).toBe(0);
+    expect(missing.route).toBe('/');
+    expect(missing.theme).toBe('light');
+    expect(missing.prompt).toBe('');
+    expect(missing.feedback).toBe('');
+    expect(missing.preferredOption).toBeNull();
+    expect(missing.selectedOption).toBeNull();
+    expect(missing.selectionNote).toBe('');
+    expect(missing.options).toEqual([]);
+    expect(missing.history).toEqual([]);
+    expect(missing.agent).toBeNull();
+    expect(Number.isFinite(Date.parse(missing.updatedAt))).toBe(true);
+
+    writeFileIn(repo, '.dev-review/concepts.json', 'not json');
+    const corrupt = core.readConcepts(repo);
+    expect(corrupt.status).toBe('idle');
+    expect(corrupt.iteration).toBe(0);
+    expect(corrupt.options).toEqual([]);
+  });
+
+  it('requestDesignConcepts validates the prompt and writes concepts.json plus request.md', () => {
+    const repo = makeRepo('main');
+    expect(() => core.requestDesignConcepts(repo, { prompt: '' })).toThrow(/prompt/i);
+    expect(() => core.requestDesignConcepts(repo, { prompt: '   ' })).toThrow(/prompt/i);
+
+    const { concepts } = core.requestDesignConcepts(repo, {
+      prompt: '  a calmer map header  ',
+      route: '/map',
+      theme: 'dark',
+    });
+    expect(concepts.status).toBe('requested');
+    expect(concepts.target).toBe('redesign');
+    expect(concepts.iteration).toBe(1);
+    expect(concepts.route).toBe('/map');
+    expect(concepts.theme).toBe('dark');
+    expect(concepts.prompt).toBe('a calmer map header');
+    expect(concepts.feedback).toBe('');
+    expect(concepts.preferredOption).toBeNull();
+    expect(concepts.selectedOption).toBeNull();
+    expect(concepts.selectionNote).toBe('');
+    expect(concepts.options).toEqual([]);
+    expect(concepts.history).toEqual([]);
+    expect(typeof concepts.id).toBe('string');
+    expect((concepts.id as string).length).toBeGreaterThan(0);
+
+    expect(existsSync(join(repo, '.dev-review', 'concepts.json'))).toBe(true);
+    expect(core.readConcepts(repo)).toEqual(concepts);
+    const requestMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(requestMd).toContain('a calmer map header');
+    expect(requestMd).toContain('/map');
+    expect(requestMd).toContain('dark');
+    expect(requestMd).toContain('Target: Redesign current page (/map)');
+    expect(requestMd).toContain('Iteration: 1');
+  });
+
+  it('requestDesignConcepts defaults route and theme and resets a previous session', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'first idea' });
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    core.selectDesignConcept(repo, { option: 1, note: 'chosen' });
+
+    const fresh = core.requestDesignConcepts(repo, { prompt: 'second idea' }).concepts;
+    expect(fresh.status).toBe('requested');
+    expect(fresh.target).toBe('redesign');
+    expect(fresh.iteration).toBe(1);
+    expect(fresh.route).toBe('/');
+    expect(fresh.theme).toBe('light');
+    expect(fresh.prompt).toBe('second idea');
+    expect(fresh.options).toEqual([]);
+    expect(fresh.history).toEqual([]);
+    expect(fresh.selectedOption).toBeNull();
+    expect(fresh.selectionNote).toBe('');
+    expect(fresh.feedback).toBe('');
+  });
+
+  it('requestDesignConcepts stores target new_page, falls back to redesign, and preserves target', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+
+    const newPage = core.requestDesignConcepts(repo, {
+      prompt: 'brand new onboarding flow',
+      route: '/rank',
+      theme: 'light',
+      target: 'new_page',
+    }).concepts;
+    expect(newPage.target).toBe('new_page');
+    expect(core.readConcepts(repo).target).toBe('new_page');
+    const newPageMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(newPageMd).toContain('Target: Design a new page');
+
+    // The target survives publish + regeneration feedback.
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    expect(core.readConcepts(repo).target).toBe('new_page');
+    const regenerating = core.submitConceptFeedback(repo, { feedback: 'warmer' }).concepts;
+    expect(regenerating.target).toBe('new_page');
+    const regenMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(regenMd).toContain('Target: Design a new page');
+
+    // Explicit redesign and invalid/missing targets normalize to redesign.
+    const redesign = core.requestDesignConcepts(repo, {
+      prompt: 'redo the rank page',
+      route: '/rank',
+      target: 'redesign',
+    }).concepts;
+    expect(redesign.target).toBe('redesign');
+    expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+      'Target: Redesign current page (/rank)',
+    );
+
+    const invalid = core.requestDesignConcepts(repo, {
+      prompt: 'bogus target idea',
+      route: '/rank',
+      target: 'bogus',
+    }).concepts;
+    expect(invalid.target).toBe('redesign');
+    expect(core.readConcepts(repo).target).toBe('redesign');
+  });
+
+  it('submitDesignConcepts copies exactly 3 images into iter-1 and records history', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'three directions', route: '/', theme: 'light' });
+
+    const { concepts } = core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha', description: 'first direction' },
+        { filePath: b, title: 'Beta', description: 'second direction' },
+        { filePath: c },
+      ],
+      agent: 'agent-a',
+    });
+    expect(concepts.status).toBe('ready');
+    expect(concepts.iteration).toBe(1);
+    expect(concepts.agent).toBe('agent-a');
+    expect(concepts.options).toEqual([
+      {
+        index: 1,
+        title: 'Alpha',
+        description: 'first direction',
+        imagePath: '.dev-review/concepts/iter-1/option-1.png',
+      },
+      {
+        index: 2,
+        title: 'Beta',
+        description: 'second direction',
+        imagePath: '.dev-review/concepts/iter-1/option-2.jpg',
+      },
+      {
+        index: 3,
+        title: 'Option 3',
+        description: '',
+        imagePath: '.dev-review/concepts/iter-1/option-3.webp',
+      },
+    ]);
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png'), 'utf8'),
+    ).toBe('concept-image-one');
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-2.jpg'), 'utf8'),
+    ).toBe('concept-image-two');
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-3.webp'), 'utf8'),
+    ).toBe('concept-image-three');
+    expect(concepts.history).toHaveLength(1);
+    expect(concepts.history[0]?.iteration).toBe(1);
+    expect(concepts.history[0]?.prompt).toBe('three directions');
+    expect(concepts.history[0]?.feedback).toBeNull();
+    expect(concepts.history[0]?.preferredOption).toBeNull();
+    expect(concepts.history[0]?.options).toEqual(concepts.options);
+    expect(core.readConcepts(repo)).toEqual(concepts);
+  });
+
+  it('submitDesignConcepts validates count, existence and extension', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'validate me' });
+    writeFileIn(repo, 'concept-src/d.gif', 'gif-bytes');
+
+    expect(() =>
+      core.submitDesignConcepts(repo, { options: [{ filePath: a }, { filePath: b }] }),
+    ).toThrow(/exactly 3/);
+    expect(() =>
+      core.submitDesignConcepts(repo, {
+        options: [{ filePath: a }, { filePath: b }, { filePath: c }, { filePath: a }],
+      }),
+    ).toThrow(/exactly 3/);
+    expect(() =>
+      core.submitDesignConcepts(repo, {
+        options: [{ filePath: a }, { filePath: b }, { filePath: 'concept-src/missing.png' }],
+      }),
+    ).toThrow(/not found/);
+    expect(() =>
+      core.submitDesignConcepts(repo, {
+        options: [{ filePath: a }, { filePath: b }, { filePath: 'concept-src/d.gif' }],
+      }),
+    ).toThrow(/extension|only \.png/i);
+    expect(() =>
+      core.submitDesignConcepts(repo, {
+        options: [{ filePath: a }, { filePath: b }, { title: 'no file' }],
+      }),
+    ).toThrow(/filePath|dataUrl/);
+    // Failed publishes leave the session untouched.
+    expect(core.readConcepts(repo).status).toBe('requested');
+    expect(core.readConcepts(repo).options).toEqual([]);
+  });
+
+  it('submitDesignConcepts accepts absolute paths, jpeg and data URLs', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, 'src/one.png', 'abs-one');
+    writeFileIn(repo, 'src/two.jpeg', 'jpeg-two');
+    core.requestDesignConcepts(repo, { prompt: 'mixed sources' });
+
+    const { concepts } = core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: join(repo, 'src', 'one.png'), title: 'Abs' },
+        { filePath: 'src/two.jpeg', title: 'Jpeg' },
+        { dataUrl: PNG_DATA_URL, title: 'Data' },
+      ],
+    });
+    expect(concepts.options.map((option) => option.imagePath)).toEqual([
+      '.dev-review/concepts/iter-1/option-1.png',
+      '.dev-review/concepts/iter-1/option-2.jpeg',
+      '.dev-review/concepts/iter-1/option-3.png',
+    ]);
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-3.png')).equals(
+        Buffer.from(PNG_BASE64, 'base64'),
+      ),
+    ).toBe(true);
+  });
+
+  it('submitConceptFeedback bumps iteration, preserves options/history and rewrites request.md', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'original idea', route: '/rank', theme: 'dark' });
+    const submitted = core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha', description: 'first' },
+        { filePath: b, title: 'Beta', description: 'second' },
+        { filePath: c, title: 'Gamma', description: 'third' },
+      ],
+    }).concepts;
+
+    expect(() => core.submitConceptFeedback(repo, { feedback: '  ' })).toThrow(/feedback/i);
+    expect(() =>
+      core.submitConceptFeedback(repo, { feedback: 'more coral', preferredOption: 4 }),
+    ).toThrow(/preferredOption/);
+    expect(() =>
+      core.submitConceptFeedback(repo, { feedback: 'more coral', preferredOption: 0 }),
+    ).toThrow(/preferredOption/);
+
+    const { concepts } = core.submitConceptFeedback(repo, {
+      feedback: '  make Beta calmer, keep the coral accent  ',
+      preferredOption: 2,
+    });
+    expect(concepts.status).toBe('regenerating');
+    expect(concepts.iteration).toBe(2);
+    expect(concepts.feedback).toBe('make Beta calmer, keep the coral accent');
+    expect(concepts.preferredOption).toBe(2);
+    expect(concepts.selectedOption).toBeNull();
+    expect(concepts.prompt).toBe('original idea');
+    expect(concepts.options).toEqual(submitted.options);
+    expect(concepts.history).toEqual(submitted.history);
+    expect(concepts.history).toHaveLength(1);
+
+    const requestMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(requestMd).toContain('original idea');
+    expect(requestMd).toContain('make Beta calmer');
+    expect(requestMd).toContain('Preferred option: 2');
+    expect(requestMd).toContain('.dev-review/concepts/iter-1/option-2.jpg');
+  });
+
+  it('regenerating then publishing writes iter-2 and appends a history entry with the feedback', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'loop idea' });
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    core.submitConceptFeedback(repo, { feedback: 'warmer please', preferredOption: 3 });
+
+    const secondSources = writeConceptSources(repo, 'concept-src-2');
+    const [d, e, f] = secondSources;
+    const { concepts } = core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: d, title: 'Delta' },
+        { filePath: e, title: 'Echo' },
+        { filePath: f, title: 'Foxtrot' },
+      ],
+    });
+    expect(concepts.status).toBe('ready');
+    expect(concepts.iteration).toBe(2);
+    expect(concepts.options.map((option) => option.imagePath)).toEqual([
+      '.dev-review/concepts/iter-2/option-1.png',
+      '.dev-review/concepts/iter-2/option-2.jpg',
+      '.dev-review/concepts/iter-2/option-3.webp',
+    ]);
+    expect(existsSync(join(repo, '.dev-review', 'concepts', 'iter-2', 'option-1.png'))).toBe(true);
+    expect(concepts.history).toHaveLength(2);
+    expect(concepts.history[1]?.iteration).toBe(2);
+    expect(concepts.history[1]?.feedback).toBe('warmer please');
+    expect(concepts.history[1]?.preferredOption).toBe(3);
+    expect(concepts.history[1]?.options).toEqual(concepts.options);
+    // The first iteration's files stay in place.
+    expect(existsSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png'))).toBe(true);
+  });
+
+  it('selectDesignConcept marks the choice, trims the note and writes selection.md', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'pick one direction' });
+    core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha', description: 'first direction' },
+        { filePath: b, title: 'Beta', description: 'second direction' },
+        { filePath: c, title: 'Gamma', description: 'third direction' },
+      ],
+    });
+
+    expect(() => core.selectDesignConcept(repo, { option: 0 })).toThrow(/1, 2 or 3/);
+    expect(() => core.selectDesignConcept(repo, { option: 4 })).toThrow(/1, 2 or 3/);
+
+    const { concepts } = core.selectDesignConcept(repo, { option: 2, note: '  this one  ' });
+    expect(concepts.status).toBe('selected');
+    expect(concepts.selectedOption).toBe(2);
+    expect(concepts.selectionNote).toBe('this one');
+
+    const selectionMd = readFileSync(join(repo, '.dev-review', 'concepts', 'selection.md'), 'utf8');
+    expect(selectionMd).toContain('Beta');
+    expect(selectionMd).toContain('second direction');
+    expect(selectionMd).toContain('.dev-review/concepts/iter-1/option-2.jpg');
+    expect(selectionMd).toContain('pick one direction');
+    expect(selectionMd).toContain('this one');
+  });
+
+  it('selectDesignConcept rejects an option that was never published', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, { prompt: 'nothing published' });
+    expect(() => core.selectDesignConcept(repo, { option: 1 })).toThrow(/does not exist/);
+  });
+
+  it('cancelDesignConcepts and resetDesignConcepts persist their states', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, { prompt: 'cancel me' });
+    const cancelled = core.cancelDesignConcepts(repo).concepts;
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.iteration).toBe(1);
+    expect(core.readConcepts(repo).status).toBe('cancelled');
+
+    const reset = core.resetDesignConcepts(repo).concepts;
+    expect(reset.status).toBe('idle');
+    expect(reset.id).toBeNull();
+    expect(reset.iteration).toBe(0);
+    expect(reset.prompt).toBe('');
+    expect(reset.options).toEqual([]);
+    expect(reset.history).toEqual([]);
+    expect(core.readConcepts(repo)).toEqual(reset);
+  });
+});
+
+describe('resolveSafeAssetPath for design concepts', () => {
+  it('allows concept images and markdown under .dev-review/concepts/', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, '.dev-review/concepts/iter-1/option-1.png', 'png');
+    writeFileIn(repo, '.dev-review/concepts/iter-1/option-2.jpg', 'jpg');
+    writeFileIn(repo, '.dev-review/concepts/iter-1/option-3.webp', 'webp');
+    writeFileIn(repo, '.dev-review/concepts/request.md', 'request');
+    writeFileIn(repo, '.dev-review/concepts/data.json', '{}');
+
+    expect(core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/option-1.png')).toBe(
+      join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png'),
+    );
+    expect(core.resolveSafeAssetPath(repo, 'concepts/iter-1/option-2.jpg')).toBe(
+      join(repo, '.dev-review', 'concepts', 'iter-1', 'option-2.jpg'),
+    );
+    expect(core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/option-3.webp')).toBe(
+      join(repo, '.dev-review', 'concepts', 'iter-1', 'option-3.webp'),
+    );
+    expect(core.resolveSafeAssetPath(repo, '.dev-review/concepts/request.md')).toBe(
+      join(repo, '.dev-review', 'concepts', 'request.md'),
+    );
+    expect(core.resolveSafeAssetPath(repo, 'concepts/data.json')).toBe(
+      join(repo, '.dev-review', 'concepts', 'data.json'),
+    );
+    expect(core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/option-1.jpeg')).toBe(
+      join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.jpeg'),
+    );
+  });
+
+  it('rejects traversal, absolute paths and disallowed extensions under concepts/', () => {
+    const repo = makeRepo('main');
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/concepts/../state.json')).toThrow(
+      /Unsafe/,
+    );
+    expect(() =>
+      core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/../../secret.png'),
+    ).toThrow(/Unsafe/);
+    expect(() =>
+      core.resolveSafeAssetPath(
+        repo,
+        join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png'),
+      ),
+    ).toThrow(/absolute/);
+    expect(() => core.resolveSafeAssetPath(repo, '/etc/passwd.png')).toThrow(/absolute/);
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/secret.txt')).toThrow(
+      /only \.png, \.jpg, \.jpeg, \.webp, \.json and \.md/,
+    );
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/anim.gif')).toThrow(
+      /Unsafe/,
+    );
+    expect(() => core.resolveSafeAssetPath(repo, '')).toThrow(/Unsafe/);
+    // Rounds assets stay restricted to png/json/md (no jpg under rounds/).
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/rounds/round-1/photo.jpg')).toThrow(
+      /only \.png, \.json and \.md/,
+    );
+  });
+
+  it('rejects symlink escapes out of .dev-review/concepts/', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, '.dev-review/concepts/iter-1/option-1.png', 'png');
+    writeFileIn(repo, 'outside.png', 'outside');
+    symlinkSync(
+      join(repo, 'outside.png'),
+      join(repo, '.dev-review', 'concepts', 'iter-1', 'escape.png'),
+    );
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/concepts/iter-1/escape.png')).toThrow(
+      /symlink/,
+    );
+  });
+});
+
+describe('plugin design concepts routes', () => {
+  it('GET /state includes concepts (idle by default, then the requested session)', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const before = await harness.call('GET', '/state');
+      expect(before.status).toBe(200);
+      const idle = before.json.concepts as ConceptsState;
+      expect(idle.status).toBe('idle');
+      expect(idle.iteration).toBe(0);
+
+      const requested = await harness.call('POST', '/concepts/request', {
+        prompt: 'plugin idea',
+        route: '/home',
+        theme: 'dark',
+        target: 'new_page',
+      });
+      expect(requested.status).toBe(200);
+      expect(requested.json.ok).toBe(true);
+      const concepts = requested.json.concepts as ConceptsState;
+      expect(concepts.status).toBe('requested');
+      expect(concepts.target).toBe('new_page');
+      expect(concepts.prompt).toBe('plugin idea');
+      expect(concepts.route).toBe('/home');
+      expect(concepts.theme).toBe('dark');
+
+      const after = await harness.call('GET', '/state');
+      expect((after.json.concepts as ConceptsState).status).toBe('requested');
+      expect((after.json.concepts as ConceptsState).prompt).toBe('plugin idea');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /concepts/request rejects an empty prompt with 400', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const empty = await harness.call('POST', '/concepts/request', { prompt: '   ' });
+      expect(empty.status).toBe(400);
+      expect(empty.json.ok).toBe(false);
+      expect(String(empty.json.error)).toMatch(/prompt/i);
+      const missing = await harness.call('POST', '/concepts/request', {});
+      expect(missing.status).toBe(400);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /concepts/feedback regenerates and validates its inputs', async () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'feedback loop' });
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const ok = await harness.call('POST', '/concepts/feedback', {
+        feedback: 'softer shadows',
+        preferredOption: 3,
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.json.ok).toBe(true);
+      const concepts = ok.json.concepts as ConceptsState;
+      expect(concepts.status).toBe('regenerating');
+      expect(concepts.iteration).toBe(2);
+      expect(concepts.feedback).toBe('softer shadows');
+      expect(concepts.preferredOption).toBe(3);
+
+      const empty = await harness.call('POST', '/concepts/feedback', { feedback: '' });
+      expect(empty.status).toBe(400);
+      const badPreferred = await harness.call('POST', '/concepts/feedback', {
+        feedback: 'anything',
+        preferredOption: 7,
+      });
+      expect(badPreferred.status).toBe(400);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /concepts/select records the selection and validates the option', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const tooEarly = await harness.call('POST', '/concepts/select', { option: 1 });
+      expect(tooEarly.status).toBe(400);
+
+      const [a, b, c] = writeConceptSources(repo);
+      core.requestDesignConcepts(repo, { prompt: 'select via plugin' });
+      core.submitDesignConcepts(repo, {
+        options: [
+          { filePath: a, title: 'Alpha', description: 'first' },
+          { filePath: b, title: 'Beta', description: 'second' },
+          { filePath: c, title: 'Gamma', description: 'third' },
+        ],
+      });
+      const ok = await harness.call('POST', '/concepts/select', { option: 2, note: 'winner' });
+      expect(ok.status).toBe(200);
+      const concepts = ok.json.concepts as ConceptsState;
+      expect(concepts.status).toBe('selected');
+      expect(concepts.selectedOption).toBe(2);
+      expect(concepts.selectionNote).toBe('winner');
+
+      const bad = await harness.call('POST', '/concepts/select', { option: 9 });
+      expect(bad.status).toBe(400);
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /concepts/cancel and /concepts/reset transition the session', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      await harness.call('POST', '/concepts/request', { prompt: 'cancel via plugin' });
+      const cancelled = await harness.call('POST', '/concepts/cancel', {});
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.json.ok).toBe(true);
+      expect((cancelled.json.concepts as ConceptsState).status).toBe('cancelled');
+      expect(core.readConcepts(repo).status).toBe('cancelled');
+
+      const reset = await harness.call('POST', '/concepts/reset', {});
+      expect(reset.status).toBe(200);
+      const resetConcepts = reset.json.concepts as ConceptsState;
+      expect(resetConcepts.status).toBe('idle');
+      expect(resetConcepts.iteration).toBe(0);
+      expect(resetConcepts.prompt).toBe('');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('GET /asset serves concept images with the right content types', async () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'serve me' });
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const png = await harness.call(
+        'GET',
+        `/asset?path=${encodeURIComponent('.dev-review/concepts/iter-1/option-1.png')}`,
+      );
+      expect(png.status).toBe(200);
+      expect(png.headers['Content-Type']).toBe('image/png');
+      expect(png.text).toContain('concept-image-one');
+
+      const jpg = await harness.call(
+        'GET',
+        `/asset?path=${encodeURIComponent('.dev-review/concepts/iter-1/option-2.jpg')}`,
+      );
+      expect(jpg.status).toBe(200);
+      expect(jpg.headers['Content-Type']).toBe('image/jpeg');
+
+      const webp = await harness.call(
+        'GET',
+        `/asset?path=${encodeURIComponent('concepts/iter-1/option-3.webp')}`,
+      );
+      expect(webp.status).toBe(200);
+      expect(webp.headers['Content-Type']).toBe('image/webp');
+    } finally {
+      harness.cleanup();
+    }
+  });
+});
+
+describe('CLI design concepts', () => {
+  it('help documents concepts publish/status/cancel', () => {
+    const repo = makeRepo('main');
+    const run = runCli(repo, ['help']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('concepts publish');
+    expect(run.stdout).toContain('concepts status');
+    expect(run.stdout).toContain('concepts cancel');
+  });
+
+  it('concepts publish copies 3 images with pipe-split titles/descriptions and agent', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli publish idea' });
+
+    const run = runCli(repo, [
+      'concepts',
+      'publish',
+      a,
+      b,
+      c,
+      '--titles',
+      'Alpha|Beta|Gamma',
+      '--descriptions',
+      'First|Second|Third',
+      '--agent',
+      'cli-agent',
+    ]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Published');
+    expect(run.stdout).toContain('Alpha');
+    expect(run.stdout).toContain('.dev-review/concepts/iter-1/option-1.png');
+
+    const concepts = core.readConcepts(repo);
+    expect(concepts.status).toBe('ready');
+    expect(concepts.agent).toBe('cli-agent');
+    expect(concepts.options.map((option) => option.title)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(concepts.options.map((option) => option.description)).toEqual([
+      'First',
+      'Second',
+      'Third',
+    ]);
+    expect(existsSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-2.jpg'))).toBe(true);
+  });
+
+  it('concepts publish defaults titles/descriptions and supports --titles= form', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli defaults' });
+
+    const run = runCli(repo, ['concepts', 'publish', a, b, c]);
+    expect(run.status).toBe(0);
+    expect(core.readConcepts(repo).options.map((option) => option.title)).toEqual([
+      'Option 1',
+      'Option 2',
+      'Option 3',
+    ]);
+    expect(core.readConcepts(repo).options.map((option) => option.description)).toEqual([
+      '',
+      '',
+      '',
+    ]);
+
+    const [d, e, f] = writeConceptSources(repo, 'concept-src-eq');
+    core.submitConceptFeedback(repo, { feedback: 'again with equals form' });
+    const runEq = runCli(repo, [
+      'concepts',
+      'publish',
+      d,
+      e,
+      f,
+      '--titles=One|Two|Three',
+      '--descriptions=Uno|Dos|Tres',
+    ]);
+    expect(runEq.status).toBe(0);
+    expect(core.readConcepts(repo).options.map((option) => option.title)).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ]);
+    expect(core.readConcepts(repo).iteration).toBe(2);
+  });
+
+  it('concepts publish rejects a wrong image count and bad extensions', () => {
+    const repo = makeRepo('main');
+    const [a, b] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli reject' });
+
+    const tooFew = runCli(repo, ['concepts', 'publish', a, b]);
+    expect(tooFew.status).toBe(2);
+    expect(tooFew.stderr).toContain('concepts publish');
+
+    writeFileIn(repo, 'concept-src/bad.gif', 'gif');
+    const badExt = runCli(repo, ['concepts', 'publish', a, b, 'concept-src/bad.gif']);
+    expect(badExt.status).not.toBe(0);
+    expect(badExt.stderr).toMatch(/extension|only \.png/i);
+  });
+
+  it('concepts status prints human and JSON output', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli status idea', route: '/map' });
+    core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha' },
+        { filePath: b, title: 'Beta' },
+        { filePath: c, title: 'Gamma' },
+      ],
+    });
+
+    const human = runCli(repo, ['concepts', 'status']);
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain('ready');
+    expect(human.stdout).toContain('Target: Redesign current page (/map)');
+    expect(human.stdout).toContain('cli status idea');
+    expect(human.stdout).toContain('Beta');
+
+    const jsonRun = runCli(repo, ['concepts', 'status', '--json']);
+    expect(jsonRun.status).toBe(0);
+    const parsed = JSON.parse(jsonRun.stdout) as { concepts: ConceptsState };
+    expect(parsed.concepts.status).toBe('ready');
+    expect(parsed.concepts.prompt).toBe('cli status idea');
+    expect(parsed.concepts.options).toHaveLength(3);
+  });
+
+  it('concepts cancel marks the session cancelled', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, { prompt: 'cancel via cli' });
+    const run = runCli(repo, ['concepts', 'cancel']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/cancelled/i);
+    expect(core.readConcepts(repo).status).toBe('cancelled');
+  });
+});
+
+describe('CLI wait wakes on design concepts', () => {
+  const PUBLISH_INSTRUCTION =
+    'Design 3 frontend-only screenshots (402x874, no backend changes), then run: pnpm review concepts publish <img1.png> <img2.png> <img3.png> --titles "Title 1|Title 2|Title 3" --descriptions "Desc 1|Desc 2|Desc 3" && pnpm review wait --next';
+
+  function spawnWaitNext(repo: string, agent: string) {
+    const child = spawn('node', [CLI_PATH, 'wait', '--next', '--timeout', '20', '--agent', agent], {
+      cwd: repo,
+      env: { ...process.env, DEV_REVIEW_ROOT: repo },
+    });
+    const collected = { text: '' };
+    child.stdout?.on('data', (chunk: Buffer) => {
+      collected.text += chunk.toString('utf8');
+    });
+    const exited = new Promise<number | null>((resolve) => {
+      child.on('exit', (code) => resolve(code));
+    });
+    return { child, collected, exited };
+  }
+
+  async function waitForListener(repo: string): Promise<ListenerInfo | null> {
+    const deadline = Date.now() + 10000;
+    let listener: ListenerInfo | null = null;
+    while (Date.now() < deadline) {
+      listener = core.readListener(repo);
+      if (listener !== null) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return listener;
+  }
+
+  it('wait returns immediately for an already-requested concepts session', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, {
+      prompt: 'wait for these concepts',
+      route: '/rank',
+      theme: 'dark',
+    });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('wait for these concepts');
+    expect(run.stdout).toContain('Target: Redesign current page (/rank)');
+    expect(run.stdout).toContain('Iteration: 1');
+    expect(run.stdout).toContain('/rank');
+    expect(run.stdout).toContain('dark');
+    expect(run.stdout).toContain('.dev-review/concepts/request.md');
+    expect(run.stdout).toContain(PUBLISH_INSTRUCTION);
+  });
+
+  it('wait output announces a new-page target', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, {
+      prompt: 'a brand new page idea',
+      route: '/rank',
+      theme: 'light',
+      target: 'new_page',
+    });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Target: Design a new page');
+    expect(run.stdout).toContain('a brand new page idea');
+  });
+
+  it('wait --next wakes when a concepts request arrives', async () => {
+    const repo = makeRepo('main');
+    const { child, collected, exited } = spawnWaitNext(repo, 'concepts-wait-agent');
+    try {
+      const listener = await waitForListener(repo);
+      expect(listener?.agent).toBe('concepts-wait-agent');
+      expect(child.exitCode).toBeNull();
+
+      core.requestDesignConcepts(repo, { prompt: 'arriving while waiting' });
+      const code = await Promise.race([
+        exited,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000)),
+      ]);
+      expect(code).toBe(0);
+      expect(collected.text).toContain('arriving while waiting');
+      expect(collected.text).toContain(PUBLISH_INSTRUCTION);
+    } finally {
+      if (child.exitCode === null && !child.killed) child.kill();
+    }
+  }, 30000);
+
+  it('wait --next wakes on regeneration feedback with the preferred option', async () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'feedback wake idea' });
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+
+    const { child, collected, exited } = spawnWaitNext(repo, 'feedback-wait-agent');
+    try {
+      const listener = await waitForListener(repo);
+      expect(listener?.agent).toBe('feedback-wait-agent');
+      expect(child.exitCode).toBeNull();
+
+      core.submitConceptFeedback(repo, { feedback: 'raise the contrast', preferredOption: 2 });
+      const code = await Promise.race([
+        exited,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000)),
+      ]);
+      expect(code).toBe(0);
+      expect(collected.text).toContain('raise the contrast');
+      expect(collected.text).toContain('Preferred option: 2');
+      expect(collected.text).toContain('Iteration: 2');
+      expect(collected.text).toContain(PUBLISH_INSTRUCTION);
+    } finally {
+      if (child.exitCode === null && !child.killed) child.kill();
+    }
+  }, 30000);
+
+  it('wait returns for a selected concept with option details', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'select wake idea' });
+    core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha', description: 'first' },
+        { filePath: b, title: 'Beta', description: 'second' },
+        { filePath: c, title: 'Gamma', description: 'third' },
+      ],
+    });
+    core.selectDesignConcept(repo, { option: 2, note: 'ship Beta' });
+
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('option 2');
+    expect(run.stdout).toContain('Beta');
+    expect(run.stdout).toContain('.dev-review/concepts/iter-1/option-2.jpg');
+    expect(run.stdout).toContain('select wake idea');
+    expect(run.stdout).toContain('ship Beta');
+    expect(run.stdout).toContain('.dev-review/concepts/selection.md');
+  });
+
+  it('wait returns when the concepts session is cancelled', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, { prompt: 'cancel wake idea' });
+    core.cancelDesignConcepts(repo);
+
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/cancelled/i);
+    expect(run.stdout).toContain('design concepts session');
   });
 });

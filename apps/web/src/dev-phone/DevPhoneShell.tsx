@@ -19,17 +19,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import './DevPhoneShell.css';
+import { DesignConceptsModal } from './DesignConceptsModal';
 import { IframeReviewOverlay } from './IframeReviewOverlay';
 import { ReviewDrawer } from './ReviewDrawer';
 import { REVIEW_LANG_OPTIONS, getReviewStrings, useReviewLang } from './reviewI18n';
 import type { ReviewStrings } from './reviewI18n';
-import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewTypes';
+import {
+  DEFAULT_GIT_INFO,
+  IDLE_DESIGN_CONCEPTS,
+  IDLE_REVIEW_STATE,
+  emptyReviewDraft,
+} from './reviewTypes';
 import type {
   AddedShape,
   BasicShapeKind,
   BuildingPreviewInfo,
   CapturingInfo,
   DeleteMark,
+  DesignConceptsState,
   GitInfo,
   LayoutEdit,
   ReviewBackendState,
@@ -84,6 +91,22 @@ const SHAPE_KINDS: BasicShapeKind[] = ['box', 'pill', 'circle', 'text'];
 const REVIEW_AUTOSAVE_DEBOUNCE_MS = 600;
 const FILE_ACTIVITY_WINDOW_MS = 3_000;
 const MAX_HISTORY_DEPTH = 100;
+
+/** Id + CSS of the dev-only live-motion sheet injected into the app iframe. */
+const LIVE_MOTION_STYLE_ID = 'bm-devphone-live-motion';
+const LIVE_MOTION_CSS = `
+@media (prefers-reduced-motion: no-preference) {
+  * {
+    transition:
+      transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms ease,
+      margin 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 220ms ease,
+      border-color 220ms ease !important;
+  }
+}
+`;
 
 interface SessionSummary {
   userId: string;
@@ -378,7 +401,15 @@ export function DevPhoneShell(): ReactElement {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [fileActive, setFileActive] = useState(false);
+  /** Basename of the most recently saved app source (from `file-activity`). */
+  const [lastEditedFile, setLastEditedFile] = useState<string | null>(null);
+  /** Bumped per `file-activity` pulse so the perimeter flash replays. */
+  const [filePulse, setFilePulse] = useState(0);
   const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
+  const [concepts, setConcepts] = useState<DesignConceptsState>(IDLE_DESIGN_CONCEPTS);
+  const [conceptsOpen, setConceptsOpen] = useState(false);
+  /** Previous concepts status, so the requested→ready edge auto-opens. */
+  const prevConceptsStatusRef = useRef<DesignConceptsState['status']>(IDLE_DESIGN_CONCEPTS.status);
   const draftRef = useRef<ReviewDraft>(draft);
   const pastRef = useRef<ReviewDraft[]>([]);
   const futureRef = useRef<ReviewDraft[]>([]);
@@ -704,6 +735,9 @@ export function DevPhoneShell(): ReactElement {
     setListener(payload.listener ?? null);
     setCapturing(payload.capturing ?? null);
     setBuildingPreview(payload.buildingPreview ?? null);
+    if (payload.concepts !== undefined && payload.concepts !== null) {
+      setConcepts(payload.concepts);
+    }
     if (payload.draft === null || typeof payload.draft !== 'object') return;
     // Older backends omit `additions` (and maybe `deletes`): normalise so
     // every consumer can treat the draft arrays as always present.
@@ -762,6 +796,8 @@ export function DevPhoneShell(): ReactElement {
           listener?: ReviewListenerInfo | null;
           capturing?: CapturingInfo | null;
           buildingPreview?: BuildingPreviewInfo | null;
+          concepts?: DesignConceptsState;
+          file?: string;
         };
         try {
           parsed = JSON.parse(event.data) as typeof parsed;
@@ -769,6 +805,9 @@ export function DevPhoneShell(): ReactElement {
           return;
         }
         if (parsed.type === 'state' && parsed.state !== undefined) {
+          // Leaving the working state drops the stale "last saved file" line;
+          // the overlay only shows it while the agent is actually editing.
+          if (parsed.state.status !== 'working') setLastEditedFile(null);
           applyBackendState({
             state: parsed.state,
             rounds: parsed.rounds ?? [],
@@ -777,9 +816,14 @@ export function DevPhoneShell(): ReactElement {
             listener: parsed.listener ?? null,
             capturing: parsed.capturing ?? null,
             buildingPreview: parsed.buildingPreview ?? null,
+            concepts: parsed.concepts,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
+          if (typeof parsed.file === 'string' && parsed.file !== '') {
+            setLastEditedFile(parsed.file.split('/').pop() ?? parsed.file);
+            setFilePulse((n) => n + 1);
+          }
           if (fileTimerRef.current !== null) window.clearTimeout(fileTimerRef.current);
           fileTimerRef.current = window.setTimeout(
             () => setFileActive(false),
@@ -916,6 +960,16 @@ export function DevPhoneShell(): ReactElement {
     }
     prevReadyRoundRef.current = reviewState.round;
   }, [reviewState.status, reviewState.round]);
+
+  // Design concepts finished: open the window so the 3 screenshots are
+  // visible immediately (closing it never cancels a generation).
+  useEffect(() => {
+    const prev = prevConceptsStatusRef.current;
+    if ((prev === 'requested' || prev === 'regenerating') && concepts.status === 'ready') {
+      setConceptsOpen(true);
+    }
+    prevConceptsStatusRef.current = concepts.status;
+  }, [concepts.status]);
 
   // Agent lock: while working, review exits cleanly (draft preserved).
   // Render-phase adjustment (React's documented prop→state sync pattern).
@@ -1131,10 +1185,52 @@ export function DevPhoneShell(): ReactElement {
     });
   }, []);
 
+  /**
+   * Dev-only live-motion sheet inside the app iframe: while the agent is
+   * working, every save glides instead of snapping. Same-origin only, and
+   * every `contentDocument` access is guarded so a cross-origin or unloaded
+   * frame never throws.
+   */
+  const applyLiveMotion = useCallback((enabled: boolean): void => {
+    let doc: Document | null;
+    try {
+      doc = iframeRef.current?.contentDocument ?? null;
+    } catch {
+      return;
+    }
+    if (doc === null) return;
+    try {
+      const existing = doc.getElementById(LIVE_MOTION_STYLE_ID);
+      if (!enabled) {
+        existing?.remove();
+        return;
+      }
+      if (existing !== null) return;
+      const head = doc.head;
+      if (head === null || head === undefined) return;
+      const style = doc.createElement('style');
+      style.id = LIVE_MOTION_STYLE_ID;
+      style.textContent = LIVE_MOTION_CSS;
+      head.appendChild(style);
+    } catch {
+      /* iframe mid-navigation: the next load re-applies the sheet */
+    }
+  }, []);
+
+  const working = reviewState.status === 'working';
+
+  // Keep the live-motion sheet in sync with the working state, and make sure
+  // it is gone once the round is no longer being edited (or on unmount).
+  useEffect(() => {
+    applyLiveMotion(working);
+    return () => applyLiveMotion(false);
+  }, [applyLiveMotion, working]);
+
   const onIframeLoad = useCallback((): void => {
     attachThemeObserver();
     syncFromIframe();
-  }, [attachThemeObserver, syncFromIframe]);
+    applyLiveMotion(working);
+  }, [applyLiveMotion, attachThemeObserver, syncFromIframe, working]);
 
   /**
    * Smooth Send Feedback flow: leave Review & Edit, open Compare, and pin
@@ -1251,10 +1347,15 @@ export function DevPhoneShell(): ReactElement {
         onUndo={undoReview}
         onRedo={redoReview}
       />
-      {reviewState.status === 'working' ? (
-        <div className="bm-devphone-working-scrim" role="status" aria-live="polite">
+      {working ? (
+        <div
+          key={filePulse}
+          className={`bm-devphone-working-scrim${fileActive ? ' is-pulse' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
           <div className="bm-devphone-working-card">
-            <div className="bm-devphone-working-orb" aria-hidden="true">
+            <span className="bm-devphone-working-orb" aria-hidden="true">
               <span className="bm-devphone-working-ring" />
               <span className="bm-devphone-working-core">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1264,14 +1365,20 @@ export function DevPhoneShell(): ReactElement {
                   />
                 </svg>
               </span>
-            </div>
-            <div className="bm-devphone-working-title">{t.agentWorking}</div>
-            {reviewState.agent ? (
-              <div className="bm-devphone-working-agent">{reviewState.agent}</div>
-            ) : null}
-            {reviewState.summary !== '' ? (
-              <p className="bm-devphone-working-summary">{reviewState.summary}</p>
-            ) : null}
+            </span>
+            <span className="bm-devphone-working-text">
+              <span className="bm-devphone-working-title">
+                {t.agentWorking}
+                {reviewState.agent ? (
+                  <span className="bm-devphone-working-agent">{reviewState.agent}</span>
+                ) : null}
+              </span>
+              {fileActive && lastEditedFile !== null ? (
+                <span className="bm-devphone-working-file">{lastEditedFile}</span>
+              ) : reviewState.summary !== '' ? (
+                <span className="bm-devphone-working-summary">{reviewState.summary}</span>
+              ) : null}
+            </span>
           </div>
         </div>
       ) : null}
@@ -1752,6 +1859,31 @@ export function DevPhoneShell(): ReactElement {
               {renderPhoneFrame(liveScreenContent)}
             </div>
           )}
+          <button
+            type="button"
+            className={`bm-concepts-bubble${conceptsOpen ? ' is-active' : ''}${concepts.status === 'ready' ? ' is-ready' : ''}${concepts.status === 'requested' || concepts.status === 'regenerating' ? ' is-working' : ''}`}
+            aria-pressed={conceptsOpen}
+            aria-label={t.conceptsBubbleTitle}
+            title={t.conceptsBubbleTitle}
+            data-status={concepts.status}
+            onClick={() => setConceptsOpen((current) => !current)}
+          >
+            <span className="bm-concepts-bubble-icon" aria-hidden="true">
+              ✦
+            </span>
+            <span className="bm-concepts-bubble-label">
+              {concepts.status === 'requested' || concepts.status === 'regenerating'
+                ? t.conceptsBubbleDesigning
+                : concepts.status === 'ready'
+                  ? t.conceptsBubbleReady
+                  : t.conceptsBubbleGenerate}
+            </span>
+            {concepts.status === 'ready' ||
+            concepts.status === 'requested' ||
+            concepts.status === 'regenerating' ? (
+              <span className="bm-concepts-bubble-dot" aria-hidden="true" />
+            ) : null}
+          </button>
         </main>
         {drawerOpen ? (
           <ReviewDrawer
@@ -1780,6 +1912,17 @@ export function DevPhoneShell(): ReactElement {
           />
         ) : null}
       </div>
+      {conceptsOpen ? (
+        <DesignConceptsModal
+          lang={lang}
+          concepts={concepts}
+          route={routePath}
+          theme={theme}
+          listener={listener}
+          onClose={() => setConceptsOpen(false)}
+          onConceptsChange={setConcepts}
+        />
+      ) : null}
     </div>
   );
 }

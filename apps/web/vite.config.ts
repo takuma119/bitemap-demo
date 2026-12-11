@@ -14,6 +14,10 @@ const devReviewPlugin = (
 const webPort = Number(process.env.WEB_PORT ?? 5180);
 const apiPort = Number(process.env.PORT ?? 5181);
 
+// Windows dev hosts get only the lightweight view-only preview shell: the
+// interactive reviewer plugin is not registered there at all.
+const isWindowsDev = process.platform === 'win32';
+
 // Extra dev hosts for the Vite host check, mirroring the DNS-rebinding guard
 // in scripts/dev-review-plugin.mjs: DEV_REVIEW_ALLOWED_HOSTS is comma- or
 // whitespace-separated, and any scheme or port is stripped. Vite always
@@ -46,14 +50,22 @@ const extraAllowedHosts = [
 ];
 
 export default defineConfig({
+  define: {
+    __DEV_PHONE_VIEW_ONLY__: JSON.stringify(isWindowsDev),
+  },
   plugins: [
     react(),
     // Dev-only UI review loop (SSE + /__dev-review/* REST). apply: 'serve'
-    // inside the plugin keeps production builds untouched.
-    devReviewPlugin({
-      repoRoot: fileURLToPath(new URL('../..', import.meta.url)),
-      webPort,
-    }),
+    // inside the plugin keeps production builds untouched. Windows dev
+    // hosts skip it entirely and get the view-only preview shell instead.
+    ...(isWindowsDev
+      ? []
+      : [
+          devReviewPlugin({
+            repoRoot: fileURLToPath(new URL('../..', import.meta.url)),
+            webPort,
+          }),
+        ]),
   ],
   // Playwright starts several dev servers from this same checkout (one per e2e
   // project, each on its own web port). Vite counts the proxy config in its

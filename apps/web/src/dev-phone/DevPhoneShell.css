@@ -177,6 +177,7 @@
 
 /* Stage: scrolls in 100% mode; the scale box keeps the layout size. */
 .bm-devphone-stage {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: safe center;
@@ -2157,29 +2158,37 @@
   background: #15803d;
 }
 
-/* --- Agent working overlay: dimmed scrim over the live phone --- */
+/* --- Agent working overlay: a clear perimeter glow over the live phone ---
+   Deliberately non-obscuring: no tint, no blur over the screen, so the
+   agent's HMR edits stay watchable. Only the tiny top pill is frosted.
+   A soft light shimmer sweeps the perimeter (from the main-branch
+   variant of this overlay) without dimming the screen. */
 .bm-devphone-working-scrim {
   position: absolute;
   inset: 0;
   z-index: 4;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 28px;
+  padding: 56px 14px 0;
   pointer-events: auto;
   user-select: none;
   cursor: progress;
   overflow: hidden;
-  background: rgb(15 23 42 / 0.42);
-  backdrop-filter: blur(2.5px) saturate(0.65);
-  -webkit-backdrop-filter: blur(2.5px) saturate(0.65);
-  animation: bm-devphone-fade-in 0.22s ease;
+  border-radius: inherit;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 2.5px rgb(239 100 72 / 0.72),
+    inset 0 0 18px rgb(239 100 72 / 0.22);
+  animation: bm-devphone-perimeter-glow 2.6s ease-in-out infinite;
 }
 
 .bm-devphone-studio[data-theme='dark'] .bm-devphone-working-scrim {
-  background: rgb(4 7 15 / 0.56);
-  backdrop-filter: blur(2.5px) saturate(0.6);
-  -webkit-backdrop-filter: blur(2.5px) saturate(0.6);
+  box-shadow:
+    inset 0 0 0 2.5px rgb(239 100 72 / 0.82),
+    inset 0 0 20px rgb(239 100 72 / 0.26);
 }
 
 .bm-devphone-working-scrim::before {
@@ -2198,39 +2207,49 @@
   pointer-events: none;
 }
 
+/* Brighter perimeter flash on every save (`file-activity` pulse). */
+.bm-devphone-working-scrim.is-pulse {
+  animation:
+    bm-devphone-perimeter-glow 2.6s ease-in-out infinite,
+    bm-devphone-perimeter-flash 1.1s ease-out;
+}
+
+/* Compact floating pill docked near the top of the screen. */
 .bm-devphone-working-card {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  text-align: center;
   gap: 8px;
-  max-width: 296px;
-  padding: 20px 22px;
-  border-radius: 22px;
-  background: rgb(255 255 255 / 0.88);
+  max-width: calc(100% - 28px);
+  min-width: 0;
+  padding: 5px 12px 5px 7px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.74);
   color: #1c1917;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  box-shadow: 0 18px 42px rgb(0 0 0 / 0.24);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgb(255 255 255 / 0.62);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.18);
+  backdrop-filter: blur(12px) saturate(1.15);
+  -webkit-backdrop-filter: blur(12px) saturate(1.15);
+  animation: bm-devphone-fade-in 0.22s ease;
 }
 
 .bm-devphone-studio[data-theme='dark'] .bm-devphone-working-card {
-  background: rgb(24 28 36 / 0.86);
+  background: rgb(24 28 36 / 0.72);
   color: #f5f5f4;
-  border: 1px solid rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.34);
 }
 
 .bm-devphone-working-orb {
   position: relative;
-  width: 46px;
-  height: 46px;
+  flex: none;
+  width: 18px;
+  height: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 2px;
 }
 
 .bm-devphone-working-ring {
@@ -2240,75 +2259,85 @@
   background: conic-gradient(
     from 0deg,
     transparent 0deg,
-    #f59e0b 150deg,
-    #fbbf24 240deg,
+    #ef6448 150deg,
+    #ef6448 240deg,
     transparent 360deg
   );
   -webkit-mask: radial-gradient(
     farthest-side,
-    transparent calc(100% - 3px),
-    #000 calc(100% - 2.5px)
+    transparent calc(100% - 2.5px),
+    #000 calc(100% - 2px)
   );
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
   animation: bm-devphone-spin 1.35s linear infinite;
 }
 
 .bm-devphone-working-core {
-  width: 34px;
-  height: 34px;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgb(245 158 11 / 0.16);
-  color: #d97706;
+  color: #ef6448;
   animation: bm-devphone-pulse 1.6s ease-in-out infinite;
 }
 
 .bm-devphone-studio[data-theme='dark'] .bm-devphone-working-core {
-  color: #fbbf24;
-  background: rgb(251 191 36 / 0.18);
+  color: #f0906f;
+}
+
+.bm-devphone-working-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
 }
 
 .bm-devphone-working-title {
-  font-size: 14.5px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 11.5px;
   font-weight: 700;
+  line-height: 1.25;
   letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bm-devphone-working-agent {
-  font-size: 11.5px;
+  overflow: hidden;
+  font-size: 10.5px;
   font-weight: 600;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgb(217 119 6 / 0.14);
-  color: #b45309;
+  color: #b13d27;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bm-devphone-studio[data-theme='dark'] .bm-devphone-working-agent {
-  color: #fbbf24;
-  background: rgb(251 191 36 / 0.16);
+  color: #f0906f;
 }
 
-.bm-devphone-working-summary {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  opacity: 0.78;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+.bm-devphone-working-summary,
+.bm-devphone-working-file {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.75;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bm-devphone-working-file {
-  margin-top: 2px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  opacity: 0.72;
+  letter-spacing: 0.01em;
+  opacity: 0.68;
 }
 
 @keyframes bm-devphone-fade-in {
@@ -2317,6 +2346,38 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes bm-devphone-perimeter-glow {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 0 2.5px rgb(239 100 72 / 0.72),
+      inset 0 0 18px rgb(239 100 72 / 0.22);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 2.5px rgb(239 100 72 / 0.5),
+      inset 0 0 26px rgb(239 100 72 / 0.16);
+  }
+}
+
+@keyframes bm-devphone-perimeter-flash {
+  0% {
+    box-shadow:
+      inset 0 0 0 2.5px rgb(239 100 72 / 0.72),
+      inset 0 0 18px rgb(239 100 72 / 0.22);
+  }
+  16% {
+    box-shadow:
+      inset 0 0 0 3px rgb(239 100 72 / 1),
+      inset 0 0 30px rgb(239 100 72 / 0.45);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 2.5px rgb(239 100 72 / 0.72),
+      inset 0 0 18px rgb(239 100 72 / 0.22);
   }
 }
 
@@ -2337,9 +2398,640 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bm-devphone-working-scrim,
+  .bm-devphone-working-scrim.is-pulse,
   .bm-devphone-working-scrim::before,
+  .bm-devphone-working-card,
   .bm-devphone-working-ring,
   .bm-devphone-working-core {
+    animation: none;
+  }
+}
+
+/* --- Visual review loop: Design 3 Concepts modal --- */
+/* Floating bubble on the right edge of the stage (beside the phone, never
+   over the screen). It is absolutely positioned inside .bm-devphone-stage,
+   so it shifts cleanly with the stage when the ReviewDrawer opens. The
+   vertical writing mode keeps it a narrow tab in the stage's right gutter. */
+.bm-concepts-bubble {
+  position: absolute;
+  z-index: 20;
+  top: 50%;
+  right: 12px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 9px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.18);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.bm-concepts-bubble:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-concepts-bubble:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+.bm-concepts-bubble.is-active {
+  border-color: transparent;
+  background: #2f6fed;
+  color: #ffffff;
+}
+
+.bm-concepts-bubble.is-ready {
+  border-color: #16a34a;
+  box-shadow:
+    0 0 0 1px #16a34a,
+    0 10px 28px rgb(0 0 0 / 0.18);
+}
+
+.bm-concepts-bubble.is-working {
+  border-color: #d97706;
+}
+
+.bm-concepts-bubble-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.bm-concepts-bubble-label {
+  letter-spacing: 0.02em;
+}
+
+.bm-concepts-bubble-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.bm-concepts-bubble.is-ready .bm-concepts-bubble-dot {
+  background: #16a34a;
+}
+
+.bm-concepts-bubble.is-working .bm-concepts-bubble-dot {
+  animation: bm-devphone-pulse 1s ease-in-out infinite;
+}
+
+.bm-concepts-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(8 12 18 / 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.bm-concepts-modal {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 32px);
+  max-width: 980px;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 18px;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+  animation: bm-concepts-in 0.18s ease;
+}
+
+@keyframes bm-concepts-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bm-concepts-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--bm-dp-pill-border);
+}
+
+.bm-concepts-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.bm-concepts-context {
+  padding: 3px 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bm-dp-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-concepts-iteration {
+  padding: 3px 10px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bm-concepts-target-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bm-dp-focus);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bm-concepts-close {
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bm-concepts-close:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-concepts-error {
+  flex: none;
+  margin: 12px 18px 0;
+  padding: 9px 12px;
+  border: 1px solid rgb(220 38 38 / 0.35);
+  border-radius: 10px;
+  background: rgb(220 38 38 / 0.12);
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bm-devphone-studio[data-theme='dark'] .bm-concepts-error {
+  color: #fca5a5;
+}
+
+.bm-concepts-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px;
+}
+
+.bm-concepts-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--bm-dp-pill-border);
+}
+
+.bm-concepts-foot-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bm-concepts-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.bm-concepts-targets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bm-concepts-target {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bm-concepts-target:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-concepts-target.is-selected {
+  border-color: var(--bm-dp-focus);
+  box-shadow: 0 0 0 2px var(--bm-dp-focus);
+  background: var(--bm-dp-hover);
+}
+
+.bm-concepts-target-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bm-concepts-target-subtitle {
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+
+.bm-concepts-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.65;
+}
+
+.bm-concepts-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.bm-concepts-modal button:focus-visible,
+.bm-concepts-modal textarea:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+.bm-concepts-prompt-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bm-dp-hover);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.bm-concepts-strip-label {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bm-concepts-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 16px;
+  border: 1px dashed var(--bm-dp-pill-border);
+  border-radius: 16px;
+  text-align: center;
+}
+
+.bm-concepts-waiting-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #d97706;
+  animation: bm-devphone-pulse 1.2s ease-in-out infinite;
+}
+
+.bm-concepts-waiting-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bm-concepts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bm-concepts-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 16px;
+  background: var(--bm-dp-pill);
+}
+
+.bm-concepts-card.is-picked {
+  border-color: var(--bm-dp-focus);
+  box-shadow: 0 0 0 2px var(--bm-dp-focus);
+}
+
+.bm-concepts-card-pick {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bm-concepts-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px 8px;
+}
+
+.bm-concepts-option-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bm-dp-hover);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bm-concepts-card.is-picked .bm-concepts-option-badge {
+  background: var(--bm-dp-focus);
+  color: #ffffff;
+}
+
+.bm-concepts-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bm-concepts-card-imgwrap {
+  display: block;
+  margin: 0 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bm-dp-hover);
+  aspect-ratio: 9 / 19.5;
+}
+
+.bm-concepts-card-imgwrap img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bm-concepts-card-title {
+  display: block;
+  padding: 10px 12px 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bm-concepts-card-desc {
+  display: block;
+  padding: 0 12px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.75;
+}
+
+.bm-concepts-zoom {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.bm-concepts-zoom:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-concepts-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bm-concepts-prev {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.65;
+}
+
+.bm-concepts-prev-row {
+  display: flex;
+  gap: 10px;
+}
+
+.bm-concepts-prev-item {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
+.bm-concepts-prev-item img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 19.5;
+  border-radius: 10px;
+  background: var(--bm-dp-hover);
+  object-fit: contain;
+}
+
+.bm-concepts-prev-item figcaption {
+  padding-top: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bm-concepts-selected {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.bm-concepts-selected-img {
+  flex: none;
+  width: 132px;
+  aspect-ratio: 9 / 19.5;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+  background: var(--bm-dp-hover);
+  object-fit: contain;
+}
+
+.bm-concepts-selected-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bm-concepts-selected-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.bm-concepts-selected-msg {
+  font-size: 13px;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.bm-devphone-studio[data-theme='dark'] .bm-concepts-selected-msg {
+  color: #4ade80;
+}
+
+.bm-concepts-selected-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  opacity: 0.75;
+}
+
+.bm-concepts-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(5 8 12 / 0.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  cursor: zoom-out;
+}
+
+.bm-concepts-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.bm-concepts-lightbox-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  max-height: 100%;
+}
+
+.bm-concepts-lightbox-img {
+  max-width: min(520px, 92vw);
+  max-height: calc(100vh - 110px);
+  border-radius: 14px;
+  background: var(--bm-dp-pill);
+  object-fit: contain;
+}
+
+.bm-concepts-lightbox-cap {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (max-width: 719px) {
+  .bm-concepts-targets {
+    grid-template-columns: 1fr;
+  }
+
+  .bm-concepts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bm-concepts-card-imgwrap {
+    width: 100%;
+    max-width: 260px;
+    margin-inline: auto;
+  }
+
+  .bm-concepts-foot {
+    flex-wrap: wrap;
+  }
+
+  .bm-concepts-selected {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-concepts-modal,
+  .bm-concepts-bubble.is-working .bm-concepts-bubble-dot,
+  .bm-concepts-waiting-dot {
     animation: none;
   }
 }

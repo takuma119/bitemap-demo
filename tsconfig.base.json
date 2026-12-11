@@ -12,6 +12,7 @@
     "lib": ["ES2023"],
     "skipLibCheck": true,
     "noEmit": true,
+    "incremental": true,
     "resolveJsonModule": true
   }
 }

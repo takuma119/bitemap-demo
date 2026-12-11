@@ -45,6 +45,18 @@ async function bootstrap(): Promise<void> {
       pathname: window.location.pathname,
     });
     if (showShell) {
+      // Windows dev hosts get the lightweight view-only shell; the full
+      // reviewer shell (and everything it imports) never loads there.
+      const viewOnly = typeof __DEV_PHONE_VIEW_ONLY__ !== 'undefined' && __DEV_PHONE_VIEW_ONLY__;
+      if (viewOnly) {
+        const { DevPhoneViewShell } = await import('./dev-phone/DevPhoneViewShell');
+        root.render(
+          <StrictMode>
+            <DevPhoneViewShell />
+          </StrictMode>,
+        );
+        return;
+      }
       const { DevPhoneShell } = await import('./dev-phone/DevPhoneShell');
       root.render(
         <StrictMode>

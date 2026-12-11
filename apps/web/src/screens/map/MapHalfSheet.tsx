@@ -16,7 +16,7 @@ import {
 } from '@bitemap/shared';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -54,6 +54,9 @@ export interface NearbyDetentMetrics {
 
 /** Visible height at peek: 82 px tab bar plus 46 px above it. */
 export const PEEK_VISIBLE_HEIGHT_PX = 128;
+
+/** Mouse travel (px) before a picks-row drag starts scrolling and suppresses clicks. */
+export const PICKS_DRAG_LOCK_PX = 6;
 
 /**
  * Detent translateY offsets for a sheet of `sheetHeightPx`: full shows the
@@ -425,6 +428,16 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   }
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sheetElementRef = useRef<HTMLDivElement | null>(null);
+  // Mouse drag-to-scroll for the picks row (touch scrolling is native).
+  const picksRowRef = useRef<HTMLDivElement | null>(null);
+  const picksDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    dragged: boolean;
+  } | null>(null);
+  const suppressPickClickRef = useRef(false);
+  const [picksDragging, setPicksDragging] = useState(false);
   const metrics = computeNearbyDetents(sheetHeight);
   const currentRestY =
     detent === 'full' ? metrics.fullY : detent === 'half' ? metrics.halfY : metrics.peekY;
@@ -572,8 +585,100 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   const quick =
     filters.quick === null ? null : (QUICK_FILTERS.find((f) => f.key === filters.quick) ?? null);
 
+  // Desktop reviewers drag the horizontally scrolling picks row with the mouse
+  // (touch uses native pan-x scrolling). A drag only starts past the lock
+  // distance, so a plain click on a card still opens the place.
+  const onPicksPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    suppressPickClickRef.current = false;
+    // Touch scrolls natively; only mouse/pen pointers need manual dragging.
+    if (event.pointerType === 'touch') return;
+    if (event.button !== 0) return;
+    const element = picksRowRef.current;
+    if (element === null) return;
+    picksDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: element.scrollLeft,
+      dragged: false,
+    };
+  };
+
+  const onPicksPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = picksDragRef.current;
+    const element = picksRowRef.current;
+    if (drag === null || element === null || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    if (!drag.dragged) {
+      if (Math.abs(dx) < PICKS_DRAG_LOCK_PX) return;
+      drag.dragged = true;
+      setPicksDragging(true);
+      // Capture only once dragging, so a tap keeps its button as click target.
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        // Inactive pointer: moves simply stop reaching this element.
+      }
+    }
+    element.scrollLeft = drag.startScrollLeft - dx;
+  };
+
+  const onPicksPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = picksDragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    picksDragRef.current = null;
+    if (!drag.dragged) return;
+    // Swallow the click that follows a real drag (cleared by that click).
+    suppressPickClickRef.current = true;
+    setPicksDragging(false);
+    try {
+      picksRowRef.current?.releasePointerCapture(event.pointerId);
+    } catch {
+      // Pointer already gone (cancelled).
+    }
+  };
+
+  const onPicksClickCapture = (event: {
+    preventDefault: () => void;
+    stopPropagation: () => void;
+  }): void => {
+    if (!suppressPickClickRef.current) return;
+    suppressPickClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  // Vertical mouse-wheel over the picks row scrolls it horizontally (React
+  // attaches wheel listeners passively, so this one is attached natively).
+  useEffect(() => {
+    if (parity || !picksOpen) return undefined;
+    const element = picksRowRef.current;
+    if (element === null) return undefined;
+    const onWheel = (event: WheelEvent): void => {
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      if (event.deltaY === 0 || element.scrollWidth <= element.clientWidth) return;
+      const maxScrollLeft = element.scrollWidth - element.clientWidth;
+      const atStart = element.scrollLeft <= 0;
+      const atEnd = element.scrollLeft >= maxScrollLeft - 1;
+      if ((event.deltaY < 0 && atStart) || (event.deltaY > 0 && atEnd)) return;
+      element.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [parity, picksOpen]);
+
   const picksRow = (
-    <div className={parity ? 'picks' : 'picks bm-picks-row'}>
+    <div
+      ref={picksRowRef}
+      className={
+        parity ? 'picks' : `picks bm-picks-row${picksDragging ? ' bm-picks-row-dragging' : ''}`
+      }
+      onPointerDown={parity ? undefined : onPicksPointerDown}
+      onPointerMove={parity ? undefined : onPicksPointerMove}
+      onPointerUp={parity ? undefined : onPicksPointerUp}
+      onPointerCancel={parity ? undefined : onPicksPointerUp}
+      onClickCapture={parity ? undefined : onPicksClickCapture}
+    >
       {(picks.data?.items ?? []).map((item) => (
         <button
           key={item.place.id}
@@ -914,12 +1019,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
             ) : null}
             <div className={searchMode ? 'bm-nearby-head' : 'bm-nearby-head bm-nearby-head-clean'}>
               <h2 className="bm-nearby-title">附近餐廳</h2>
-              {embedded && detent === 'peek' ? null : embedded ? (
-                <button type="button" className="bm-nearby-back" onClick={() => setDetent('peek')}>
-                  <Icon name="map" className="ic-s" />
-                  收合
-                </button>
-              ) : (
+              {embedded ? null : (
                 <button type="button" className="bm-nearby-back" onClick={() => void navigate('/')}>
                   <Icon name="map" className="ic-s" />
                   返回地圖
