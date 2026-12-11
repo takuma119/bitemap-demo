@@ -983,25 +983,22 @@
     transition: none;
   }
 }
-/* Place sheet (MapPlaceSheet): Google Maps-style two states. Preview keeps
-   ~45-50% of the screen as visible map above the sheet; expanded fills the
-   space above the tab bar and its body scrolls. The action row stays pinned
-   below the scroll area in both states. */
-.sheet.place.bm-place-preview {
-  height: clamp(270px, 42%, 360px);
-  max-height: calc(100% - var(--st-h) - var(--tab-h) - 16px);
+/* Place sheet (MapPlaceSheet): Google Maps-style two states. Non-parity
+   anchors the sheet at full height permanently and rests preview vs
+   expanded purely via `transform` (the drag hook owns the offset), so no
+   gap ever opens above the tab bar; the action row docks separately above
+   the tab bar. Parity keeps the base `.sheet.place` layout untouched (no
+   preview/expanded classes under `?parity=1`). */
+:root:not([data-parity]) .sheet.place.bm-place-preview,
+:root:not([data-parity]) .sheet.place.bm-place-expanded {
+  top: calc(var(--st-h) + 12px);
+  bottom: var(--tab-h);
+  height: auto;
+  max-height: none;
+  z-index: 33;
   overflow: hidden;
-  transition:
-    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.sheet.place.bm-place-expanded {
-  height: calc(100% - var(--st-h) - var(--tab-h) - 16px);
-  max-height: calc(100% - var(--st-h) - var(--tab-h) - 16px);
-  overflow: hidden;
-  transition:
-    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 .sheet.place.bm-sheet-dragging {
   transition: none;
@@ -1014,13 +1011,42 @@
   gap: 12px;
   overflow-y: hidden;
 }
-.sheet.place.bm-place-expanded .bm-place-sc {
+/* In preview the body does not scroll: a swipe anywhere drags the sheet.
+   In expanded it scrolls normally, with clearance for the docked action
+   bar that overlays its bottom edge. */
+:root:not([data-parity]) .sheet.place.bm-place-preview,
+:root:not([data-parity]) .sheet.place.bm-place-preview .bm-place-sc {
+  touch-action: pan-x;
+}
+:root:not([data-parity]) .sheet.place.bm-place-preview .bm-place-sc {
+  overflow-y: hidden;
+}
+:root:not([data-parity]) .sheet.place.bm-place-expanded .bm-place-sc {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   scrollbar-width: none;
   scroll-padding-bottom: 20px;
-  padding-bottom: 20px;
+  padding-bottom: 92px;
+}
+/* Docked action bar (non-parity sibling of the sheet): pinned flush above
+   the tab bar; JS translates it only when a preview drag passes the
+   preview detent toward closing. */
+.bm-place-act-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--tab-h);
+  z-index: 34;
+  background: var(--c-card);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--c-line);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.bm-place-act-dock.bm-sheet-dragging {
+  transition: none;
 }
 .sheet.place .handle {
   touch-action: none;
@@ -1036,6 +1062,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet.place.bm-place-preview,
   .sheet.place.bm-place-expanded,
+  .bm-place-act-dock,
   .bm-place-expand-arrow {
     transition: none;
   }

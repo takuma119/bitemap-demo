@@ -8,7 +8,7 @@ import {
 } from '@bitemap/shared';
 import type { CrowdTag, PlaceComment, PlaceDetail, ReportKind } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -35,6 +35,19 @@ const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
   { key: 'wrong_location', zh: '位置不對' },
   { key: 'other', zh: '其他' },
 ];
+
+/** Fallback full height before the sheet is measured (jsdom / SSR). */
+export const DEFAULT_PLACE_SHEET_HEIGHT_PX = 680;
+
+/**
+ * Preview detent translateY for a full-height sheet: rested 52% down, so
+ * ~48% of the sheet shows above the tab bar. Heights at or below 200 px
+ * fall back to the default so an unmeasured sheet still snaps sensibly.
+ */
+export function computePlacePreviewY(sheetHeightPx: number): number {
+  const h = sheetHeightPx > 200 ? sheetHeightPx : DEFAULT_PLACE_SHEET_HEIGHT_PX;
+  return Math.round(h * 0.52);
+}
 
 function statusLine(place: PlaceDetail) {
   if (place.open === null) return <span className="muted">營業時間未知</span>;
@@ -348,15 +361,63 @@ export function MapPlaceSheet({
     goBack();
   };
 
+  // Non-parity the sheet is anchored at full height permanently and rests
+  // at the preview detent via `transform` only (the drag hook owns the
+  // offset), so expanding glides on the compositor with no height reflow
+  // and no gap ever opens above the tab bar. Track the real height so the
+  // detent scales on every phone; the fallback keeps it sane before
+  // measurement (and in jsdom). The callback ref re-runs the observer when
+  // the loading/error placeholders swap for the real sheet.
+  const [sheetHeight, setSheetHeight] = useState<number | undefined>(undefined);
+  const [sheetElement, setSheetElement] = useState<HTMLDivElement | null>(null);
+  const sheetCallbackRef = useCallback((node: HTMLDivElement | null) => {
+    sheetRef.current = node;
+    setSheetElement(node);
+  }, []);
+  const sheetHeightPx =
+    sheetHeight !== undefined && sheetHeight > 200 ? sheetHeight : DEFAULT_PLACE_SHEET_HEIGHT_PX;
+  const previewY = computePlacePreviewY(sheetHeightPx);
+
+  useEffect(() => {
+    if (sheetElement === null || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      const height = sheetRef.current?.getBoundingClientRect().height ?? 0;
+      if (height > 0) {
+        setSheetHeight((prev) => (prev === height ? prev : height));
+      }
+    });
+    observer.observe(sheetElement);
+    return () => observer.disconnect();
+  }, [sheetElement]);
+
   const sheetDrag = useSheetDrag({
     mode: expanded ? 'expanded' : 'normal',
     sheetRef,
+    scrollRef,
     enabled: !parity,
-    // In expanded mode the scroll area only starts a sheet drag at its top,
-    // so content scrolling wins everywhere else (the map-half pattern).
+    restOffsetPx: parity ? undefined : expanded ? 0 : previewY,
+    dragBounds: parity ? undefined : { min: 0, max: sheetHeightPx },
+    compensateLockOffset: true,
+    downwardOnly: expanded,
     canStartDrag: (event) => {
-      if (!expanded || event.currentTarget !== scrollRef.current) return true;
-      return (scrollRef.current?.scrollTop ?? 0) <= 0;
+      // Text fields keep native focus and selection: never start a drag there.
+      const target = event.target instanceof Node ? event.target : null;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ) {
+        return false;
+      }
+      // In preview, any vertical swipe anywhere on the sheet drags it.
+      if (!expanded) return true;
+      // In expanded, dragging inside the scroll area only starts at its
+      // top (the touchmove handoff in the hook takes over there too);
+      // anywhere else on the sheet always drags.
+      const scroller = scrollRef.current;
+      if (scroller !== null && target !== null && scroller.contains(target)) {
+        return scroller.scrollTop <= 1;
+      }
+      return true;
     },
     onPullUp: () => setExpanded(true),
     onPullDown: () => {
@@ -450,12 +511,15 @@ export function MapPlaceSheet({
     if (parity || map === null || centredLat === undefined || centredLng === undefined) {
       return undefined;
     }
-    const sheetHeight = sheetRef.current?.getBoundingClientRect().height;
     const tabHeight = document.querySelector('.ph-tabs')?.getBoundingClientRect().height ?? 82;
-    const bottomPadding =
+    // The sheet is full-height in the DOM now; only the part above the
+    // preview detent overlaps the map, so reserve that visible part (plus
+    // the tab bar below it) instead of the whole sheet height.
+    const visibleHeight =
       sheetHeight === undefined || sheetHeight <= 0
-        ? Math.round(window.innerHeight * 0.48)
-        : Math.round(sheetHeight + tabHeight);
+        ? Math.round(window.innerHeight * 0.42)
+        : Math.max(240, sheetHeightPx - previewY);
+    const bottomPadding = Math.round(visibleHeight + tabHeight);
     map.easeTo({
       center: [centredLng, centredLat],
       padding: { top: 0, left: 0, right: 0, bottom: bottomPadding },
@@ -469,7 +533,7 @@ export function MapPlaceSheet({
         easing: cubicOut,
       });
     };
-  }, [parity, map, centredPlaceId, centredLat, centredLng]);
+  }, [parity, map, centredPlaceId, centredLat, centredLng, sheetHeight, sheetHeightPx, previewY]);
 
   useEffect(() => {
     if (toast === null) return undefined;
@@ -682,31 +746,164 @@ export function MapPlaceSheet({
   const myActiveMeal = placeGroups.find((group) => group.kind === 'mine') ?? null;
   const inActiveMealId = myActiveMeal?.mealId ?? mealIdByPlace.get(place.id) ?? null;
 
+  // Non-parity the action bar docks as a sibling right above the tab bar:
+  // it stays pinned (offset 0) while the sheet drags between preview and
+  // expanded, and only glides down with the sheet when a downward drag
+  // from preview goes past the preview detent toward closing.
+  const liveY = sheetDrag.offsetY ?? (expanded ? 0 : previewY);
+  const dockOffsetY = Math.max(0, liveY - previewY);
+  const placeAct = (
+    <div
+      className={
+        parity
+          ? 'pl-act'
+          : `pl-act bm-place-act-dock${sheetDrag.isDragging ? ' bm-sheet-dragging' : ''}`
+      }
+      style={parity ? undefined : { transform: `translateY(${dockOffsetY}px)` }}
+    >
+      <button
+        type="button"
+        className="b ink"
+        onClick={() => void navigate(`/map-nav?id=${encodeURIComponent(place.id)}`)}
+      >
+        出發
+      </button>
+      <button
+        type="button"
+        className="b coral"
+        onClick={() => {
+          void (async () => {
+            const draft = readMealDraft();
+            if (
+              draft !== null &&
+              choosingMeal !== undefined &&
+              !(await confirmInApp({
+                title: '將餐廳加入哪裡？',
+                description: '可加入目前草稿，或加入正在投票的共同選店飯局。',
+                confirmLabel: '加入草稿',
+                cancelLabel: '加入進行中的飯局',
+              }))
+            ) {
+              addOption.mutate({ id: choosingMeal.id, placeId: place.id });
+              return;
+            }
+            if (draft === null && myActiveMeal !== null) {
+              void navigate(`/meal?id=${encodeURIComponent(myActiveMeal.mealId)}`);
+              return;
+            }
+            if (draft === null && inActiveMealId !== null) {
+              void navigate(`/meal?id=${encodeURIComponent(inActiveMealId)}`);
+              return;
+            }
+            if (draft === null && choosingMeal !== undefined) {
+              if (activeMeal.data?.options.some((option) => option.placeId === place.id)) {
+                void navigate(`/meal?id=${encodeURIComponent(choosingMeal.id)}`);
+                return;
+              }
+              addOption.mutate({ id: choosingMeal.id, placeId: place.id });
+            } else if (draft === null) {
+              writeMealDraft({
+                time: defaultMealSelection(Date.now()),
+                meet: null,
+                mode: 'fixed',
+                place: { id: place.id, name: place.name },
+                candidates: [],
+                searchState: { query: '', cuisine: null, budgetMax: null },
+                inviteUserIds: [],
+                lineInvite: false,
+                openToNearby: false,
+                approvalRequired: true,
+                womenOnly: false,
+                sameSchoolOnly: false,
+              });
+              void navigate('/meal-new');
+            } else if (draft.mode === 'fixed') {
+              if (draft.place?.id === place.id) {
+                void navigate('/meal-new');
+              } else if (
+                await confirmInApp({
+                  title: '替換指定店家？',
+                  confirmLabel: '替換',
+                  destructive: true,
+                })
+              ) {
+                writeMealDraft({ ...draft, place: { id: place.id, name: place.name } });
+                setDraftRevision((current) => current + 1);
+              }
+            } else if (draft.candidates.some((item) => item.id === place.id)) {
+              void navigate('/meal-new');
+            } else {
+              writeMealDraft({
+                ...draft,
+                candidates: [...draft.candidates, { id: place.id, name: place.name }],
+              });
+              setDraftRevision((current) => current + 1);
+            }
+          })();
+        }}
+      >
+        {(() => {
+          void draftRevision;
+          const draft = readMealDraft();
+          return draft === null
+            ? inActiveMealId !== null
+              ? '回到飯局'
+              : choosingMeal === undefined
+                ? '約飯'
+                : '加入約飯'
+            : (draft.mode === 'fixed' && draft.place?.id === place.id) ||
+                draft?.candidates.some((item) => item.id === place.id)
+              ? '回到飯局'
+              : '加入約飯';
+        })()}
+      </button>
+      <button
+        type="button"
+        className="b line"
+        style={{ padding: 0 }}
+        aria-label="收藏"
+        aria-pressed={isFavourite}
+        onClick={toggleFavourite}
+      >
+        <Icon name="bookmark" className={isFavourite ? 'bm-filled' : undefined} />
+      </button>
+      <button
+        type="button"
+        className="b line"
+        style={{ padding: 0 }}
+        aria-label="分享"
+        onClick={() => sharePlace(place)}
+      >
+        <Icon name="share" />
+      </button>
+    </div>
+  );
+
   return (
     <>
       <div
         className={`sheet place${
           parity ? '' : expanded ? ' bm-place-expanded' : ' bm-place-preview'
-        }${sheetDrag.className}`}
+        }${parity ? '' : ' bm-sheet-detents'}${sheetDrag.className}`}
         style={sheetDrag.style}
-        ref={sheetRef}
+        ref={sheetCallbackRef}
         onClickCapture={sheetDrag.onClickCapture}
+        {...(parity ? {} : sheetDrag.dragProps)}
       >
         <button
           type="button"
           className="handle"
           aria-label={expanded ? '收合店家資訊' : '展開完整資訊'}
           aria-expanded={expanded}
-          {...sheetDrag.dragProps}
           onClick={() => setExpanded((prev) => !prev)}
         />
-        <div className="pl-hd" {...sheetDrag.dragProps}>
+        <div className="pl-hd">
           <h2 className="big-t">{place.name}</h2>
           <button type="button" className="rb" aria-label="關閉" onClick={close}>
             <Icon name="x" />
           </button>
         </div>
-        <div className="bm-place-sc" ref={scrollRef} {...sheetDrag.dragProps}>
+        <div className="bm-place-sc" ref={scrollRef}>
           <div className="pl-info">
             <PlaceMealGroupsSection
               groups={placeGroups}
@@ -854,124 +1051,9 @@ export function MapPlaceSheet({
             </div>
           </div>
         </div>
-        <div className="pl-act">
-          <button
-            type="button"
-            className="b ink"
-            onClick={() => void navigate(`/map-nav?id=${encodeURIComponent(place.id)}`)}
-          >
-            出發
-          </button>
-          <button
-            type="button"
-            className="b coral"
-            onClick={() => {
-              void (async () => {
-                const draft = readMealDraft();
-                if (
-                  draft !== null &&
-                  choosingMeal !== undefined &&
-                  !(await confirmInApp({
-                    title: '將餐廳加入哪裡？',
-                    description: '可加入目前草稿，或加入正在投票的共同選店飯局。',
-                    confirmLabel: '加入草稿',
-                    cancelLabel: '加入進行中的飯局',
-                  }))
-                ) {
-                  addOption.mutate({ id: choosingMeal.id, placeId: place.id });
-                  return;
-                }
-                if (draft === null && myActiveMeal !== null) {
-                  void navigate(`/meal?id=${encodeURIComponent(myActiveMeal.mealId)}`);
-                  return;
-                }
-                if (draft === null && inActiveMealId !== null) {
-                  void navigate(`/meal?id=${encodeURIComponent(inActiveMealId)}`);
-                  return;
-                }
-                if (draft === null && choosingMeal !== undefined) {
-                  if (activeMeal.data?.options.some((option) => option.placeId === place.id)) {
-                    void navigate(`/meal?id=${encodeURIComponent(choosingMeal.id)}`);
-                    return;
-                  }
-                  addOption.mutate({ id: choosingMeal.id, placeId: place.id });
-                } else if (draft === null) {
-                  writeMealDraft({
-                    time: defaultMealSelection(Date.now()),
-                    meet: null,
-                    mode: 'fixed',
-                    place: { id: place.id, name: place.name },
-                    candidates: [],
-                    searchState: { query: '', cuisine: null, budgetMax: null },
-                    inviteUserIds: [],
-                    lineInvite: false,
-                    openToNearby: false,
-                    approvalRequired: true,
-                    womenOnly: false,
-                    sameSchoolOnly: false,
-                  });
-                  void navigate('/meal-new');
-                } else if (draft.mode === 'fixed') {
-                  if (draft.place?.id === place.id) {
-                    void navigate('/meal-new');
-                  } else if (
-                    await confirmInApp({
-                      title: '替換指定店家？',
-                      confirmLabel: '替換',
-                      destructive: true,
-                    })
-                  ) {
-                    writeMealDraft({ ...draft, place: { id: place.id, name: place.name } });
-                    setDraftRevision((current) => current + 1);
-                  }
-                } else if (draft.candidates.some((item) => item.id === place.id)) {
-                  void navigate('/meal-new');
-                } else {
-                  writeMealDraft({
-                    ...draft,
-                    candidates: [...draft.candidates, { id: place.id, name: place.name }],
-                  });
-                  setDraftRevision((current) => current + 1);
-                }
-              })();
-            }}
-          >
-            {(() => {
-              void draftRevision;
-              const draft = readMealDraft();
-              return draft === null
-                ? inActiveMealId !== null
-                  ? '回到飯局'
-                  : choosingMeal === undefined
-                    ? '約飯'
-                    : '加入約飯'
-                : (draft.mode === 'fixed' && draft.place?.id === place.id) ||
-                    draft?.candidates.some((item) => item.id === place.id)
-                  ? '回到飯局'
-                  : '加入約飯';
-            })()}
-          </button>
-          <button
-            type="button"
-            className="b line"
-            style={{ padding: 0 }}
-            aria-label="收藏"
-            aria-pressed={isFavourite}
-            onClick={toggleFavourite}
-          >
-            <Icon name="bookmark" className={isFavourite ? 'bm-filled' : undefined} />
-          </button>
-          <button
-            type="button"
-            className="b line"
-            style={{ padding: 0 }}
-            aria-label="分享"
-            onClick={() => sharePlace(place)}
-          >
-            <Icon name="share" />
-          </button>
-        </div>
+        {parity ? placeAct : null}
       </div>
+      {parity ? null : placeAct}
 
       {reportOpen ? (
         <>
