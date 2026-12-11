@@ -201,13 +201,26 @@ function LocateButton({
 function MapIntentButton({
   signedIn,
   collapsed = false,
+  inStack = false,
 }: {
   signedIn: boolean;
   collapsed?: boolean;
+  inStack?: boolean;
 }) {
   const navigate = useNavigate();
   const myIntent = useMyIntent(signedIn);
   if (!signedIn) return null;
+  const button = (
+    <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
+      <Icon name="msg" className="ic-s" />
+      {myIntent === null
+        ? '想約飯？'
+        : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
+    </button>
+  );
+  // Inside the `.bm-map-left-fabs` stack the parent owns positioning, so
+  // the button flows as a plain flex item with no absolute wrapper.
+  if (inStack) return button;
   // Non-parity home rests above the compact peek sheet (see LocateButton); parity
   // keeps the v5 offsets.
   const abovePeek = !isParity();
@@ -224,12 +237,7 @@ function MapIntentButton({
         left: 'max(16px, env(safe-area-inset-left, 0px))',
       }}
     >
-      <button type="button" className="pill coral" onClick={() => void navigate('/intent')}>
-        <Icon name="msg" className="ic-s" />
-        {myIntent === null
-          ? '想約飯？'
-          : `想約飯中 · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`}
-      </button>
+      {button}
     </div>
   );
 }
@@ -430,8 +438,19 @@ function MapMealsPopover() {
   );
 }
 
-/** Non-parity map home top card: avatar, search, dice and bell on the
- * first row; nearby-people toggle and meals popover on the second. */
+const SEARCH_PROMPTS = [
+  '今天想吃什麼？',
+  '來碗熱騰騰的拉麵？',
+  '找一家巷口咖啡廳',
+  '宵夜想吃鹹酥雞嗎？',
+  '附近有什麼隱藏好店？',
+  '跟朋友揪一局火鍋？',
+  '試試看沒吃過的新店！',
+] as const;
+
+/** Non-parity map home top bar: a floating search capsule and a detached
+ * circular bell on the first row; nearby-people toggle and meals popover
+ * on the second row. */
 function HomeTopCardInner({
   signedIn,
   me,
@@ -452,53 +471,61 @@ function HomeTopCardInner({
   onToggleGhosts: () => void;
 }) {
   const navigate = useNavigate();
-  const showMe = signedIn && me !== null;
   const searchText = filters.searchText;
+  const hasSearchText = searchText.trim().length > 0;
+  const [promptIndex, setPromptIndex] = useState(0);
+  useEffect(() => {
+    if (hasSearchText) return undefined;
+    const timer = window.setInterval(() => {
+      setPromptIndex((current) => (current + 1) % SEARCH_PROMPTS.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [hasSearchText]);
+  const showAvatar = me !== null || signedIn;
   return (
     <div className="bm-home-top-stack">
-      <div className="bm-home-top-card">
-        <div className="bm-home-top-row1">
-          {showMe ? (
+      <div className="bm-home-top-row1">
+        <div className="bm-home-search-capsule">
+          {showAvatar ? (
             <button
               type="button"
               className="bm-home-avatar"
               aria-label="個人資料"
               onClick={() => void navigate('/me')}
             >
-              <Creature species={me.species} size={30} />
+              <Creature species={me?.species ?? 'bun'} size={28} />
             </button>
           ) : null}
           <button
             type="button"
             className="bm-home-search"
             aria-label="搜尋"
+            style={showAvatar ? { paddingRight: 28 } : undefined}
             onClick={() => void navigate('/map-search')}
           >
             <Icon name="search" className="ic-s" />
-            <span className="bm-home-search-q">
-              {searchText.trim().length > 0 ? searchText : '想吃什麼？'}
-            </span>
+            {hasSearchText ? (
+              <span className="bm-home-search-q has-q">{searchText}</span>
+            ) : (
+              <span className="bm-home-search-reel">
+                <span key={promptIndex} className="bm-home-search-q bm-home-search-prompt">
+                  {SEARCH_PROMPTS[promptIndex]}
+                </span>
+              </span>
+            )}
           </button>
+        </div>
+        {signedIn ? (
           <button
             type="button"
-            className="bm-home-dice"
-            aria-label="今天吃什麼"
-            onClick={() => void navigate('/map-dice')}
+            className="bm-home-icon-btn"
+            aria-label="通知"
+            onClick={() => void navigate('/notifications')}
           >
-            <Icon name="dice" />
+            <Icon name="bell" />
+            {unread > 0 ? <span className="bdg" aria-hidden="true" /> : null}
           </button>
-          {signedIn ? (
-            <button
-              type="button"
-              className="bm-home-icon-btn"
-              aria-label="通知"
-              onClick={() => void navigate('/notifications')}
-            >
-              <Icon name="bell" />
-              {unread > 0 ? <span className="bdg" aria-hidden="true" /> : null}
-            </button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
       <div className="bm-home-top-row2">
         <MapFilterFab filters={filters} />
@@ -666,7 +693,6 @@ function MapFilterFab({ filters }: { filters: MapFilters }) {
               >
                 <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
                 營業中
-                {filters.openNow ? <Icon name="check" className="ic-s" /> : null}
               </button>
             </div>
           </div>
@@ -680,7 +706,6 @@ function MapFilterFab({ filters }: { filters: MapFilters }) {
                 onClick={() => filters.setCuisines([])}
               >
                 全部
-                {filters.cuisines.length === 0 ? <Icon name="check" className="ic-s" /> : null}
               </button>
               {CUISINES.map((entry: { key: CuisineKey; zh: string }) => {
                 const selected = filters.cuisines.includes(entry.key);
@@ -692,7 +717,6 @@ function MapFilterFab({ filters }: { filters: MapFilters }) {
                     aria-pressed={selected}
                     onClick={() => filters.toggleCuisine(entry.key)}
                   >
-                    {selected ? <Icon name="check" className="ic-s" /> : null}
                     <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
                     {entry.zh}
                   </button>
@@ -901,8 +925,30 @@ function HomeSheet({
           </button>
         </div>
       ) : null}
-      <MapIntentButton signedIn={signedIn} collapsed={collapsed} />
-      <LocateButton collapsed={collapsed} homeSheet />
+      {isParity() ? (
+        <>
+          <MapIntentButton signedIn={signedIn} collapsed={collapsed} />
+          <LocateButton collapsed={collapsed} homeSheet />
+        </>
+      ) : (
+        <>
+          <div
+            className={collapsed ? 'bm-map-left-fabs' : 'bm-map-left-fabs bm-map-left-fabs-peek'}
+          >
+            <MapIntentButton signedIn={signedIn} collapsed={collapsed} inStack />
+            <button
+              type="button"
+              className="bm-home-dice"
+              aria-label="今天吃什麼"
+              onClick={() => void navigate('/map-dice')}
+            >
+              <Icon name="dice" />
+              <span>抽一家</span>
+            </button>
+          </div>
+          <LocateButton collapsed={collapsed} homeSheet />
+        </>
+      )}
       {isParity() ? (
         <div
           className={`sheet${sheetDrag.className}`}

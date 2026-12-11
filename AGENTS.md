@@ -133,6 +133,19 @@ UI changes are reviewed live in the iPhone 17 Pro preview, not from screenshots 
 loop below is dev-only and portable: any local or external AI agent and any human collaborator
 drive it with `pnpm review`. Follow it for every UI change.
 
+**Auto-connect on session start (mandatory):** whenever you start a BiteMap session and the dev
+server (`pnpm dev`) or `.dev-review/` is active (or whenever you are working on BiteMap UI),
+**automatically** launch a background listener right away without waiting for the user to ask:
+
+```bash
+pnpm review wait --next --agent "<Your Agent Name>" --session "<your-session-id>"
+```
+
+Run it in the background so your harness wakes you automatically whenever the developer clicks
+**Send Feedback** or **Approve**. Starting a new `pnpm review wait` cleanly supersedes any older
+session's listener (the old listener detects takeover and exits cleanly), so auto-connecting on
+startup never conflicts with previous sessions.
+
 **Always inform the developer first:** keep `pnpm dev` running for the whole round, share the
 live preview URL (`http://127.0.0.1:5180`, or the active `WEB_PORT`), and say clearly whether
 you are actively editing or the round is ready for their review. Never edit UI silently.
@@ -154,11 +167,12 @@ immediately, and run `pnpm review ready`. Reserve **all** technical verification
 
 ### The portable agent protocol (`pnpm review`)
 
-1. **Before editing UI:** run `pnpm review start "<short summary>"` (add `--agent <name>` to
-   sign the round). This locks the preview's **Review & Edit** controls, captures a `v0`
-   Baseline snapshot of the current screen on the first round of the session, and shows a live
-   `Agent working…` status so the developer can watch HMR updates arrive without colliding
-   with your edits.
+1. **Before editing app UI (UI edits only):** run `pnpm review start "<short summary>"` (add `--agent <name>` to
+   sign the round). This locks the preview's **Review & Edit** controls, dims the live right phone
+   with an animated `Agent working…` overlay, and captures a `v0` Baseline snapshot on the first
+   round of the session. **Only lock when actively editing the app UI being reviewed** — never call
+   `pnpm review start` for unrelated work (scripts, docs, dev-phone tooling, backend, or git/PR
+   tasks).
 2. **Edit UI live (frontend only):** make the UI/UX change following `design/v5-prototype/` and
    `.claude/spec/design.md` — design tokens only, never raw hex in app components. Use mock or
    placeholder state if backend support does not exist yet; do not touch `apps/server/` until
@@ -179,6 +193,12 @@ immediately, and run `pnpm review ready`. Reserve **all** technical verification
    (Box/Card, Pill/Button, Circle/Avatar, Text — design them properly using BiteMap tokens),
    and numbered pin comments (`Change` / `Remove` / `Keep` / `Note`) — then loop back to step 1
    (`pnpm review start` → edit → `pnpm review ready`).
+   - **Layout intent, never static pixels (strict):** treat move/resize deltas (`dx, dy, dw, dh`)
+     as **directional and layout intent**, NOT literal coordinates to hardcode. Never slap
+     brittle `position: absolute; top/left`, literal `transform: translate(dx, dy)`, or arbitrary
+     magic pixel values onto components unless the developer explicitly asks for an exact value.
+     Inspect the surrounding layout and choose harmonious spacing/alignment using responsive
+     flex/grid, natural `margin`/`padding`/`gap`, and BiteMap design tokens.
 6. **Approval → backend wiring → PR:** once the developer clicks **Approve** (the round status
    becomes `approved` and `pr-summary.md` is generated), implement any needed backend/API/DB
    wiring (`apps/server/`, `packages/shared/`) so the approved UI works end-to-end, run

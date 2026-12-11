@@ -15,13 +15,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react';
 
 import {
-  applyDeletePreview,
   applyEditPreview,
   clearAllPreviews,
   findElementByIdentity,
   getViewportRect,
   inspectElement,
   promoteSemanticTarget,
+  reconcilePreviews,
   snapValue,
 } from './elementInspector';
 import { getReviewStrings, useReviewLang } from './reviewI18n';
@@ -112,6 +112,7 @@ interface DragState extends Deltas {
   startDy: number;
   startDw: number;
   startDh: number;
+  el: Element;
   base: Rect;
   identity: ElementIdentity;
   editId: string | null;
@@ -394,6 +395,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
   // Previous-prop trackers for render-phase adjustments (see below).
   const [prevRoutePath, setPrevRoutePath] = useState(routePath);
   const [prevMode, setPrevMode] = useState(mode);
+  const [prevReviewActive, setPrevReviewActive] = useState(reviewActive);
   const [prevSelectedKey, setPrevSelectedKey] = useState('');
   const [prevPopoverId, setPrevPopoverId] = useState<string | null>(null);
 
@@ -765,6 +767,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
         dy: sel.dy,
         dw: sel.dw,
         dh: sel.dh,
+        el: sel.el,
         base: sel.base,
         identity: sel.identity,
         editId: sel.editId,
@@ -834,6 +837,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
               base: drag.base,
               deltas: next,
             }),
+            drag.el,
           );
         }
       };
@@ -844,7 +848,9 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
         if (!drag.moved) return;
         const current = selectionRef.current;
         if (current === null) return;
-        const deltas: Deltas = { dx: current.dx, dy: current.dy, dw: current.dw, dh: current.dh };
+        // Commit from the drag's own deltas, never stale React state: the
+        // last pointermove may not have flushed through setSelection yet.
+        const deltas: Deltas = { dx: drag.dx, dy: drag.dy, dw: drag.dw, dh: drag.dh };
         const edit = buildEdit({
           id: current.editId ?? newId('edit'),
           route: drag.route,
@@ -853,9 +859,11 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           base: current.base,
           deltas,
         });
+        const doc = getDoc();
+        if (doc !== null) applyEditPreview(doc, edit, drag.el);
         if (current.editId !== null) onUpdateEdit(edit);
         else onAddEdit(edit);
-        setSelection({ ...current, editId: edit.id });
+        setSelection({ ...current, ...deltas, editId: edit.id });
         onSelect({ kind: 'edit', id: edit.id });
       };
       drag.cleanup = () => {
@@ -969,10 +977,12 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
         additionSel !== null && additionSel.id === hitShape.id
           ? additionSel
           : selectAddition(hitShape);
+      event.preventDefault();
       startAdditionDrag('move', null, point, sel);
       return;
     }
     if (mode === 'add') {
+      event.preventDefault();
       startShapeDraw(point);
       return;
     }
@@ -1000,6 +1010,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       }
     }
     if (sel === null) return;
+    event.preventDefault();
     startDrag('move', null, point, sel);
   };
 
@@ -1060,24 +1071,30 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     return () => frame.removeEventListener('load', onLoad);
   }, [iframeRef]);
 
-  // Re-apply current-route previews whenever the draft/route/doc changes;
-  // clear everything when review turns off. A delayed second pass covers
-  // SPA renders that settle after the route state updates.
+  // Reconcile current-route previews whenever the draft/route/doc changes;
+  // clear everything when review turns off. Reconciling updates active
+  // elements in place (never clearing them first), so a just-dropped drag
+  // stays locked at its position instead of teleporting to the origin and
+  // back. A delayed second pass covers SPA renders that settle after the
+  // route state updates; it is skipped while a drag is in flight (the
+  // drag owns the preview, and in-place updates cause no flicker anyway).
   useEffect(() => {
-    const applyAll = (): void => {
+    const applyPreviews = (): void => {
       const doc = getDoc();
       if (doc === null) return;
-      clearAllPreviews(doc);
-      if (!reviewActive) return;
-      for (const edit of edits) {
-        if (edit.route === routePath) applyEditPreview(doc, edit);
+      if (!reviewActive) {
+        clearAllPreviews(doc);
+        return;
       }
-      for (const del of deletes) {
-        if (del.route === routePath) applyDeletePreview(doc, del);
-      }
+      const routeEdits = edits.filter((edit) => edit.route === routePath);
+      const routeDeletes = deletes.filter((del) => del.route === routePath);
+      reconcilePreviews(doc, routeEdits, routeDeletes);
     };
-    applyAll();
-    const timer = window.setTimeout(applyAll, 120);
+    applyPreviews();
+    const timer = window.setTimeout(() => {
+      if (dragRef.current !== null) return;
+      applyPreviews();
+    }, 120);
     return () => window.clearTimeout(timer);
   }, [reviewActive, routePath, edits, deletes, docNonce, getDoc]);
 
@@ -1098,6 +1115,19 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     setHover(null);
     if (mode !== 'pin') setPopoverPinId(null);
     else if (selected?.kind === 'pin') setPopoverPinId(selected.id);
+  }
+  if (prevReviewActive !== reviewActive) {
+    setPrevReviewActive(reviewActive);
+    if (!reviewActive) {
+      setSelection(null);
+      setAdditionSel(null);
+      setDrawingRect(null);
+      setHover(null);
+      setPopoverPinId(null);
+    }
+  }
+  if (edits.length === 0 && selection !== null && selection.editId !== null) {
+    setSelection(null);
   }
   const selectedKey = selected !== null ? `${selected.kind}:${selected.id}` : '';
   if (selectedKey !== prevSelectedKey) {
@@ -1146,7 +1176,11 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     let cancelled = false;
     let found = false;
     const resolveSelection = (): void => {
-      if (cancelled || found) return;
+      // A retry landing mid-drag must never overwrite the active drag's
+      // selection with the drawer-resolved one.
+      if (cancelled || found || dragRef.current !== null || additionDragRef.current !== null) {
+        return;
+      }
       if (selected.kind === 'addition') {
         const addition = additions.find((a) => a.id === selected.id);
         if (addition === undefined || addition.route !== routePath) return;
@@ -1297,7 +1331,6 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
 
   if (!reviewActive) return null;
 
-  const routeEdits = edits.filter((edit) => edit.route === routePath);
   const routeAdditions = additions.filter((a) => a.route === routePath);
   const routePins = pins.filter((pin) => pin.route === routePath);
   const selEff = selection !== null ? effectiveRect(selection) : null;
@@ -1338,18 +1371,6 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       data-mode={mode}
       style={mode === 'use' ? { pointerEvents: 'none' } : undefined}
     >
-      {routeEdits.map((edit) => (
-        <div
-          key={edit.id}
-          className="bm-rev-outline-edit"
-          style={{
-            left: edit.after.x,
-            top: edit.after.y,
-            width: edit.after.width,
-            height: edit.after.height,
-          }}
-        />
-      ))}
       {routeAdditions.map((addition) => {
         const liveRect =
           additionSel !== null && additionSel.id === addition.id ? additionSel.rect : addition.rect;

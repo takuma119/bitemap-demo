@@ -182,6 +182,7 @@ interface DevReviewCore {
     options?: { pid?: number; agent?: string; session?: string | null },
   ): ListenerInfo;
   readListener(repoRoot: string, nowMs?: number): ListenerInfo | null;
+  isListenerOwnedByOther(repoRoot: string, pid?: number, nowMs?: number): ListenerInfo | null;
   clearListener(repoRoot: string, pid?: number | null): void;
   getPreviewDistDir(repoRoot: string, roundNum: number): string;
   hasPreviewBuild(repoRoot: string, roundNum: number): boolean;
@@ -741,6 +742,23 @@ describe('resolveSafeAssetPath', () => {
       /only \.png, \.json and \.md/,
     );
     expect(() => core.resolveSafeAssetPath(repo, '')).toThrow(/Unsafe/);
+  });
+
+  it('accepts Windows backslash relative paths', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, '.dev-review/rounds/round-1/before.png', 'png');
+    expect(core.resolveSafeAssetPath(repo, '.dev-review\\rounds\\round-1\\before.png')).toBe(
+      join(repo, '.dev-review', 'rounds', 'round-1', 'before.png'),
+    );
+    expect(core.resolveSafeAssetPath(repo, 'rounds\\round-1\\before.png')).toBe(
+      join(repo, '.dev-review', 'rounds', 'round-1', 'before.png'),
+    );
+  });
+
+  it('rejects Windows drive-letter absolute paths', () => {
+    const repo = makeRepo('main');
+    expect(() => core.resolveSafeAssetPath(repo, 'C:\\Windows\\system.ini')).toThrow(/absolute/);
+    expect(() => core.resolveSafeAssetPath(repo, 'C:/Windows/system.ini')).toThrow(/absolute/);
   });
 
   it('rejects symlink escapes out of .dev-review/rounds/', () => {
@@ -1792,6 +1810,83 @@ describe('listener presence', () => {
     writeFileIn(repo, '.dev-review/listener.json', 'garbage');
     core.clearListener(repo, 5555);
     expect(existsSync(listenerPathOf(repo))).toBe(false);
+  });
+
+  it('writeListenerHeartbeat resets startedAt when a new pid takes over', () => {
+    const repo = makeRepo('main');
+    const seededStartedAt = '2000-01-01T00:00:00.000Z';
+    const seededLastSeenAt = new Date(Date.now() - 1000).toISOString();
+    writeFileIn(
+      repo,
+      '.dev-review/listener.json',
+      JSON.stringify({
+        pid: 1111,
+        agent: 'old-agent',
+        session: null,
+        startedAt: seededStartedAt,
+        lastSeenAt: seededLastSeenAt,
+      }),
+    );
+
+    // The same pid refreshing keeps the original startedAt.
+    const refreshed = core.writeListenerHeartbeat(repo, { pid: 1111, agent: 'old-agent' });
+    expect(refreshed.startedAt).toBe(seededStartedAt);
+
+    // A new pid taking over gets a fresh startedAt instead of inheriting it.
+    const beforeTakeover = Date.now();
+    const takenOver = core.writeListenerHeartbeat(repo, { pid: 2222, agent: 'new-agent' });
+    expect(takenOver.pid).toBe(2222);
+    expect(takenOver.startedAt).not.toBe(seededStartedAt);
+    expect(Date.parse(takenOver.startedAt)).toBeGreaterThanOrEqual(beforeTakeover);
+    expect(takenOver.startedAt).toBe(takenOver.lastSeenAt);
+    expect(core.readListener(repo)?.startedAt).toBe(takenOver.startedAt);
+  });
+
+  it('isListenerOwnedByOther is null for the own pid and stale files, and returns a newer listener', () => {
+    const repo = makeRepo('main');
+    // No heartbeat file at all.
+    expect(core.isListenerOwnedByOther(repo, 1000)).toBeNull();
+
+    // Own pid: not owned by another listener.
+    core.writeListenerHeartbeat(repo, { pid: 1000, agent: 'agent-a' });
+    expect(core.isListenerOwnedByOther(repo, 1000)).toBeNull();
+
+    // A different pid sees this fresh listener as the owner.
+    const seenByOther = core.isListenerOwnedByOther(repo, 2000);
+    expect(seenByOther?.pid).toBe(1000);
+    expect(seenByOther?.agent).toBe('agent-a');
+
+    // A newer session takes over: the old pid now reports the other listener,
+    // while the new owner reports null for itself.
+    core.writeListenerHeartbeat(repo, { pid: 2000, agent: 'agent-b' });
+    const takenOver = core.isListenerOwnedByOther(repo, 1000);
+    expect(takenOver?.pid).toBe(2000);
+    expect(takenOver?.agent).toBe('agent-b');
+    expect(core.isListenerOwnedByOther(repo, 2000)).toBeNull();
+
+    // Once the heartbeat is stale (or past the stale horizon), nobody owns it.
+    const lastSeenMs = Date.parse(core.readListener(repo)?.lastSeenAt ?? '');
+    expect(
+      core.isListenerOwnedByOther(repo, 1000, lastSeenMs + core.LISTENER_STALE_MS),
+    ).not.toBeNull();
+    expect(
+      core.isListenerOwnedByOther(repo, 1000, lastSeenMs + core.LISTENER_STALE_MS + 1),
+    ).toBeNull();
+
+    const staleAt = new Date(Date.now() - core.LISTENER_STALE_MS - 1000).toISOString();
+    writeFileIn(
+      repo,
+      '.dev-review/listener.json',
+      JSON.stringify({
+        pid: 3000,
+        agent: 'ghost-agent',
+        session: null,
+        startedAt: staleAt,
+        lastSeenAt: staleAt,
+      }),
+    );
+    expect(core.isListenerOwnedByOther(repo, 1000)).toBeNull();
+    expect(core.isListenerOwnedByOther(repo, 3000)).toBeNull();
   });
 
   it('GET /__dev-review/state includes the live listener', async () => {

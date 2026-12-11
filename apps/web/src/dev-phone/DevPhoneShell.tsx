@@ -383,6 +383,12 @@ export function DevPhoneShell(): ReactElement {
   const pastRef = useRef<ReviewDraft[]>([]);
   const futureRef = useRef<ReviewDraft[]>([]);
   const lastSavedRef = useRef<string>(JSON.stringify(draft));
+  /** Bumped on every local draft mutation; a save only counts while current. */
+  const localDraftSeqRef = useRef(0);
+  /** True while local edits exist that no successful autosave confirmed. */
+  const hasUnsavedLocalRef = useRef(false);
+  /** Autosave POSTs currently in flight. */
+  const draftSaveInFlightRef = useRef(0);
   const fileTimerRef = useRef<number | null>(null);
   const [prevAgentLocked, setPrevAgentLocked] = useState(false);
 
@@ -712,12 +718,16 @@ export function DevPhoneShell(): ReactElement {
     const localJson = JSON.stringify(local);
     const serverJson = JSON.stringify(serverDraft);
     const roundChanged = serverDraft.round !== local.round;
+    // SSE echoes carry the on-disk draft, which lags local edits until the
+    // autosave POST lands: never overwrite unsaved or in-flight local work.
+    if (!roundChanged && (hasUnsavedLocalRef.current || draftSaveInFlightRef.current > 0)) return;
     if (!roundChanged && localJson !== lastSavedRef.current) return;
     if (localJson === serverJson) return;
     draftRef.current = serverDraft;
     lastSavedRef.current = serverJson;
     setDraft(serverDraft);
     if (roundChanged) {
+      hasUnsavedLocalRef.current = false;
       pastRef.current = [];
       futureRef.current = [];
       setCanUndo(false);
@@ -786,19 +796,35 @@ export function DevPhoneShell(): ReactElement {
   }, [applyBackendState]);
 
   // Debounced draft autosave (skips until the draft actually diverges).
+  // `lastSavedRef` only advances once the POST succeeds and no newer local
+  // edit landed meanwhile, so an SSE echo arriving mid-save cannot mistake
+  // the stale on-disk draft for the saved one and overwrite local work.
   useEffect(() => {
     const serialized = JSON.stringify(draft);
     if (serialized === lastSavedRef.current) return undefined;
     const timer = window.setTimeout(() => {
-      lastSavedRef.current = serialized;
+      const seq = localDraftSeqRef.current;
+      draftSaveInFlightRef.current += 1;
       fetch(REVIEW_DRAFT_URL, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: serialized,
-      }).catch(() => {
-        lastSavedRef.current = '';
-      });
+      })
+        .then(async (res) => {
+          if (!res.ok || localDraftSeqRef.current !== seq) return;
+          const raw: unknown = await res.json().catch(() => null);
+          const data =
+            raw !== null && typeof raw === 'object' ? (raw as { draft?: ReviewDraft }) : null;
+          lastSavedRef.current = JSON.stringify(data?.draft ?? draftRef.current);
+          hasUnsavedLocalRef.current = false;
+        })
+        .catch(() => {
+          lastSavedRef.current = '';
+        })
+        .finally(() => {
+          draftSaveInFlightRef.current = Math.max(0, draftSaveInFlightRef.current - 1);
+        });
     }, REVIEW_AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [draft]);
@@ -877,6 +903,16 @@ export function DevPhoneShell(): ReactElement {
     if (reviewState.status !== 'ready') return;
     if (reviewState.round > prevReadyRoundRef.current) {
       setManualLeftByRoute({});
+      setSelected(null);
+      const clean = emptyReviewDraft(reviewState.round);
+      draftRef.current = clean;
+      lastSavedRef.current = JSON.stringify(clean);
+      hasUnsavedLocalRef.current = false;
+      pastRef.current = [];
+      futureRef.current = [];
+      setCanUndo(false);
+      setCanRedo(false);
+      setDraft(clean);
     }
     prevReadyRoundRef.current = reviewState.round;
   }, [reviewState.status, reviewState.round]);
@@ -900,6 +936,8 @@ export function DevPhoneShell(): ReactElement {
     setCanRedo(false);
     const stamped: ReviewDraft = { ...next, updatedAt: new Date().toISOString() };
     draftRef.current = stamped;
+    localDraftSeqRef.current += 1;
+    hasUnsavedLocalRef.current = true;
     setDraft(stamped);
   }, []);
 
@@ -913,6 +951,8 @@ export function DevPhoneShell(): ReactElement {
     setCanUndo(pastRef.current.length > 0);
     setCanRedo(true);
     draftRef.current = prev;
+    localDraftSeqRef.current += 1;
+    hasUnsavedLocalRef.current = true;
     setDraft(prev);
   }, []);
 
@@ -926,6 +966,8 @@ export function DevPhoneShell(): ReactElement {
     setCanRedo(futureRef.current.length > 0);
     setCanUndo(true);
     draftRef.current = next;
+    localDraftSeqRef.current += 1;
+    hasUnsavedLocalRef.current = true;
     setDraft(next);
   }, []);
 
@@ -1026,6 +1068,8 @@ export function DevPhoneShell(): ReactElement {
       updatedAt: new Date().toISOString(),
     };
     draftRef.current = next;
+    localDraftSeqRef.current += 1;
+    hasUnsavedLocalRef.current = true;
     setDraft(next);
   }, []);
 
@@ -1207,6 +1251,30 @@ export function DevPhoneShell(): ReactElement {
         onUndo={undoReview}
         onRedo={redoReview}
       />
+      {reviewState.status === 'working' ? (
+        <div className="bm-devphone-working-scrim" role="status" aria-live="polite">
+          <div className="bm-devphone-working-card">
+            <div className="bm-devphone-working-orb" aria-hidden="true">
+              <span className="bm-devphone-working-ring" />
+              <span className="bm-devphone-working-core">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z"
+                    fill="currentColor"
+                  />
+                </svg>
+              </span>
+            </div>
+            <div className="bm-devphone-working-title">{t.agentWorking}</div>
+            {reviewState.agent ? (
+              <div className="bm-devphone-working-agent">{reviewState.agent}</div>
+            ) : null}
+            {reviewState.summary !== '' ? (
+              <p className="bm-devphone-working-summary">{reviewState.summary}</p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </>
   );
 

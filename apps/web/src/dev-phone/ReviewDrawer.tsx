@@ -90,23 +90,61 @@ async function responseErrorMessage(response: Response): Promise<string> {
   return `Request failed (${response.status})`;
 }
 
-/** POSTs JSON to a dev-review endpoint and returns the parsed body. */
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(await responseErrorMessage(response));
-  return (await response.json()) as T;
+/**
+ * POSTs JSON to a dev-review endpoint and returns the parsed body. Bounded by
+ * an {@link AbortController} timeout (default 15s) so a stalled or dropped
+ * connection can never leave the caller hanging (e.g. on "Sending...").
+ */
+async function postJson<T>(url: string, body: unknown, timeoutMs = 15_000): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(await responseErrorMessage(response));
+    return (await response.json()) as T;
+  } catch (caught) {
+    if (timedOut) throw new Error('Request timed out — please retry.', { cause: caught });
+    throw caught;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** GETs JSON from a dev-review endpoint and returns the parsed body. */
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error(await responseErrorMessage(response));
-  return (await response.json()) as T;
+/**
+ * GETs JSON from a dev-review endpoint and returns the parsed body. Bounded
+ * by an {@link AbortController} timeout (default 15s), like {@link postJson}.
+ */
+async function getJson<T>(url: string, timeoutMs = 15_000): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(await responseErrorMessage(response));
+    return (await response.json()) as T;
+  } catch (caught) {
+    if (timedOut) throw new Error('Request timed out — please retry.', { cause: caught });
+    throw caught;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Signed delta label, e.g. `+12` / `-8`. */
@@ -329,21 +367,39 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
       // busy for seconds. The cached asset loads in milliseconds.
       const screenshots: ScreenshotInput[] = await Promise.all(
         touchedRoutes.map(async (route) => {
-          const cachedPath = findCachedShotPath(rounds, git.branch, route, theme);
-          const before = cachedPath !== null ? await fetchAssetAsDataUrl(cachedPath) : null;
-          const annotated = await renderAnnotatedCanvas(before, {
+          const overlays = {
             edits: draft.edits,
             deletes: draft.deletes ?? [],
             pins: draft.pins,
             additions,
             route,
-          });
-          return {
-            route,
-            theme,
-            beforeDataUrl: before ?? annotated,
-            annotatedDataUrl: annotated,
           };
+          try {
+            const cachedPath = findCachedShotPath(rounds, git.branch, route, theme);
+            const before = cachedPath !== null ? await fetchAssetAsDataUrl(cachedPath) : null;
+            const annotated = await renderAnnotatedCanvas(before, overlays);
+            return {
+              route,
+              theme,
+              beforeDataUrl: before ?? annotated,
+              annotatedDataUrl: annotated,
+            };
+          } catch {
+            // Canvas/image capture failed for this route: fall back to the
+            // wireframe rendering, and failing that submit without a
+            // screenshot rather than aborting the whole feedback.
+            try {
+              const annotated = await renderAnnotatedCanvas(null, overlays);
+              return {
+                route,
+                theme,
+                beforeDataUrl: annotated,
+                annotatedDataUrl: annotated,
+              };
+            } catch {
+              return { route, theme, beforeDataUrl: null, annotatedDataUrl: null };
+            }
+          }
         }),
       );
       const result = await postJson<FeedbackResponse>('/__dev-review/feedback', {

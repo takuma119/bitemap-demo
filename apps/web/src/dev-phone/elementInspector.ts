@@ -25,6 +25,7 @@ const PREVIEW_MARKER = 'data-bm-rev-preview';
 /** CSS properties previews may touch, with their original-value stash attr. */
 const PREVIEW_PROPS: { css: string; attr: string }[] = [
   { css: 'transform', attr: 'data-bm-rev-orig-transform' },
+  { css: 'transition', attr: 'data-bm-rev-orig-transition' },
   { css: 'width', attr: 'data-bm-rev-orig-width' },
   { css: 'height', attr: 'data-bm-rev-orig-height' },
   { css: 'outline', attr: 'data-bm-rev-orig-outline' },
@@ -323,29 +324,52 @@ function markPreview(el: Element, cssProps: string[]): void {
   }
 }
 
+/** Restores one stashed preview property on `el` (no-op when unstashed). */
+function restorePreviewProp(el: Element, css: string, attr: string): void {
+  const orig = el.getAttribute(attr);
+  if (orig === null) return;
+  const style = (el as HTMLElement).style;
+  if (style !== undefined && style !== null) {
+    // Remove first: a preview may have set the property `!important`
+    // (transition/display), which a plain `setProperty` cannot override.
+    style.removeProperty(css);
+    if (orig !== '') style.setProperty(css, orig);
+  }
+  el.removeAttribute(attr);
+}
+
 /**
  * Applies a move/resize preview to the edit's target in `doc`:
- * `transform: translate(dx, dy)`, width/height when resized, and a dashed
- * blue outline. Original inline styles are stashed in `data-bm-rev-orig-*`
- * attributes so `clearAllPreviews` can restore them exactly. No-op when the
- * target is not in the document.
+ * `transform: translate(dx, dy)` and width/height when resized.
+ * Transitions are disabled (`transition: none !important`)
+ * so drags track the pointer 1:1 with no lag or rubber-banding. A zero
+ * resize delta restores any previously previewed width/height. Original
+ * inline styles are stashed in `data-bm-rev-orig-*` attributes so
+ * `clearAllPreviews` can restore them exactly. When `directEl` is given
+ * and still connected (an active drag), it is used directly instead of
+ * re-resolving the identity on every frame. No-op when the target is
+ * not in the document.
  */
-export function applyEditPreview(doc: Document, edit: LayoutEdit): void {
-  const el = findElementByIdentity(doc, edit.target);
+export function applyEditPreview(doc: Document, edit: LayoutEdit, directEl?: Element | null): void {
+  const el = directEl && directEl.isConnected ? directEl : findElementByIdentity(doc, edit.target);
   if (el === null) return;
   const style = (el as HTMLElement).style;
   if (style === undefined || style === null) return;
-  markPreview(el, ['transform', 'outline']);
+  markPreview(el, ['transform', 'transition']);
+  style.setProperty('transition', 'none', 'important');
   style.setProperty('transform', `translate(${edit.dx}px, ${edit.dy}px)`);
   if (edit.dw !== 0) {
     markPreview(el, ['width']);
     style.setProperty('width', `${Math.max(0, edit.before.width + edit.dw)}px`);
+  } else {
+    restorePreviewProp(el, 'width', 'data-bm-rev-orig-width');
   }
   if (edit.dh !== 0) {
     markPreview(el, ['height']);
     style.setProperty('height', `${Math.max(0, edit.before.height + edit.dh)}px`);
+  } else {
+    restorePreviewProp(el, 'height', 'data-bm-rev-orig-height');
   }
-  style.setProperty('outline', '1.5px dashed #2f6fed');
 }
 
 /**
@@ -366,6 +390,17 @@ export function applyDeletePreview(doc: Document, del: DeleteMark): void {
 }
 
 /**
+ * Restores one preview-touched element to its original inline styles and
+ * removes its stash/marker attributes. Safe on unmarked elements.
+ */
+export function clearElementPreview(el: Element): void {
+  for (const { css, attr } of PREVIEW_PROPS) {
+    restorePreviewProp(el, css, attr);
+  }
+  el.removeAttribute(PREVIEW_MARKER);
+}
+
+/**
  * Restores every preview-touched element in `doc` to its original inline
  * styles and removes the stash/marker attributes. Safe to call repeatedly.
  */
@@ -377,20 +412,41 @@ export function clearAllPreviews(doc: Document): void {
     return;
   }
   for (const el of Array.from(marked)) {
-    const style = (el as HTMLElement).style;
-    for (const { css, attr } of PREVIEW_PROPS) {
-      const orig = el.getAttribute(attr);
-      if (orig === null) continue;
-      if (style !== undefined && style !== null) {
-        // Remove first: a preview may have set the property `!important`
-        // (delete sets `display: none !important`), which a plain
-        // `setProperty` without priority cannot override.
-        style.removeProperty(css);
-        if (orig !== '') style.setProperty(css, orig);
-      }
-      el.removeAttribute(attr);
+    clearElementPreview(el);
+  }
+}
+
+/**
+ * Reconciles previews in `doc` with the active `edits`/`deletes` (already
+ * filtered to the current route by the caller) WITHOUT clearing elements
+ * that stay previewed: only stale marks (removed/reset edits or deletes)
+ * are restored, and active targets are updated in place. A just-dropped
+ * drag therefore stays locked at its position instead of teleporting back
+ * to the origin and jumping back. Safe to call repeatedly.
+ */
+export function reconcilePreviews(doc: Document, edits: LayoutEdit[], deletes: DeleteMark[]): void {
+  const active = new Set<Element>();
+  for (const edit of edits) {
+    const el = findElementByIdentity(doc, edit.target);
+    if (el !== null) active.add(el);
+  }
+  for (const del of deletes) {
+    const el = findElementByIdentity(doc, del.target);
+    if (el !== null) active.add(el);
+  }
+  try {
+    const marked = doc.querySelectorAll(`[${PREVIEW_MARKER}]`);
+    for (const el of Array.from(marked)) {
+      if (!active.has(el)) clearElementPreview(el);
     }
-    el.removeAttribute(PREVIEW_MARKER);
+  } catch {
+    // Static selector cannot fail in practice; applying below still runs.
+  }
+  for (const edit of edits) {
+    applyEditPreview(doc, edit);
+  }
+  for (const del of deletes) {
+    applyDeletePreview(doc, del);
   }
 }
 
@@ -513,15 +569,28 @@ function drawWireframeBackdrop(
   }
 }
 
-/** Loads an image from a data URL; resolves null on any failure. */
+/**
+ * Loads an image from a data URL; resolves null on any failure. Bounded by a
+ * 3000ms timeout so a stalled or malformed decode can never hang
+ * `renderAnnotatedCanvas` (and with it feedback submission).
+ */
 function loadImage(dataUrl: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
+      timer = setTimeout(() => resolve(null), 3000);
+      img.onload = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(img);
+      };
+      img.onerror = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        resolve(null);
+      };
       img.src = dataUrl;
     } catch {
+      if (timer !== undefined) clearTimeout(timer);
       resolve(null);
     }
   });

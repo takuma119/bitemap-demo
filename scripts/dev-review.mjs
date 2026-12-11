@@ -10,13 +10,14 @@
  */
 import { existsSync, readFileSync, watch } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import {
   buildAgentPrompt,
   clearListener,
   getGitInfo,
   getReviewDir,
+  isListenerOwnedByOther,
   readRounds,
   readState,
   readyRound,
@@ -44,6 +45,35 @@ Commands:
   help                                      Show this help
 
 State lives in .dev-review/ (gitignored). Run from the repo root.`;
+
+/**
+ * Whether `argv1` (typically `process.argv[1]`, the entry script path)
+ * refers to the module at `metaUrl` (`import.meta.url`). Windows-safe:
+ * on `win32` the comparison is case-insensitive (drive-letter casing can
+ * differ between argv and the file URL) and backslash-normalized, so
+ * `pnpm review` never silently no-ops there.
+ */
+export function isDirectEntry(metaUrl, argv1 = process.argv[1], platform = process.platform) {
+  if (!argv1) return false;
+  let selfPath;
+  try {
+    selfPath = fileURLToPath(metaUrl);
+  } catch {
+    return false;
+  }
+  if (platform === 'win32') {
+    const normalize = (value) =>
+      String(value)
+        .replace(/\\/g, '/')
+        .replace(/^\/(?=[a-zA-Z]:\/)/, '')
+        .toLowerCase();
+    const entryRaw = String(argv1);
+    const isWindowsAbsolute = /^[a-zA-Z]:[\\/]/.test(entryRaw) || entryRaw.startsWith('\\\\');
+    const entryPath = isWindowsAbsolute ? entryRaw : path.resolve(entryRaw);
+    return normalize(entryPath) === normalize(selfPath);
+  }
+  return path.resolve(String(argv1)) === selfPath;
+}
 
 function repoRoot() {
   const override = process.env.DEV_REVIEW_ROOT?.trim();
@@ -145,8 +175,18 @@ async function cmdWait(root, flags) {
       // Presence is best-effort; waiting continues without it.
     }
   };
+  // Claim listener.json for this session immediately.
   heartbeat();
-  const heartbeatTimer = setInterval(heartbeat, 2000);
+  const heartbeatTimer = setInterval(() => {
+    const other = isListenerOwnedByOther(root, process.pid);
+    if (other !== null) {
+      // A newer session took over: stop heartbeating and never overwrite its
+      // file. The wait loop's own check prints the message and exits cleanly.
+      clearInterval(heartbeatTimer);
+      return;
+    }
+    heartbeat();
+  }, 2000);
   heartbeatTimer.unref?.();
 
   const clearListenerQuietly = () => {
@@ -165,6 +205,11 @@ async function cmdWait(root, flags) {
 
   try {
     for (;;) {
+      const other = isListenerOwnedByOther(root, process.pid);
+      if (other !== null) {
+        console.log(`Listener superseded by pid ${other.pid} (${other.agent}). Exiting.`);
+        return 0;
+      }
       const state = readState(root);
       const isTerminal = state.status === 'changes_requested' || state.status === 'approved';
       const isNewUpdate =
@@ -378,8 +423,7 @@ async function main(argv) {
   }
 }
 
-const isMain =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = isDirectEntry(import.meta.url);
 if (isMain) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),

@@ -9,13 +9,58 @@ import * as dev from './dev.mjs';
 const taipei4pmMs = (dev as unknown as { taipei4pmMs: (referenceNowMs?: number) => number })
   .taipei4pmMs;
 const { buildDevEnv, expandHome, resolveDevDbPath } = dev;
+// dev.d.mts does not declare isDirectEntry yet, so bind it the same way.
+const isDirectEntry = (
+  dev as unknown as {
+    isDirectEntry: (metaUrl: string, argv1?: string, platform?: string) => boolean;
+  }
+).isDirectEntry;
 
 const HOME = '/home/dev';
+
+describe('isDirectEntry', () => {
+  it('matches case-insensitively on win32 across drive-letter casing', () => {
+    expect(
+      isDirectEntry('file:///C:/repo/scripts/dev.mjs', 'c:\\repo\\scripts\\dev.mjs', 'win32'),
+    ).toBe(true);
+    expect(
+      isDirectEntry('file:///c:/repo/scripts/dev.mjs', 'C:\\Repo\\Scripts\\Dev.mjs', 'win32'),
+    ).toBe(true);
+  });
+
+  it('does not match a different file on win32', () => {
+    expect(
+      isDirectEntry('file:///C:/repo/scripts/dev.mjs', 'c:\\repo\\scripts\\other.mjs', 'win32'),
+    ).toBe(false);
+  });
+
+  it('matches case-sensitively on linux', () => {
+    expect(isDirectEntry('file:///repo/scripts/dev.mjs', '/repo/scripts/dev.mjs', 'linux')).toBe(
+      true,
+    );
+    expect(isDirectEntry('file:///repo/Scripts/Dev.mjs', '/repo/scripts/dev.mjs', 'linux')).toBe(
+      false,
+    );
+    expect(
+      isDirectEntry('file:///C:/repo/scripts/dev.mjs', 'c:\\repo\\scripts\\dev.mjs', 'linux'),
+    ).toBe(false);
+  });
+
+  it('returns false without an argv entry', () => {
+    expect(isDirectEntry('file:///repo/scripts/dev.mjs', undefined, 'win32')).toBe(false);
+    expect(isDirectEntry('file:///repo/scripts/dev.mjs', undefined, 'linux')).toBe(false);
+  });
+});
 
 describe('expandHome', () => {
   it('expands a bare ~ and a ~/ prefix against the injected home', () => {
     expect(expandHome('~', HOME)).toBe(HOME);
     expect(expandHome('~/.bitemap-data', HOME)).toBe(join(HOME, '.bitemap-data'));
+  });
+
+  it('expands a backslash (Windows) ~\\ prefix against the injected home', () => {
+    expect(expandHome('~\\.bitemap-data', HOME)).toBe(join(HOME, '.bitemap-data'));
+    expect(expandHome('~\\custom', HOME)).toBe(join(HOME, 'custom'));
   });
 
   it('leaves absolute and relative paths untouched', () => {

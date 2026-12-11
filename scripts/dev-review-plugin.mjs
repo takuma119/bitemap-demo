@@ -68,6 +68,21 @@ const STATE_POLL_MS = 1000;
 const FILE_ACTIVITY_DEBOUNCE_MS = 300;
 const SSE_HEARTBEAT_MS = 15000;
 
+/**
+ * Whether `child` is `parent` itself or lives under it. Compares
+ * case-insensitively on Windows so drive-letter casing differences
+ * (`C:\` vs `c:\`) never cause false traversal rejections.
+ */
+function isPathInside(child, parent) {
+  const isWindows = process.platform === 'win32';
+  const normalizedChild = isWindows ? String(child).toLowerCase() : String(child);
+  const normalizedParent = isWindows ? String(parent).toLowerCase() : String(parent);
+  const prefix = normalizedParent.endsWith(path.sep)
+    ? normalizedParent
+    : normalizedParent + path.sep;
+  return normalizedChild === normalizedParent || normalizedChild.startsWith(prefix);
+}
+
 let playwrightPromise = null;
 
 /**
@@ -178,18 +193,29 @@ async function captureScreenshot(repoRoot, webPort, route, theme, cookieHeader =
     }
   })();
   work.catch(() => {});
+  let timeoutId;
   try {
     return await Promise.race([
       work,
       new Promise((_resolve, reject) => {
-        setTimeout(() => {
+        timeoutId = setTimeout(() => {
           expired = true;
           reject(new Error(`Screenshot timed out after ${SCREENSHOT_TIMEOUT_MS}ms.`));
         }, SCREENSHOT_TIMEOUT_MS);
       }),
     ]);
   } finally {
-    if (browser) await browser.close().catch(() => {});
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    if (browser) {
+      const closing = browser.close().catch(() => {});
+      let closeTimer;
+      const bound = new Promise((resolve) => {
+        closeTimer = setTimeout(resolve, 3000);
+        closeTimer.unref?.();
+      });
+      await Promise.race([closing, bound]);
+      clearTimeout(closeTimer);
+    }
   }
 }
 
@@ -460,7 +486,12 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         new Promise((resolve, reject) => {
           let child;
           try {
-            child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+            child = spawn(command, args, {
+              cwd,
+              stdio: ['ignore', 'pipe', 'pipe'],
+              shell: command === 'npx' ? process.platform === 'win32' : false,
+              windowsHide: true,
+            });
           } catch (error) {
             reject(error);
             return;
@@ -509,18 +540,22 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         const baseArg = sha
           ? `/__dev-review/preview/sha/${sha}/`
           : `/__dev-review/preview/v${roundNum}/`;
+        const viteJs = path.join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js');
         const localViteBin = path.join(root, 'apps', 'web', 'node_modules', '.bin', 'vite');
-        const hasLocalVite = existsSync(localViteBin);
-        const viteCommand = hasLocalVite ? localViteBin : 'npx';
-        const buildArgs = [
-          ...(hasLocalVite ? [] : ['vite']),
-          'build',
-          '--base',
-          baseArg,
-          '--outDir',
-          outDir,
-          '--emptyOutDir',
-        ];
+        let viteCommand;
+        let buildArgs;
+        if (existsSync(viteJs)) {
+          // Run Node directly on Vite's JS entrypoint: identical on Linux,
+          // macOS, and Windows with no `.cmd` shim or shell needed.
+          viteCommand = process.execPath;
+          buildArgs = [viteJs, 'build', '--base', baseArg, '--outDir', outDir, '--emptyOutDir'];
+        } else if (existsSync(localViteBin)) {
+          viteCommand = localViteBin;
+          buildArgs = ['build', '--base', baseArg, '--outDir', outDir, '--emptyOutDir'];
+        } else {
+          viteCommand = 'npx';
+          buildArgs = ['vite', 'build', '--base', baseArg, '--outDir', outDir, '--emptyOutDir'];
+        }
         if (sha === null || sha === headSha) {
           await spawnPreviewBuild(viteCommand, buildArgs, path.join(root, 'apps', 'web'));
           return;
@@ -529,12 +564,13 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         try {
           execFileSync('git', ['worktree', 'add', '--detach', worktreeDir, commitSha], {
             cwd: root,
+            windowsHide: true,
           });
           const linkNodeModules = (source, target) => {
             try {
               if (!existsSync(source) || existsSync(target)) return;
               mkdirSync(path.dirname(target), { recursive: true });
-              symlinkSync(source, target, 'dir');
+              symlinkSync(source, target, process.platform === 'win32' ? 'junction' : 'dir');
             } catch {
               // Best effort: the build fails loudly if modules are missing.
             }
@@ -552,7 +588,10 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         } finally {
           let removed = false;
           try {
-            execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: root });
+            execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], {
+              cwd: root,
+              windowsHide: true,
+            });
             removed = true;
           } catch {
             // Fall through to the rmSync fallback below.
@@ -689,7 +728,16 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
       let lastSignature = stateFileSignature();
       const broadcastStateIfChanged = (force = false) => {
         if (serverClosed) return;
-        const signature = stateFileSignature();
+        // statSync inside stateFileSignature already tolerates missing
+        // files; this guard also survives Windows EBUSY/EPERM from a
+        // concurrently heartbeating `pnpm review wait` (listener.json
+        // changes every 2s) so the 1s poll never crashes the dev server.
+        let signature;
+        try {
+          signature = stateFileSignature();
+        } catch {
+          return;
+        }
         if (!force && signature === lastSignature) return;
         lastSignature = signature;
         try {
@@ -733,7 +781,18 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
       let fileTimer = null;
       let pendingFile = null;
       const onFileChange = (file) => {
-        const rel = path.relative(root, file).split(path.sep).join('/');
+        const resolvedRoot = path.resolve(root);
+        const resolvedFile = path.resolve(file);
+        let rel = path.relative(resolvedRoot, resolvedFile).replace(/\\/g, '/');
+        if (process.platform === 'win32' && (rel === '..' || rel.startsWith('../'))) {
+          // Drive-letter casing can make path.relative escape the root on
+          // Windows; fall back to a case-insensitive prefix strip.
+          const rootNorm = resolvedRoot.replace(/\\/g, '/').toLowerCase();
+          const fileNorm = resolvedFile.replace(/\\/g, '/').toLowerCase();
+          if (fileNorm.startsWith(`${rootNorm}/`)) {
+            rel = fileNorm.slice(rootNorm.length + 1);
+          }
+        }
         if (!rel.startsWith('apps/web/src/')) return;
         if (rel.startsWith('apps/web/src/dev-phone/') || rel.includes('/dev-phone/')) return;
         pendingFile = rel;
@@ -1189,9 +1248,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               const resolvedDist = path.resolve(distDir);
               const candidate =
                 segments.length > 0 ? path.resolve(resolvedDist, ...segments) : resolvedDist;
-              const traversal =
-                segments.includes('..') ||
-                (candidate !== resolvedDist && !candidate.startsWith(resolvedDist + path.sep));
+              const traversal = segments.includes('..') || !isPathInside(candidate, resolvedDist);
               if (traversal) {
                 sendJson(res, 404, { ok: false, error: 'Preview asset not found.' });
                 return;
@@ -1206,10 +1263,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
                 } catch {
                   realCandidate = null;
                 }
-                if (
-                  realCandidate === null ||
-                  (realCandidate !== realDist && !realCandidate.startsWith(realDist + path.sep))
-                ) {
+                if (realCandidate === null || !isPathInside(realCandidate, realDist)) {
                   sendJson(res, 404, { ok: false, error: 'Preview asset not found.' });
                   return;
                 }

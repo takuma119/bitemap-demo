@@ -195,7 +195,9 @@ describe('previews', () => {
     applyEditPreview(document, editFor(node));
     expect(node.style.transform).toBe('translate(12px, -8px)');
     expect(node.style.width).toBe('210px');
-    expect(node.style.outline).toContain('rgb(47, 111, 237)');
+    expect(node.style.outline).toBe('');
+    expect(node.style.transition).toBe('none');
+    expect(node.style.getPropertyPriority('transition')).toBe('important');
     expect(node.getAttribute('data-bm-rev-orig-transform')).toBe('scale(1)');
     expect(node.getAttribute('data-bm-rev-preview')).toBe('1');
 
@@ -203,6 +205,8 @@ describe('previews', () => {
     expect(node.style.transform).toBe('scale(1)');
     expect(node.style.width).toBe('');
     expect(node.style.outline).toBe('');
+    expect(node.style.transition).toBe('');
+    expect(node.style.getPropertyPriority('transition')).toBe('');
     expect(node.getAttribute('data-bm-rev-orig-transform')).toBeNull();
     expect(node.getAttribute('data-bm-rev-preview')).toBeNull();
   });

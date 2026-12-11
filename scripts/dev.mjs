@@ -16,7 +16,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 /** Default data directory when DATA_DIR is unset (mirrors the server). */
 const DEFAULT_DATA_DIR = '~/.bitemap-data';
@@ -47,7 +47,7 @@ export function taipei4pmMs(referenceNowMs = Date.now()) {
 /** Expands a leading `~` against an explicit home directory (pure). */
 export function expandHome(path, homeDir = homedir()) {
   if (path === '~') return homeDir;
-  if (path.startsWith('~/')) return join(homeDir, path.slice(2));
+  if (path.startsWith('~/') || path.startsWith('~\\')) return join(homeDir, path.slice(2));
   return path;
 }
 
@@ -96,13 +96,46 @@ export function buildDevEnv(env = process.env, referenceNowMs = Date.now()) {
   return out;
 }
 
+/**
+ * Whether `argv1` (typically `process.argv[1]`, the entry script path)
+ * refers to the module at `metaUrl` (`import.meta.url`). Windows-safe:
+ * on `win32` the comparison is case-insensitive (drive-letter casing can
+ * differ between argv and the file URL) and backslash-normalized, so
+ * `pnpm dev` never silently no-ops there. (Pure.)
+ */
+export function isDirectEntry(metaUrl, argv1 = process.argv[1], platform = process.platform) {
+  if (!argv1) return false;
+  let selfPath;
+  try {
+    selfPath = fileURLToPath(metaUrl);
+  } catch {
+    return false;
+  }
+  if (platform === 'win32') {
+    const normalize = (value) =>
+      String(value)
+        .replace(/\\/g, '/')
+        .replace(/^\/(?=[a-zA-Z]:\/)/, '')
+        .toLowerCase();
+    const entryRaw = String(argv1);
+    const isWindowsAbsolute = /^[a-zA-Z]:[\\/]/.test(entryRaw) || entryRaw.startsWith('\\\\');
+    const entryPath = isWindowsAbsolute ? entryRaw : resolve(entryRaw);
+    return normalize(entryPath) === normalize(selfPath);
+  }
+  return resolve(String(argv1)) === selfPath;
+}
+
 function main() {
   const childEnv = buildDevEnv(process.env);
   const dbPath = resolveDevDbPath(process.env, homedir());
 
   if (!existsSync(dbPath)) {
     console.log(`[dev] Local database not found at ${dbPath} — running pnpm setup...`);
-    const setup = spawnSync('pnpm', ['setup'], { stdio: 'inherit', env: childEnv });
+    const setup = spawnSync('pnpm', ['setup'], {
+      stdio: 'inherit',
+      env: childEnv,
+      shell: process.platform === 'win32',
+    });
     if (setup.error) {
       console.error(`[dev] pnpm setup failed to start: ${setup.error.message}`);
       process.exit(1);
@@ -122,6 +155,7 @@ function main() {
   const child = spawn('pnpm', ['--parallel', '-r', '--filter', './apps/*', 'dev'], {
     stdio: 'inherit',
     env: childEnv,
+    shell: process.platform === 'win32',
   });
   const forward = (signal) => () => {
     if (!child.killed) child.kill(signal);
@@ -137,8 +171,7 @@ function main() {
   });
 }
 
-const isMain =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = isDirectEntry(import.meta.url);
 if (isMain) {
   main();
 }

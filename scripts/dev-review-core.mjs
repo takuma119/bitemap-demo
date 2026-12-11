@@ -275,6 +275,7 @@ function gitOut(repoRoot, args) {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     }).trim();
   } catch {
     return null;
@@ -288,6 +289,7 @@ function git(repoRoot, args) {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     }).trim();
   } catch (error) {
     const stderr = error?.stderr ? String(error.stderr).trim() : '';
@@ -303,6 +305,7 @@ function gitStatus(repoRoot, args) {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     return 0;
   } catch (error) {
@@ -330,7 +333,7 @@ export function getGitInfo(repoRoot) {
     isClean = true;
   } else if (porcelain !== '') {
     isClean = porcelain
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.trim() !== '')
       .every((line) => {
         const filePath = line.slice(3).split(' -> ').pop() ?? '';
@@ -354,13 +357,58 @@ function readJsonFile(filePath, fallback) {
   }
 }
 
+const REPLACE_RETRY_DELAYS_MS = [15, 25, 35, 50];
+const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      // Busy wait fallback when Atomics.wait is unavailable.
+    }
+  }
+}
+
+/**
+ * Renames `tmpPath` over `filePath`, retrying transient Windows lock errors
+ * (`EPERM`/`EACCES`/`EBUSY` from watchers, Vite polling, or Defender holding
+ * a handle) up to 5 times with a brief pause. Falls back to a direct write
+ * of `content` so a locked target never loses the update.
+ */
+function replaceFileSync(tmpPath, filePath, content) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      renameSync(tmpPath, filePath);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
+      if (attempt < 4) sleepSync(REPLACE_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+  if (lastError && TRANSIENT_RENAME_CODES.has(lastError.code)) {
+    writeFileSync(filePath, content, 'utf8');
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Best effort: the direct write already landed the content.
+    }
+    return;
+  }
+  throw lastError;
+}
+
 /** Atomic JSON write: temp file in the same directory, then rename. */
 function writeJsonAtomic(filePath, data) {
   mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  const content = `${JSON.stringify(data, null, 2)}\n`;
   try {
-    writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-    renameSync(tmpPath, filePath);
+    writeFileSync(tmpPath, content, 'utf8');
+    replaceFileSync(tmpPath, filePath, content);
   } catch (error) {
     try {
       unlinkSync(tmpPath);
@@ -376,7 +424,7 @@ function writeTextAtomic(filePath, text) {
   const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   try {
     writeFileSync(tmpPath, text, 'utf8');
-    renameSync(tmpPath, filePath);
+    replaceFileSync(tmpPath, filePath, text);
   } catch (error) {
     try {
       unlinkSync(tmpPath);
@@ -566,12 +614,16 @@ export function writeListenerHeartbeat(repoRoot, { pid, agent, session } = {}) {
   const filePath = listenerPath(repoRoot);
   const existing = readJsonFile(filePath, null);
   const now = nowIso();
+  const targetPid = pid ?? process.pid;
   const record = {
-    pid: pid ?? process.pid,
+    pid: targetPid,
     agent: agent || 'ai-agent',
     session: session ?? null,
     startedAt:
-      isPlainObject(existing) && typeof existing.startedAt === 'string' && existing.startedAt !== ''
+      isPlainObject(existing) &&
+      existing.pid === targetPid &&
+      typeof existing.startedAt === 'string' &&
+      existing.startedAt !== ''
         ? existing.startedAt
         : now,
     lastSeenAt: now,
@@ -603,6 +655,16 @@ export function readListener(repoRoot, nowMs = Date.now()) {
 }
 
 /**
+ * Returns the fresh listener when it belongs to a different pid (a newer
+ * agent session has taken over the reviewer UI), otherwise `null` (own
+ * heartbeat, no heartbeat, or a stale one).
+ */
+export function isListenerOwnedByOther(repoRoot, pid = process.pid, nowMs = Date.now()) {
+  const listener = readListener(repoRoot, nowMs);
+  return listener !== null && listener.pid !== pid ? listener : null;
+}
+
+/**
  * Removes `.dev-review/listener.json`. When `pid` is given, a fresh file
  * owned by a different pid is kept; an unreadable or stale file is always
  * removed. Passing `null` forces removal.
@@ -619,9 +681,16 @@ export function clearListener(repoRoot, pid = process.pid) {
     }
   }
   try {
-    rmSync(filePath, { force: true });
-  } catch {
-    // Best effort: a leftover stale heartbeat is ignored by readers.
+    unlinkSync(filePath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    // Windows may hold the file open (watchers, concurrent readers):
+    // EPERM/EBUSY during exit cleanup must never crash the caller.
+    try {
+      rmSync(filePath, { force: true });
+    } catch {
+      // Best effort: a leftover stale heartbeat is ignored by readers.
+    }
   }
 }
 
@@ -647,7 +716,7 @@ function computeDiff(repoRoot, fromSha, toSha) {
   const names = gitOut(repoRoot, ['diff', '--name-only', fromSha, toSha]) ?? '';
   return {
     diffStat,
-    filesChanged: names.split('\n').filter((line) => line.trim() !== ''),
+    filesChanged: names.split(/\r?\n/).filter((line) => line.trim() !== ''),
   };
 }
 
@@ -859,7 +928,7 @@ export function readyRound(repoRoot, { summary = '', agent = null, noCommit = fa
   if (noCommit) {
     const porcelain = gitOut(repoRoot, ['status', '--porcelain', '--untracked-files=all']) ?? '';
     changedForWarning = porcelain
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.trim() !== '')
       .map((line) => (line.slice(3).split(' -> ').pop() ?? '').trim())
       .filter((file) => file !== '' && file !== '.dev-review' && !file.startsWith('.dev-review/'));
@@ -1240,7 +1309,7 @@ function uniquePngPath(dirPath, baseName, taken) {
 }
 
 function toRepoPosixPath(repoRoot, absolutePath) {
-  return path.relative(repoRoot, absolutePath).split(path.sep).join('/');
+  return path.relative(repoRoot, absolutePath).split(path.sep).join('/').replace(/\\/g, '/');
 }
 
 /**
@@ -1277,7 +1346,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       writeFileSync(filePath, beforeBytes);
       beforePath = toRepoPosixPath(repoRoot, filePath);
     } else if (typeof shot.beforePath === 'string' && shot.beforePath !== '') {
-      beforePath = shot.beforePath.split(path.sep).join('/');
+      beforePath = shot.beforePath.split(path.sep).join('/').replace(/\\/g, '/');
     }
 
     const annotatedBytes = decodePngDataUrl(shot.annotatedDataUrl ?? shot.annotated);
@@ -1286,7 +1355,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       writeFileSync(filePath, annotatedBytes);
       annotatedPath = toRepoPosixPath(repoRoot, filePath);
     } else if (typeof shot.annotatedPath === 'string' && shot.annotatedPath !== '') {
-      annotatedPath = shot.annotatedPath.split(path.sep).join('/');
+      annotatedPath = shot.annotatedPath.split(path.sep).join('/').replace(/\\/g, '/');
     }
 
     if (beforePath !== null || annotatedPath !== null) {
@@ -1676,14 +1745,14 @@ export function revertToRound(repoRoot, targetRound) {
   const preRevertHead = gitInfo.headSha;
 
   const trackedNow = (gitOut(repoRoot, ['ls-files']) ?? '')
-    .split('\n')
+    .split(/\r?\n/)
     .filter(
       (line) =>
         line.trim() !== '' && line !== REVIEW_DIR_NAME && !line.startsWith(`${REVIEW_DIR_NAME}/`),
     );
   const targetFiles = new Set(
     (gitOut(repoRoot, ['ls-tree', '-r', '--name-only', targetSha]) ?? '')
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.trim() !== ''),
   );
   for (const file of trackedNow) {
@@ -1760,7 +1829,7 @@ export function getRoundDiff(repoRoot, roundNum) {
   let diffText = '';
   if (record.parentSha && record.commitSha && record.parentSha !== record.commitSha) {
     const patch = gitOut(repoRoot, ['diff', record.parentSha, record.commitSha]) ?? '';
-    diffText = patch.split('\n').slice(0, MAX_DIFF_LINES).join('\n');
+    diffText = patch.split(/\r?\n/).slice(0, MAX_DIFF_LINES).join('\n');
   }
   return {
     round: record.round,
@@ -1784,10 +1853,15 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
   if (typeof relPath !== 'string' || relPath.trim() === '') {
     throw new Error('Unsafe review asset path: path is empty.');
   }
-  if (path.isAbsolute(relPath) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(relPath)) {
+  if (
+    path.isAbsolute(relPath) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(relPath) ||
+    /^[a-zA-Z]:[\\/]/.test(relPath) ||
+    relPath.startsWith('\\\\')
+  ) {
     throw new Error(`Unsafe review asset path: absolute paths are not allowed (${relPath}).`);
   }
-  const normalized = relPath.split(path.sep).join('/');
+  const normalized = relPath.split(path.sep).join('/').replace(/\\/g, '/');
   const segments = normalized.split('/').filter((segment) => segment !== '' && segment !== '.');
   if (segments.includes('..')) {
     throw new Error(
@@ -1816,14 +1890,26 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
 
   const root = path.resolve(roundsRoot(repoRoot));
   const resolved = path.resolve(root, ...subSegments);
-  if (resolved === root || !resolved.startsWith(root + path.sep)) {
+  const isWindows = process.platform === 'win32';
+  const normalizeForCompare = (value) => (isWindows ? value.toLowerCase() : value);
+  const normalizedRoot = normalizeForCompare(root);
+  const normalizedResolved = normalizeForCompare(resolved);
+  if (
+    normalizedResolved === normalizedRoot ||
+    !normalizedResolved.startsWith(normalizedRoot + path.sep)
+  ) {
     throw new Error(`Unsafe review asset path: path escapes .dev-review/rounds/ (${relPath}).`);
   }
 
   if (existsSync(resolved)) {
     const realRoot = existsSync(root) ? realpathSync(root) : root;
     const realTarget = realpathSync(resolved);
-    if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+    const normalizedRealRoot = normalizeForCompare(realRoot);
+    const normalizedRealTarget = normalizeForCompare(realTarget);
+    if (
+      normalizedRealTarget !== normalizedRealRoot &&
+      !normalizedRealTarget.startsWith(normalizedRealRoot + path.sep)
+    ) {
       throw new Error(
         `Unsafe review asset path: symlink escapes .dev-review/rounds/ (${relPath}).`,
       );
