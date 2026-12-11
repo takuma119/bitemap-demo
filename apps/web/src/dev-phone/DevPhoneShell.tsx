@@ -25,6 +25,7 @@ import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewT
 import type {
   AddedShape,
   BasicShapeKind,
+  CapturingInfo,
   DeleteMark,
   GitInfo,
   LayoutEdit,
@@ -131,9 +132,16 @@ function formatShortTime(iso: string): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/** True when a version has a captured screenshot for this exact route. */
+function hasRouteShot(round: RoundRecord, route: string): boolean {
+  return (round.screenshots ?? []).some(
+    (s) => s.route === route && Boolean(s.beforePath ?? s.annotatedPath),
+  );
+}
+
 /**
  * Best screenshot for the left (previous) phone: exact route+theme, then
- * route only, then any shot with a path. Fallbacks carry a small badge.
+ * route only (with a theme badge). Never falls back to another route.
  */
 function pickLeftShot(
   round: RoundRecord,
@@ -147,11 +155,7 @@ function pickLeftShot(
   if (exact !== undefined) return { path: pathOf(exact), badge: null };
   const byRoute = shots.find((s) => s.route === route && pathOf(s) !== null);
   if (byRoute !== undefined) {
-    return { path: pathOf(byRoute), badge: `Showing ${byRoute.route} (${byRoute.theme ?? '?'})` };
-  }
-  const any = shots.find((s) => pathOf(s) !== null);
-  if (any !== undefined) {
-    return { path: pathOf(any), badge: `Showing ${any.route} (${any.theme ?? '?'})` };
+    return { path: pathOf(byRoute), badge: `${byRoute.theme ?? '?'} theme` };
   }
   return { path: null, badge: null };
 }
@@ -270,8 +274,10 @@ export function DevPhoneShell(): ReactElement {
   const [addShapeKind, setAddShapeKind] = useState<BasicShapeKind>('box');
   /** `null` = auto (compare on once versions exist); the toggle overrides. */
   const [comparePref, setComparePref] = useState<boolean | null>(null);
-  /** Manually chosen left-phone version; `null` auto-tracks the previous. */
-  const [manualLeftRound, setManualLeftRound] = useState<number | null>(null);
+  /** Manually chosen left-phone version per route; each page keeps its own. */
+  const [manualLeftByRoute, setManualLeftByRoute] = useState<Record<string, number>>({});
+  const [versionScope, setVersionScope] = useState<'page' | 'all'>('page');
+  const [capturing, setCapturing] = useState<CapturingInfo | null>(null);
   const [versionsCollapsed, setVersionsCollapsed] = useState(false);
   const [snapshotState, setSnapshotState] = useState<'idle' | 'busy' | 'saved' | 'fallback'>(
     'idle',
@@ -300,14 +306,26 @@ export function DevPhoneShell(): ReactElement {
     return [...filtered].sort((a, b) => a.round - b.round);
   }, [rounds, gitInfo.branch]);
 
-  const compareActive = comparePref ?? sessionVersions.length > 0;
+  const pageVersions = sessionVersions.filter(
+    (r) =>
+      hasRouteShot(r, routePath) ||
+      (capturing !== null && capturing.round === r.round && capturing.route === routePath),
+  );
+  const visibleVersions = versionScope === 'page' ? pageVersions : sessionVersions;
+  const pageShotVersions = sessionVersions.filter((r) => hasRouteShot(r, routePath));
+  const compareActive = comparePref ?? (sessionVersions.length > 0 || capturing !== null);
   const defaultLeftRound =
-    sessionVersions.length >= 2
-      ? (sessionVersions[sessionVersions.length - 2]?.round ?? null)
-      : (sessionVersions[0]?.round ?? null);
+    pageShotVersions.length >= 2
+      ? (pageShotVersions[pageShotVersions.length - 2]?.round ?? null)
+      : pageShotVersions.length === 1
+        ? (pageShotVersions[0]?.round ?? null)
+        : sessionVersions.length > 0
+          ? (sessionVersions[sessionVersions.length - 1]?.round ?? null)
+          : null;
+  const manualForRoute = manualLeftByRoute[routePath] ?? null;
   const leftRound =
-    manualLeftRound !== null && sessionVersions.some((r) => r.round === manualLeftRound)
-      ? manualLeftRound
+    manualForRoute !== null && sessionVersions.some((r) => r.round === manualForRoute)
+      ? manualForRoute
       : defaultLeftRound;
   const leftVersion =
     leftRound !== null ? (sessionVersions.find((r) => r.round === leftRound) ?? null) : null;
@@ -578,6 +596,7 @@ export function DevPhoneShell(): ReactElement {
     if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
     if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
     setListener(payload.listener ?? null);
+    setCapturing(payload.capturing ?? null);
     if (payload.draft === null || typeof payload.draft !== 'object') return;
     // Older backends omit `additions` (and maybe `deletes`): normalise so
     // every consumer can treat the draft arrays as always present.
@@ -630,6 +649,7 @@ export function DevPhoneShell(): ReactElement {
           draft?: ReviewDraft;
           git?: GitInfo;
           listener?: ReviewListenerInfo | null;
+          capturing?: CapturingInfo | null;
         };
         try {
           parsed = JSON.parse(event.data) as typeof parsed;
@@ -643,6 +663,7 @@ export function DevPhoneShell(): ReactElement {
             draft: parsed.draft ?? draftRef.current,
             git: parsed.git ?? DEFAULT_GIT_INFO,
             listener: parsed.listener ?? null,
+            capturing: parsed.capturing ?? null,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
@@ -974,8 +995,10 @@ export function DevPhoneShell(): ReactElement {
 
   const leftCaption =
     leftVersion !== null
-      ? `${versionLabel(leftVersion)}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
+      ? `${versionLabel(leftVersion)}${leftVersion.commitSha ? ` (${leftVersion.commitSha.slice(0, 7)})` : ''} · ${routePath}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
       : 'No previous version';
+
+  const rightCaption = `Latest (Live)${gitInfo.headSha ? ` (${gitInfo.headSha.slice(0, 7)})` : ''} · ${routePath}`;
 
   /** Live app screen (right phone in compare mode, the only phone otherwise). */
   const liveScreenContent = (
@@ -1030,9 +1053,16 @@ export function DevPhoneShell(): ReactElement {
           src={assetUrl(leftShot.path)}
           alt={`Previous version — ${leftCaption}`}
         />
+      ) : capturing !== null && capturing.route === routePath ? (
+        <div className="bm-devphone-compare-empty">
+          <span className="bm-devphone-updating" role="status">
+            <span className="bm-devphone-dot" aria-hidden="true" />
+            Auto-capturing snapshot of {routePath}…
+          </span>
+        </div>
       ) : (
         <div className="bm-devphone-compare-empty">
-          <p>No snapshot captured for this version yet</p>
+          <p>No snapshot of {routePath} for this version yet</p>
           <button
             type="button"
             className="bm-devphone-btn"
@@ -1106,6 +1136,12 @@ export function DevPhoneShell(): ReactElement {
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
               Updating…
+            </span>
+          ) : null}
+          {capturing !== null ? (
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              Snapshotting {capturing.route}…
             </span>
           ) : null}
           <span className="bm-devphone-route" title={routePath}>
@@ -1323,31 +1359,77 @@ export function DevPhoneShell(): ReactElement {
               </button>
             </div>
             {!versionsCollapsed ? (
-              <ol className="bm-devphone-versions-list">
-                {sessionVersions.map((round) => (
-                  <li key={round.round}>
-                    <button
-                      type="button"
-                      className={`bm-devphone-version${round.round === leftRound ? ' is-active' : ''}`}
-                      aria-pressed={round.round === leftRound}
-                      onClick={() => setManualLeftRound(round.round)}
-                    >
-                      <span className="bm-devphone-version-row">
-                        <span className="bm-devphone-version-name">{versionLabel(round)}</span>
-                        <span className="bm-devphone-version-status" data-status={round.status}>
-                          {round.status}
+              <div className="bm-devphone-versions-subhead">
+                <span className="bm-devphone-versions-route" title={routePath}>
+                  {routePath}
+                </span>
+                <div className="bm-devphone-versions-scope" role="group" aria-label="Version scope">
+                  <button
+                    type="button"
+                    aria-pressed={versionScope === 'page'}
+                    onClick={() => setVersionScope('page')}
+                  >
+                    This page
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={versionScope === 'all'}
+                    onClick={() => setVersionScope('all')}
+                  >
+                    All
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {!versionsCollapsed ? (
+              visibleVersions.length === 0 ? (
+                <p className="bm-devphone-versions-empty">
+                  {capturing !== null && capturing.route === routePath
+                    ? `Auto-capturing ${routePath}…`
+                    : `No versions for ${routePath} yet`}
+                </p>
+              ) : (
+                <ol className="bm-devphone-versions-list">
+                  {visibleVersions.map((round) => (
+                    <li key={round.round}>
+                      <button
+                        type="button"
+                        className={`bm-devphone-version${round.round === leftRound ? ' is-active' : ''}`}
+                        aria-pressed={round.round === leftRound}
+                        onClick={() =>
+                          setManualLeftByRoute((prev) => ({ ...prev, [routePath]: round.round }))
+                        }
+                      >
+                        <span className="bm-devphone-version-row">
+                          <span className="bm-devphone-version-name">{versionLabel(round)}</span>
+                          <span className="bm-devphone-version-status" data-status={round.status}>
+                            {round.status}
+                          </span>
                         </span>
-                      </span>
-                      {round.summary ? (
-                        <span className="bm-devphone-version-summary">{round.summary}</span>
-                      ) : null}
-                      <span className="bm-devphone-version-meta">
-                        {formatShortTime(round.createdAt)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
+                        {round.summary ? (
+                          <span className="bm-devphone-version-summary">{round.summary}</span>
+                        ) : null}
+                        <span className="bm-devphone-version-meta">
+                          <span>{formatShortTime(round.createdAt)}</span>
+                          {round.commitSha ? (
+                            <span className="bm-devphone-version-sha">
+                              {round.commitSha.slice(0, 7)}
+                            </span>
+                          ) : null}
+                          {capturing !== null &&
+                          capturing.round === round.round &&
+                          capturing.route === routePath ? (
+                            <span className="bm-devphone-version-capturing">Capturing…</span>
+                          ) : null}
+                          {versionScope === 'all' && !hasRouteShot(round, routePath) ? (
+                            <span>No shot for page</span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )
             ) : null}
           </aside>
         ) : null}
@@ -1369,7 +1451,9 @@ export function DevPhoneShell(): ReactElement {
                 →
               </div>
               <div className="bm-devphone-compare-col">
-                <div className="bm-devphone-compare-caption">Latest (Live)</div>
+                <div className="bm-devphone-compare-caption" title={rightCaption}>
+                  {rightCaption}
+                </div>
                 <div
                   className="bm-devphone-scalebox"
                   style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}

@@ -86,6 +86,8 @@ interface ScreenshotRecord {
   theme: string | null;
   beforePath: string | null;
   annotatedPath: string | null;
+  commitSha?: string | null;
+  capturedAt?: string | null;
 }
 
 interface ListenerInfo {
@@ -105,6 +107,10 @@ interface DevReviewCore {
   saveDraft(repoRoot: string, draft: unknown): Draft;
   readViewport(repoRoot: string): Viewport;
   saveViewport(repoRoot: string, viewport: { route?: string; theme?: string }): Viewport;
+  ensureCommitVersion(
+    repoRoot: string,
+    options?: { summary?: string },
+  ): { round: number; record: RoundRecord; created: boolean; rounds: RoundRecord[] };
   recordRoundSnapshot(
     repoRoot: string,
     options: {
@@ -282,7 +288,11 @@ class FakeResponse {
   }
 }
 
-function createPluginHarness(repoRoot: string, webPort: number) {
+function createPluginHarness(
+  repoRoot: string,
+  webPort: number,
+  options: { autoCapture?: boolean } = {},
+) {
   let middleware: ((req: unknown, res: unknown) => Promise<void>) | undefined;
   let closeHandler: (() => void) | undefined;
   const server = {
@@ -308,9 +318,16 @@ function createPluginHarness(repoRoot: string, webPort: number) {
       },
     },
   };
-  devReviewPlugin({ repoRoot, webPort, autoCapture: false }).configureServer(server);
+  devReviewPlugin({ repoRoot, webPort, autoCapture: options.autoCapture ?? false }).configureServer(
+    server,
+  );
 
-  async function call(method: string, path: string, body?: unknown) {
+  async function call(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) {
     const req = new PassThrough() as PassThrough & {
       method: string;
       url: string;
@@ -318,7 +335,11 @@ function createPluginHarness(repoRoot: string, webPort: number) {
     };
     req.method = method;
     req.url = path;
-    req.headers = { 'content-type': 'application/json', host: '127.0.0.1:5180' };
+    req.headers = {
+      'content-type': 'application/json',
+      host: '127.0.0.1:5180',
+      ...(headers ?? {}),
+    };
     const res = new FakeResponse();
     if (body !== undefined) {
       req.end(JSON.stringify(body));
@@ -1834,4 +1855,170 @@ describe('listener presence', () => {
     expect(run.stdout).toContain('approved');
     expect(existsSync(listenerPathOf(repo))).toBe(false);
   });
+});
+
+describe('ensureCommitVersion', () => {
+  it('creates a v0 baseline on first call and reuses it for the same commit', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/auto-version']);
+    const sha = headSha(repo);
+
+    const first = core.ensureCommitVersion(repo);
+    expect(first.created).toBe(true);
+    expect(first.round).toBe(0);
+    expect(first.record.round).toBe(0);
+    expect(first.record.status).toBe('baseline');
+    expect(first.record.commitSha).toBe(sha);
+    expect(first.record.parentSha).toBeNull();
+    expect(first.record.branch).toBe('feat/auto-version');
+    expect(first.record.summary).toBe('initial');
+    expect(first.record.diffStat).toBe('');
+    expect(first.record.filesChanged).toEqual([]);
+    expect(first.record.screenshots).toEqual([]);
+    expect(core.readRounds(repo)).toHaveLength(1);
+    expect(first.rounds).toEqual(core.readRounds(repo));
+
+    const second = core.ensureCommitVersion(repo);
+    expect(second.created).toBe(false);
+    expect(second.round).toBe(0);
+    expect(second.record.commitSha).toBe(sha);
+    expect(core.readRounds(repo)).toHaveLength(1);
+  });
+
+  it('auto-creates v1 with diffStat, filesChanged, and the commit subject when a new commit lands', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/auto-version-2']);
+    const baseline = core.ensureCommitVersion(repo);
+    expect(baseline.created).toBe(true);
+
+    writeFileIn(repo, 'feature.txt', 'feature\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'add feature panel']);
+
+    const created = core.ensureCommitVersion(repo);
+    expect(created.created).toBe(true);
+    expect(created.round).toBe(1);
+    expect(created.record.round).toBe(1);
+    expect(created.record.status).toBe('ready');
+    expect(created.record.summary).toBe('add feature panel');
+    expect(created.record.commitSha).toBe(headSha(repo));
+    expect(created.record.parentSha).toBe(baseline.record.commitSha);
+    expect(created.record.filesChanged).toContain('feature.txt');
+    expect(created.record.diffStat).toContain('feature.txt');
+    expect(core.readRounds(repo)).toHaveLength(2);
+
+    const repeat = core.ensureCommitVersion(repo);
+    expect(repeat.created).toBe(false);
+    expect(repeat.round).toBe(1);
+    expect(core.readRounds(repo)).toHaveLength(2);
+  });
+
+  it('honours an explicit summary for a new commit version', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/auto-version-summary']);
+    core.ensureCommitVersion(repo, { summary: 'My baseline' });
+    expect(core.readRounds(repo)[0]?.summary).toBe('My baseline');
+
+    writeFileIn(repo, 'feature.txt', 'feature\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-q', '-m', 'add feature panel']);
+    const created = core.ensureCommitVersion(repo, { summary: 'Custom version' });
+    expect(created.created).toBe(true);
+    expect(created.record.summary).toBe('Custom version');
+  });
+});
+
+describe('recordRoundSnapshot per-page metadata', () => {
+  it('saves per-route snapshots on the same round without overwriting other routes and records commitSha and capturedAt', () => {
+    const repo = makeRepo('main');
+    const sha = headSha(repo);
+
+    const first = core.recordRoundSnapshot(repo, {
+      round: 1,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(first.screenshot.commitSha).toBe(sha);
+    expect(typeof first.screenshot.capturedAt).toBe('string');
+    expect(Number.isFinite(Date.parse(first.screenshot.capturedAt as string))).toBe(true);
+    expect(first.screenshot.beforePath).toBe('.dev-review/rounds/round-1/snapshot-map-light.png');
+
+    const second = core.recordRoundSnapshot(repo, {
+      round: 1,
+      route: '/home',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(second.screenshot.route).toBe('/home');
+    expect(second.screenshot.commitSha).toBe(sha);
+
+    const record = core.readRounds(repo).find((entry) => entry.round === 1);
+    expect(record?.screenshots).toHaveLength(2);
+    expect(record?.screenshots.map((shot) => shot.route).sort()).toEqual(['/home', '/map']);
+    const mapShot = record?.screenshots.find((shot) => shot.route === '/map');
+    expect(mapShot?.commitSha).toBe(sha);
+    expect(typeof mapShot?.capturedAt).toBe('string');
+    expect(mapShot?.beforePath).toBe('.dev-review/rounds/round-1/snapshot-map-light.png');
+    expect(
+      existsSync(join(repo, '.dev-review', 'rounds', 'round-1', 'snapshot-home-light.png')),
+    ).toBe(true);
+    expect(
+      existsSync(join(repo, '.dev-review', 'rounds', 'round-1', 'snapshot-map-light.png')),
+    ).toBe(true);
+
+    // Re-saving the same route+theme replaces only that entry.
+    core.recordRoundSnapshot(repo, {
+      round: 1,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    const afterResave = core.readRounds(repo).find((entry) => entry.round === 1);
+    expect(afterResave?.screenshots).toHaveLength(2);
+    expect(afterResave?.screenshots.map((shot) => shot.route).sort()).toEqual(['/home', '/map']);
+  });
+});
+
+describe('plugin auto-snapshotting', () => {
+  it('GET /__dev-review/state returns capturing:null when idle', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991, { autoCapture: true });
+    try {
+      const response = await harness.call('GET', '/state');
+      expect(response.status).toBe(200);
+      expect(response.json.capturing).toBeNull();
+      expect(response.json.state).toBeDefined();
+      expect(response.json.rounds).toBeDefined();
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /__dev-review/viewport creates the baseline version for the current git commit', async () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/viewport-baseline']);
+    const sha = headSha(repo);
+    const harness = createPluginHarness(repo, 53991, { autoCapture: true });
+    try {
+      const response = await harness.call('POST', '/viewport', {
+        route: '/map',
+        theme: 'light',
+      });
+      expect(response.status).toBe(200);
+      expect(response.json.ok).toBe(true);
+      const viewport = response.json.viewport as Viewport;
+      expect(viewport.route).toBe('/map');
+      expect(viewport.theme).toBe('light');
+
+      const rounds = core.readRounds(repo);
+      expect(rounds).toHaveLength(1);
+      expect(rounds[0]?.round).toBe(0);
+      expect(rounds[0]?.status).toBe('baseline');
+      expect(rounds[0]?.commitSha).toBe(sha);
+      expect(rounds[0]?.branch).toBe('feat/viewport-baseline');
+    } finally {
+      harness.cleanup();
+    }
+  }, 30000);
 });

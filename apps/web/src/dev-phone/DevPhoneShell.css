@@ -1847,6 +1847,99 @@
 }
 
 .bm-devphone-version-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   opacity: 0.7;
+}
+
+.bm-devphone-versions-subhead {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bm-dp-pill-border);
+}
+
+.bm-devphone-versions-route {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bm-dp-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-devphone-versions-scope {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+}
+
+.bm-devphone-versions-scope button {
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bm-devphone-versions-scope button:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-devphone-versions-scope button[aria-pressed='true'] {
+  border-color: transparent;
+  background: #2f6fed;
+  color: #ffffff;
+}
+
+.bm-devphone-versions-scope button:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+.bm-devphone-version-sha {
+  padding: 1px 6px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bm-devphone-version-capturing {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgb(217 119 6 / 0.16);
+  color: #b45309;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bm-devphone-studio[data-theme='dark'] .bm-devphone-version-capturing {
+  color: #fbbf24;
+}
+
+.bm-devphone-versions-empty {
+  margin: 0;
+  padding: 14px 12px;
+  font-size: 12px;
+  opacity: 0.75;
 }

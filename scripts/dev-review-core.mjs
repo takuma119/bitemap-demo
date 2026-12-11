@@ -271,7 +271,20 @@ function normalizeRound(raw) {
     prSummaryPath: typeof raw.prSummaryPath === 'string' ? raw.prSummaryPath : null,
     approvedAt: typeof raw.approvedAt === 'string' ? raw.approvedAt : null,
     revertedFromRound: toFiniteNumber(raw.revertedFromRound),
-    screenshots: Array.isArray(raw.screenshots) ? raw.screenshots : [],
+    screenshots: Array.isArray(raw.screenshots)
+      ? raw.screenshots.map((shot) => {
+          if (!isPlainObject(shot)) return shot;
+          const normalizedShot = { ...shot };
+          if ('commitSha' in shot) {
+            normalizedShot.commitSha = typeof shot.commitSha === 'string' ? shot.commitSha : null;
+          }
+          if ('capturedAt' in shot) {
+            normalizedShot.capturedAt =
+              typeof shot.capturedAt === 'string' ? shot.capturedAt : null;
+          }
+          return normalizedShot;
+        })
+      : [],
   };
 }
 
@@ -453,6 +466,88 @@ function computeDiff(repoRoot, fromSha, toSha) {
     diffStat,
     filesChanged: names.split('\n').filter((line) => line.trim() !== ''),
   };
+}
+
+/**
+ * Ensures a version record exists for the current git commit on the
+ * current branch. The first call creates the `v0` baseline; a later call
+ * after a new commit lands creates the next ready round with the diff
+ * against the previous version. Repeat calls for the same commit reuse
+ * the existing record (the highest round sharing that commit).
+ */
+export function ensureCommitVersion(repoRoot, { summary } = {}) {
+  const gitInfo = getGitInfo(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const state = readState(repoRoot);
+  const branchRounds = gitInfo.branch
+    ? rounds.filter((r) => !r.branch || r.branch === gitInfo.branch)
+    : rounds;
+
+  if (gitInfo.headSha) {
+    const matches = branchRounds.filter((r) => r.commitSha === gitInfo.headSha);
+    if (matches.length > 0) {
+      const existing = [...matches].sort((a, b) => b.round - a.round)[0];
+      return { round: existing.round, record: existing, created: false, rounds };
+    }
+  }
+
+  const commitSubject = gitOut(repoRoot, ['log', '-1', '--pretty=%s']);
+
+  if (branchRounds.length === 0) {
+    const record = {
+      round: 0,
+      createdAt: nowIso(),
+      agent: state.agent,
+      summary: summary || commitSubject || 'Baseline (before AI changes)',
+      branch: gitInfo.branch,
+      commitSha: gitInfo.headSha,
+      parentSha: null,
+      diffStat: '',
+      filesChanged: [],
+      status: 'baseline',
+      feedbackJsonPath: null,
+      feedbackMdPath: null,
+      prSummaryPath: null,
+      approvedAt: null,
+      revertedFromRound: null,
+      screenshots: [],
+    };
+    const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
+    ensureReviewDir(repoRoot);
+    writeRounds(repoRoot, nextRounds);
+    return { round: 0, record, created: true, rounds: nextRounds };
+  }
+
+  if (!gitInfo.headSha) {
+    const latest = branchRounds[branchRounds.length - 1];
+    return { round: latest.round, record: latest, created: false, rounds };
+  }
+
+  const newRoundNum = Math.max(state.round, maxRoundIn(rounds)) + 1;
+  const previous = branchRounds[branchRounds.length - 1];
+  const { diffStat, filesChanged } = computeDiff(repoRoot, previous.commitSha, gitInfo.headSha);
+  const record = {
+    round: newRoundNum,
+    createdAt: nowIso(),
+    agent: state.agent,
+    summary: summary || commitSubject || `Commit ${gitInfo.headSha.slice(0, 7)}`,
+    branch: gitInfo.branch,
+    commitSha: gitInfo.headSha,
+    parentSha: previous.commitSha,
+    diffStat,
+    filesChanged,
+    status: 'ready',
+    feedbackJsonPath: null,
+    feedbackMdPath: null,
+    prSummaryPath: null,
+    approvedAt: null,
+    revertedFromRound: null,
+    screenshots: [],
+  };
+  const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
+  ensureReviewDir(repoRoot);
+  writeRounds(repoRoot, nextRounds);
+  return { round: newRoundNum, record, created: true, rounds: nextRounds };
 }
 
 /**
@@ -1167,6 +1262,8 @@ export function recordRoundSnapshot(
     theme: resolvedTheme,
     beforePath: relPath,
     annotatedPath: null,
+    commitSha: gitInfo.headSha,
+    capturedAt: nowIso(),
   };
 
   const upsert = (existingShots) => {
