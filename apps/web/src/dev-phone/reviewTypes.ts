@@ -143,6 +143,7 @@ export interface RoundRecord {
   approvedAt: string | null;
   revertedFromRound: number | null;
   screenshots: ScreenshotRecord[];
+  hasPreviewBuild?: boolean;
 }
 
 /** Which draft item is selected in the overlay/drawer (shared selection). */
@@ -167,6 +168,11 @@ export interface CapturingInfo {
   round: number;
 }
 
+/** An interactive preview build in flight for one round. */
+export interface BuildingPreviewInfo {
+  round: number;
+}
+
 /** Response of `GET /__dev-review/state` and the SSE `state` event payload. */
 export interface ReviewBackendState {
   state: ReviewState;
@@ -175,6 +181,7 @@ export interface ReviewBackendState {
   git: GitInfo;
   listener?: ReviewListenerInfo | null;
   capturing?: CapturingInfo | null;
+  buildingPreview?: BuildingPreviewInfo | null;
 }
 
 /** Default state when the backend is unreachable (isolated shell, restart). */

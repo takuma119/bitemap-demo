@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -81,6 +82,117 @@ function roundRelPath(roundNum, fileName) {
 
 function ensureReviewDir(repoRoot) {
   mkdirSync(roundsRoot(repoRoot), { recursive: true });
+}
+
+/** Absolute path of the pre-built interactive preview bundle for a round. */
+export function getPreviewDistDir(repoRoot, roundNum) {
+  return path.join(getReviewDir(repoRoot), 'rounds', `round-${roundNum}`, 'dist');
+}
+
+/** Whether a usable preview bundle (`dist/index.html`) exists for a round. */
+export function hasPreviewBuild(repoRoot, roundNum) {
+  return existsSync(path.join(getPreviewDistDir(repoRoot, roundNum), 'index.html'));
+}
+
+/**
+ * Prunes old preview bundles so at most `maxKeep` survive: `round-0` is
+ * always preserved (when it has a build), plus the newest `maxKeep - 1`
+ * rounds whose `dist/index.html` exists. Every other round's `dist/` is
+ * deleted. Returns the pruned round numbers in ascending order.
+ */
+export function prunePreviewBuilds(repoRoot, maxKeep = 10) {
+  const roundsDir = roundsRoot(repoRoot);
+  let entries;
+  try {
+    entries = readdirSync(roundsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const distRounds = [];
+  const builtRounds = [];
+  for (const entry of entries) {
+    const match = /^round-(\d+)$/.exec(entry.name);
+    if (!match || !entry.isDirectory()) continue;
+    const roundNum = Number(match[1]);
+    const distDir = getPreviewDistDir(repoRoot, roundNum);
+    if (!existsSync(distDir)) continue;
+    distRounds.push(roundNum);
+    if (existsSync(path.join(distDir, 'index.html'))) builtRounds.push(roundNum);
+  }
+  const keepOthers = Math.max(0, maxKeep - 1);
+  const keep = new Set([...builtRounds].sort((a, b) => b - a).slice(0, keepOthers));
+  if (builtRounds.includes(0)) keep.add(0);
+  const pruned = [];
+  for (const roundNum of distRounds) {
+    if (keep.has(roundNum)) continue;
+    try {
+      rmSync(getPreviewDistDir(repoRoot, roundNum), { recursive: true, force: true });
+      pruned.push(roundNum);
+    } catch {
+      // Best effort: a locked bundle is retried on the next prune pass.
+    }
+  }
+  return pruned.sort((a, b) => a - b);
+}
+
+/**
+ * Injects a synchronous bootstrap script right after `<head>` (or at the
+ * start of the document when there is none) so a pre-built preview served
+ * under `/__dev-review/preview/v<N>/` behaves like the live app on any
+ * historical commit: the preview prefix is stripped from the pathname
+ * (so `createBrowserRouter` needs no `basename`), the dev-phone frame is
+ * signalled, the initial theme is applied, service workers are disabled,
+ * and the parent frame can drive theme/navigation via `postMessage`.
+ */
+export function injectPreviewBootstrap(html, roundNum) {
+  const prefix = `/__dev-review/preview/v${roundNum}`;
+  const bootstrap = [
+    '<script>',
+    '(function () {',
+    '  try {',
+    `    var prefix = '${prefix}';`,
+    '    var currentPath = window.location.pathname;',
+    '    var nextPath = currentPath;',
+    "    if (currentPath === prefix) { nextPath = '/'; }",
+    "    else if (currentPath.indexOf(prefix + '/') === 0) { nextPath = currentPath.slice(prefix.length) || '/'; }",
+    '    if (nextPath !== currentPath) {',
+    "      window.history.replaceState(null, '', nextPath + window.location.search + window.location.hash);",
+    '    }',
+    "    document.documentElement.dataset.devPhone = '1';",
+    '    var themeParam = null;',
+    "    try { themeParam = new URLSearchParams(window.location.search).get('theme'); } catch (e) { themeParam = null; }",
+    '    var isDark;',
+    "    if (themeParam === 'dark') { isDark = true; }",
+    "    else if (themeParam === 'light') { isDark = false; }",
+    "    else { try { isDark = localStorage.getItem('bm.theme') === 'dark'; } catch (e) { isDark = false; } }",
+    "    document.documentElement.classList.toggle('dark', isDark);",
+    "    try { if ('serviceWorker' in navigator) { navigator.serviceWorker.register = () => Promise.resolve({}); } } catch (e) {}",
+    "    window.addEventListener('message', (e) => {",
+    '      try {',
+    '        if (!e || e.origin !== window.location.origin) return;',
+    '        var data = e.data;',
+    "        if (!data || typeof data !== 'object') return;",
+    "        if (data.type === 'bm:set-theme') {",
+    "          document.documentElement.classList.toggle('dark', data.mode === 'dark');",
+    "          try { localStorage.setItem('bm.theme', data.mode); } catch (err) {}",
+    "        } else if (data.type === 'bm:navigate') {",
+    '          var route = data.route;',
+    "          if (typeof route === 'string' && route.startsWith('/') && route !== window.location.pathname) {",
+    "            window.history.pushState(null, '', route);",
+    "            window.dispatchEvent(new PopStateEvent('popstate'));",
+    '          }',
+    '        }',
+    '      } catch (err) {}',
+    '    });',
+    '  } catch (e) {}',
+    '})();',
+    '</script>',
+  ].join('\n');
+  const source = typeof html === 'string' ? html : String(html ?? '');
+  const headMatch = /<head\b[^>]*>/i.exec(source);
+  if (!headMatch) return bootstrap + source;
+  const insertAt = headMatch.index + headMatch[0].length;
+  return source.slice(0, insertAt) + bootstrap + source.slice(insertAt);
 }
 
 /**
@@ -608,7 +720,8 @@ export function readyRound(repoRoot, { summary = '', agent = null, noCommit = fa
   const parentSha = previous?.commitSha ?? gitInfo.headSha ?? null;
 
   if (!noCommit && !gitInfo.isClean) {
-    git(repoRoot, ['add', '-A', '--', '.', ':!.dev-review']);
+    git(repoRoot, ['add', '-A']);
+    gitOut(repoRoot, ['reset', '-q', '--', '.dev-review']);
     const stagedStatus = gitStatus(repoRoot, ['diff', '--cached', '--quiet']);
     if (stagedStatus !== 0) {
       const message = `chore(review): round ${roundNum}${summary ? ` — ${summary}` : ''}`;
@@ -1510,7 +1623,8 @@ export function revertToRound(repoRoot, targetRound) {
   }
 
   git(repoRoot, ['checkout', targetSha, '--', '.']);
-  git(repoRoot, ['add', '-A', '--', '.', ':!.dev-review']);
+  git(repoRoot, ['add', '-A']);
+  gitOut(repoRoot, ['reset', '-q', '--', '.dev-review']);
   const stagedStatus = gitStatus(repoRoot, ['diff', '--cached', '--quiet']);
   if (stagedStatus !== 0) {
     git(repoRoot, ['commit', '-m', `chore(review): revert UI to round ${targetRound}`]);

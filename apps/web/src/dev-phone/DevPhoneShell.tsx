@@ -25,6 +25,7 @@ import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewT
 import type {
   AddedShape,
   BasicShapeKind,
+  BuildingPreviewInfo,
   CapturingInfo,
   DeleteMark,
   GitInfo,
@@ -77,6 +78,7 @@ const REVIEW_DRAFT_URL = '/__dev-review/draft';
 const REVIEW_UNLOCK_URL = '/__dev-review/unlock';
 const REVIEW_VIEWPORT_URL = '/__dev-review/viewport';
 const REVIEW_SNAPSHOT_URL = '/__dev-review/snapshot';
+const REVIEW_PREVIEW_BUILD_URL = '/__dev-review/preview-build';
 const SHAPE_OPTIONS: { kind: BasicShapeKind; label: string }[] = [
   { kind: 'box', label: 'Box' },
   { kind: 'pill', label: 'Pill' },
@@ -137,6 +139,53 @@ function hasRouteShot(round: RoundRecord, route: string): boolean {
   return (round.screenshots ?? []).some(
     (s) => s.route === route && Boolean(s.beforePath ?? s.annotatedPath),
   );
+}
+
+/**
+ * Shared UI surfaces whose changes can affect any page (the app shell,
+ * shared components/styles, and the HTML entry).
+ */
+const SHARED_UI_PREFIXES = [
+  'apps/web/src/ui/',
+  'apps/web/src/styles/',
+  'apps/web/src/app/',
+  'apps/web/src/App.tsx',
+  'apps/web/index.html',
+];
+
+/** Source prefixes that implement one route (see `roundTouchesRoute`). */
+function routePrefixes(route: string): string[] {
+  if (route === '/') return ['apps/web/src/screens/map/', 'apps/web/src/map/'];
+  if (route === '/rank' || route.startsWith('/rank/')) return ['apps/web/src/screens/rank/'];
+  if (route === '/meals' || route.startsWith('/meals/')) return ['apps/web/src/screens/meals/'];
+  if (route === '/bites' || route.startsWith('/bites/')) {
+    return ['apps/web/src/screens/bites/', 'apps/web/src/screens/social/'];
+  }
+  if (route === '/me' || route.startsWith('/me/')) {
+    return ['apps/web/src/screens/me/', 'apps/web/src/screens/profile/'];
+  }
+  if (route.startsWith('/place/')) {
+    return ['apps/web/src/screens/place/', 'apps/web/src/screens/map/'];
+  }
+  if (route === '/onboarding' || route.startsWith('/onboarding/')) {
+    return ['apps/web/src/screens/onboarding/'];
+  }
+  return [];
+}
+
+/**
+ * True when a round's git changes touched `route`: any changed file under
+ * the route's own sources or the shared UI prefixes. The baseline always
+ * touches every route; a round without file data (a manual snapshot)
+ * falls back to whether it has a screenshot of the route.
+ */
+function roundTouchesRoute(round: RoundRecord, route: string): boolean {
+  if (round.round === 0 || round.status === 'baseline') return true;
+  const prefixes = [...routePrefixes(route), ...SHARED_UI_PREFIXES];
+  if (round.filesChanged.length > 0) {
+    return round.filesChanged.some((file) => prefixes.some((prefix) => file.startsWith(prefix)));
+  }
+  return hasRouteShot(round, route);
 }
 
 /**
@@ -246,6 +295,7 @@ type SignInState = 'idle' | 'busy' | 'done' | 'error';
 
 export function DevPhoneShell(): ReactElement {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const leftIframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
   const themeObserverRef = useRef<MutationObserver | null>(null);
   /** Last outer URL written by route sync (so polls only write on change). */
@@ -278,6 +328,15 @@ export function DevPhoneShell(): ReactElement {
   const [manualLeftByRoute, setManualLeftByRoute] = useState<Record<string, number>>({});
   const [versionScope, setVersionScope] = useState<'page' | 'all'>('page');
   const [capturing, setCapturing] = useState<CapturingInfo | null>(null);
+  const [buildingPreview, setBuildingPreview] = useState<BuildingPreviewInfo | null>(null);
+  /** Whether the left phone follows the live phone's route (compare mode). */
+  const [routeSynced, setRouteSynced] = useState(true);
+  /** Rounds already asked to lazily build an interactive preview. */
+  const requestedBuildRef = useRef<Set<number>>(new Set());
+  /** Reactive mirror of `requestedBuildRef` for the building UI state. */
+  const [requestedBuildRounds, setRequestedBuildRounds] = useState<ReadonlySet<number>>(
+    () => new Set<number>(),
+  );
   const [versionsCollapsed, setVersionsCollapsed] = useState(false);
   const [snapshotState, setSnapshotState] = useState<'idle' | 'busy' | 'saved' | 'fallback'>(
     'idle',
@@ -308,20 +367,19 @@ export function DevPhoneShell(): ReactElement {
 
   const pageVersions = sessionVersions.filter(
     (r) =>
+      roundTouchesRoute(r, routePath) ||
       hasRouteShot(r, routePath) ||
-      (capturing !== null && capturing.round === r.round && capturing.route === routePath),
+      (capturing !== null && capturing.round === r.round && capturing.route === routePath) ||
+      (buildingPreview !== null && buildingPreview.round === r.round),
   );
   const visibleVersions = versionScope === 'page' ? pageVersions : sessionVersions;
-  const pageShotVersions = sessionVersions.filter((r) => hasRouteShot(r, routePath));
   const compareActive = comparePref ?? (sessionVersions.length > 0 || capturing !== null);
   const defaultLeftRound =
-    pageShotVersions.length >= 2
-      ? (pageShotVersions[pageShotVersions.length - 2]?.round ?? null)
-      : pageShotVersions.length === 1
-        ? (pageShotVersions[0]?.round ?? null)
-        : sessionVersions.length > 0
-          ? (sessionVersions[sessionVersions.length - 1]?.round ?? null)
-          : null;
+    pageVersions.length >= 2
+      ? (pageVersions[pageVersions.length - 2]?.round ?? null)
+      : pageVersions.length === 1
+        ? (pageVersions[0]?.round ?? null)
+        : null;
   const manualForRoute = manualLeftByRoute[routePath] ?? null;
   const leftRound =
     manualForRoute !== null && sessionVersions.some((r) => r.round === manualForRoute)
@@ -333,6 +391,24 @@ export function DevPhoneShell(): ReactElement {
     leftVersion !== null
       ? pickLeftShot(leftVersion, routePath, theme)
       : { path: null, badge: null };
+  const leftIsInteractive = leftVersion !== null && leftVersion.hasPreviewBuild === true;
+  const leftIsBuilding =
+    leftVersion !== null &&
+    leftVersion.hasPreviewBuild !== true &&
+    (buildingPreview?.round === leftVersion.round || requestedBuildRounds.has(leftVersion.round));
+  /**
+   * Initial interactive-preview src, frozen per round: later route/theme
+   * changes reach the left phone by `postMessage` (no iframe reload).
+   */
+  const leftPreviewSrc = useMemo(
+    (): string | null =>
+      leftVersion !== null && leftVersion.hasPreviewBuild === true
+        ? `/__dev-review/preview/v${leftVersion.round}${routePath}?dev_phone=1&theme=${theme}`
+        : null,
+    // Memoized per round on purpose: route/theme sync via postMessage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [leftVersion?.round, leftVersion?.hasPreviewBuild],
+  );
 
   const scale =
     fitMode && stageSize.width > 0 && stageSize.height > 0
@@ -520,6 +596,14 @@ export function DevPhoneShell(): ReactElement {
     } catch {
       /* iframe mid-navigation: bm.theme applies when it loads */
     }
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: next },
+        window.location.origin,
+      );
+    } catch {
+      /* left preview mid-navigation: its onLoad syncs the theme */
+    }
   }, [theme]);
 
   const openRawView = useCallback((): void => {
@@ -597,6 +681,7 @@ export function DevPhoneShell(): ReactElement {
     if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
     setListener(payload.listener ?? null);
     setCapturing(payload.capturing ?? null);
+    setBuildingPreview(payload.buildingPreview ?? null);
     if (payload.draft === null || typeof payload.draft !== 'object') return;
     // Older backends omit `additions` (and maybe `deletes`): normalise so
     // every consumer can treat the draft arrays as always present.
@@ -650,6 +735,7 @@ export function DevPhoneShell(): ReactElement {
           git?: GitInfo;
           listener?: ReviewListenerInfo | null;
           capturing?: CapturingInfo | null;
+          buildingPreview?: BuildingPreviewInfo | null;
         };
         try {
           parsed = JSON.parse(event.data) as typeof parsed;
@@ -664,6 +750,7 @@ export function DevPhoneShell(): ReactElement {
             git: parsed.git ?? DEFAULT_GIT_INFO,
             listener: parsed.listener ?? null,
             capturing: parsed.capturing ?? null,
+            buildingPreview: parsed.buildingPreview ?? null,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
@@ -713,6 +800,60 @@ export function DevPhoneShell(): ReactElement {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [routePath, theme]);
+
+  // Lazily build the interactive preview for a left version that has none
+  // (evicted from the backend cache); requested once per round.
+  useEffect(() => {
+    if (leftVersion === null || leftVersion.hasPreviewBuild === true) return;
+    if (requestedBuildRef.current.has(leftVersion.round)) return;
+    requestedBuildRef.current.add(leftVersion.round);
+    setRequestedBuildRounds((prev) => {
+      if (prev.has(leftVersion.round)) return prev;
+      const next = new Set(prev);
+      next.add(leftVersion.round);
+      return next;
+    });
+    fetch(REVIEW_PREVIEW_BUILD_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ round: leftVersion.round }),
+    }).catch(() => undefined);
+  }, [leftVersion]);
+
+  // Route sync (compare stage): mirror the live phone's route into the
+  // interactive left phone without reloading it.
+  useEffect(() => {
+    if (!routeSynced || !leftIsInteractive) return;
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:navigate', route: routePath },
+        window.location.origin,
+      );
+    } catch {
+      /* left preview mid-navigation: its onLoad resyncs the route */
+    }
+  }, [routePath, routeSynced, leftIsInteractive]);
+
+  // Theme sync: every resolved theme change reaches both phones.
+  useEffect(() => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* iframe mid-navigation: bm.theme applies when it loads */
+    }
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* left preview mid-navigation: its onLoad resyncs the theme */
+    }
+  }, [theme]);
 
   /** Manual snapshot of the current route/theme (brief busy/saved feedback). */
   const takeSnapshot = useCallback(async (): Promise<void> => {
@@ -963,6 +1104,42 @@ export function DevPhoneShell(): ReactElement {
     syncFromIframe();
   }, [attachThemeObserver, syncFromIframe]);
 
+  /**
+   * Smooth Send Feedback flow: leave Review & Edit, open Compare, and pin
+   * the just-reviewed round to the left phone so Latest (Live) on the
+   * right keeps streaming the agent's edits via HMR.
+   */
+  const handleFeedbackSubmitted = useCallback(
+    (submittedRound: number): void => {
+      setReviewActive(false);
+      setComparePref(true);
+      setManualLeftByRoute((prev) => ({ ...prev, [routePath]: submittedRound }));
+    },
+    [routePath],
+  );
+
+  /** Left preview load: resync route (when linked) and theme into the frame. */
+  const onLeftIframeLoad = useCallback((): void => {
+    try {
+      if (routeSynced) {
+        leftIframeRef.current?.contentWindow?.postMessage(
+          { type: 'bm:navigate', route: routePath },
+          window.location.origin,
+        );
+      }
+    } catch {
+      /* frame mid-navigation: route sync effect resyncs */
+    }
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* frame mid-navigation: theme sync effect resyncs */
+    }
+  }, [routePath, routeSynced, theme]);
+
   /** One iPhone hardware frame (scaled) around arbitrary screen content. */
   const renderPhoneFrame = (screenContent: ReactNode): ReactElement => (
     <div className="bm-devphone-phone" style={{ transform: `scale(${scale})` }}>
@@ -1044,10 +1221,48 @@ export function DevPhoneShell(): ReactElement {
     </>
   );
 
-  /** Previous-version screen (left phone in compare mode): a still image. */
+  /**
+   * Previous-version screen (left phone in compare mode): the live
+   * interactive preview build when available, the captured still while its
+   * build runs (or on older backends), else the snapshot prompt.
+   */
   const leftScreenContent = (
     <>
-      {leftShot.path !== null ? (
+      {leftIsInteractive && leftVersion !== null ? (
+        <>
+          <iframe
+            key={leftVersion.round}
+            ref={leftIframeRef}
+            className="bm-devphone-iframe"
+            src={leftPreviewSrc ?? undefined}
+            title={`Previous version ${versionLabel(leftVersion)} — interactive preview`}
+            width={SCREEN_WIDTH}
+            height={SCREEN_HEIGHT}
+            onLoad={onLeftIframeLoad}
+          />
+          <span className="bm-devphone-compare-fallback">Interactive</span>
+        </>
+      ) : leftIsBuilding && leftVersion !== null ? (
+        leftShot.path !== null ? (
+          <>
+            <img
+              className="bm-devphone-compare-shot"
+              src={assetUrl(leftShot.path)}
+              alt={`Previous version — ${leftCaption}`}
+            />
+            <span className="bm-devphone-compare-building" role="status">
+              Building interactive preview…
+            </span>
+          </>
+        ) : (
+          <div className="bm-devphone-compare-empty">
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              Building interactive preview for v{leftVersion.round}…
+            </span>
+          </div>
+        )
+      ) : leftShot.path !== null ? (
         <img
           className="bm-devphone-compare-shot"
           src={assetUrl(leftShot.path)}
@@ -1073,7 +1288,7 @@ export function DevPhoneShell(): ReactElement {
           </button>
         </div>
       )}
-      {leftShot.badge !== null ? (
+      {!leftIsInteractive && !leftIsBuilding && leftShot.badge !== null ? (
         <span className="bm-devphone-compare-fallback">{leftShot.badge}</span>
       ) : null}
     </>
@@ -1142,6 +1357,12 @@ export function DevPhoneShell(): ReactElement {
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
               Snapshotting {capturing.route}…
+            </span>
+          ) : null}
+          {buildingPreview !== null ? (
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              Building v{buildingPreview.round}…
             </span>
           ) : null}
           <span className="bm-devphone-route" title={routePath}>
@@ -1416,6 +1637,12 @@ export function DevPhoneShell(): ReactElement {
                               {round.commitSha.slice(0, 7)}
                             </span>
                           ) : null}
+                          {round.hasPreviewBuild === true ? (
+                            <span className="bm-devphone-version-live">Live</span>
+                          ) : null}
+                          {buildingPreview?.round === round.round ? (
+                            <span className="bm-devphone-version-live is-building">Building…</span>
+                          ) : null}
                           {capturing !== null &&
                           capturing.round === round.round &&
                           capturing.route === routePath ? (
@@ -1447,8 +1674,19 @@ export function DevPhoneShell(): ReactElement {
                   {renderPhoneFrame(leftScreenContent)}
                 </div>
               </div>
-              <div className="bm-devphone-compare-arrow" aria-hidden="true">
-                →
+              <div className="bm-devphone-compare-mid">
+                <div className="bm-devphone-compare-arrow" aria-hidden="true">
+                  →
+                </div>
+                <button
+                  type="button"
+                  className="bm-devphone-btn bm-devphone-compare-sync"
+                  aria-pressed={routeSynced}
+                  title="Sync the route between the Previous and Latest phones"
+                  onClick={() => setRouteSynced((v) => !v)}
+                >
+                  {routeSynced ? 'Synced' : 'Unlinked'}
+                </button>
               </div>
               <div className="bm-devphone-compare-col">
                 <div className="bm-devphone-compare-caption" title={rightCaption}>
@@ -1492,6 +1730,7 @@ export function DevPhoneShell(): ReactElement {
             onUpdateAddition={updateAddition}
             onRemoveAddition={removeAddition}
             onAfterRevert={reloadIframe}
+            onFeedbackSubmitted={handleFeedbackSubmitted}
             listener={listener}
             onAgentPrompt={(prompt) => {
               setAgentPrompt(prompt);

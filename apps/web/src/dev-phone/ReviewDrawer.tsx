@@ -47,6 +47,7 @@ export interface ReviewDrawerProps {
   onRemoveAddition: (id: string) => void;
   onAfterRevert: () => void;
   onAgentPrompt: (prompt: string) => void;
+  onFeedbackSubmitted?: (round: number) => void;
   listener?: ReviewListenerInfo | null;
 }
 
@@ -164,6 +165,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onRemoveAddition,
     onAfterRevert,
     onAgentPrompt,
+    onFeedbackSubmitted,
     listener,
   } = props;
 
@@ -254,6 +256,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
       setFeedbackPrompt(result.agentPrompt);
       setFeedbackDirect(listener !== null && listener !== undefined);
       onAgentPrompt(result.agentPrompt);
+      onFeedbackSubmitted?.(result.round);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Sending feedback failed.');
     } finally {
