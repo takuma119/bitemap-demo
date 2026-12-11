@@ -12,7 +12,12 @@ import type { NearbyOutput, PicksOutput, PlaceSummary, SearchOutput } from '@bit
 import { mapFilterStore } from '../../map/filters';
 import { MapContext, type MapEngine } from '../../map/MapContext';
 import { TRPCProvider } from '../../lib/trpc';
-import { MapHalfSheet } from './MapHalfSheet';
+import {
+  MapHalfSheet,
+  computeNearbyDetents,
+  resolveNearbySnap,
+  type NearbyDetentMetrics,
+} from './MapHalfSheet';
 
 interface Call {
   path: string;
@@ -128,7 +133,11 @@ const baseEngine: MapEngine = {
   selectPlace: () => {},
 };
 
-function renderSheet(options: { link: TRPCLink<AppRouter>; entry?: string }): void {
+function renderSheet(options: {
+  link: TRPCLink<AppRouter>;
+  entry?: string;
+  embedded?: boolean;
+}): void {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -138,7 +147,7 @@ function renderSheet(options: { link: TRPCLink<AppRouter>; entry?: string }): vo
       <TRPCProvider trpcClient={client} queryClient={queryClient}>
         <MapContext.Provider value={baseEngine}>
           <MemoryRouter initialEntries={[options.entry ?? '/map-half']}>
-            <MapHalfSheet />
+            <MapHalfSheet embedded={options.embedded} />
           </MemoryRouter>
         </MapContext.Provider>
       </TRPCProvider>
@@ -175,6 +184,68 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('computeNearbyDetents', () => {
+  it('places full at 0, half at 44% and peek at 67% of the sheet height', () => {
+    expect(computeNearbyDetents(760)).toEqual({ fullY: 0, halfY: 334, peekY: 509 });
+    expect(computeNearbyDetents(1000)).toEqual({ fullY: 0, halfY: 440, peekY: 670 });
+    expect(computeNearbyDetents(300)).toEqual({ fullY: 0, halfY: 132, peekY: 201 });
+  });
+
+  it('falls back to the 760 px default at or below 200 px', () => {
+    const fallback = computeNearbyDetents(760);
+    expect(computeNearbyDetents(0)).toEqual(fallback);
+    expect(computeNearbyDetents(200)).toEqual(fallback);
+    expect(computeNearbyDetents(-50)).toEqual(fallback);
+    expect(computeNearbyDetents(201)).toEqual({ fullY: 0, halfY: 88, peekY: 135 });
+  });
+});
+
+describe('resolveNearbySnap', () => {
+  const metrics: NearbyDetentMetrics = { fullY: 0, halfY: 440, peekY: 670 };
+  const snap = (
+    current: 'full' | 'half' | 'peek',
+    currentOffsetY: number,
+    velocityY = 0,
+    dx = 0,
+    dy = 0,
+  ) => resolveNearbySnap({ current, currentOffsetY, velocityY, dx, dy, metrics });
+
+  it('settles a slow drag on the nearest stop', () => {
+    expect(snap('peek', 660)).toBe('peek');
+    expect(snap('peek', 430)).toBe('half');
+    expect(snap('half', 100)).toBe('full');
+    expect(snap('full', 600)).toBe('peek');
+    expect(snap('full', 0)).toBe('full');
+    // Exactly at the velocity line is still a slow drag.
+    expect(snap('full', 0, 0.35)).toBe('full');
+    expect(snap('peek', 670, -0.35)).toBe('peek');
+  });
+
+  it('snaps back on a horizontally dominant release', () => {
+    expect(snap('half', 600, 0, 100, 50)).toBe('half');
+    expect(snap('half', 600, -1, 100, 50)).toBe('half');
+    expect(snap('peek', 0, -1, -80, 40)).toBe('peek');
+  });
+
+  it('flicks up at least one stop and never below current', () => {
+    expect(snap('peek', 670, -1)).toBe('half');
+    expect(snap('half', 440, -0.36)).toBe('full');
+    expect(snap('full', 0, -1)).toBe('full');
+    expect(snap('half', 500, -2)).toBe('full');
+    // Projection lands nearest peek, but an up flick never settles lower.
+    expect(snap('half', 650, -0.4)).toBe('half');
+  });
+
+  it('flicks down at least one stop and never above current', () => {
+    expect(snap('full', 0, 1)).toBe('half');
+    expect(snap('half', 440, 0.36)).toBe('peek');
+    expect(snap('peek', 670, 1)).toBe('peek');
+    expect(snap('full', 100, 2)).toBe('half');
+    // Projection lands nearest full, but a down flick never settles higher.
+    expect(snap('half', 100, 0.5)).toBe('half');
+  });
 });
 
 describe('<MapHalfSheet />', () => {
@@ -537,5 +608,74 @@ describe('<MapHalfSheet />', () => {
     expect(await screen.findByText('第 1 / 2 頁')).toBeInTheDocument();
     expect(screen.getByText('店家1')).toBeInTheDocument();
     expect(screen.queryByText('店家11')).not.toBeInTheDocument();
+  });
+
+  it('starts at peek by default and cycles handle taps peek -> half -> peek -> half', () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    const sheet = screen.getByRole('heading', { name: '附近餐廳' }).closest('.sheet');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.className).toContain('bm-sheet-detents');
+    expect(sheet?.className).not.toContain('bm-half-full');
+    // jsdom has no measured height, so the 760 px fallback gives peek at 509 px.
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(509px)');
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展開一半' }));
+    expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(334px)');
+
+    fireEvent.click(screen.getByRole('button', { name: '收合為預覽' }));
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(509px)');
+
+    fireEvent.click(screen.getByRole('button', { name: '展開一半' }));
+    expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();
+  });
+
+  it('starts at full from focus=search, and a handle tap collapses to half', () => {
+    const { link } = createLink({});
+    renderSheet({ link, entry: '/map-half?focus=search' });
+
+    const sheet = screen.getByRole('heading', { name: '附近餐廳' }).closest('.sheet');
+    expect(sheet?.className).toContain('bm-half-full');
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(0px)');
+    expect(screen.getByRole('button', { name: '收合一半' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '收合一半' }));
+    expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(334px)');
+  });
+
+  it('starts at full from the favorites view', () => {
+    const { link } = createLink({});
+    renderSheet({ link, entry: '/map-half?view=favorites' });
+    expect(screen.getByRole('button', { name: '收合一半' })).toBeInTheDocument();
+  });
+
+  it('embedded at peek hides 返回地圖, and its 收合 button returns to peek', () => {
+    const { link } = createLink({});
+    renderSheet({ link, entry: '/', embedded: true });
+
+    expect(screen.getByRole('heading', { name: '附近餐廳' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /返回地圖/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^收合$/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展開一半' }));
+    expect(screen.getByRole('button', { name: /^收合$/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^收合$/ }));
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^收合$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /返回地圖/ })).not.toBeInTheDocument();
+  });
+
+  it('standalone at peek still shows 返回地圖', () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /返回地圖/ })).toBeInTheDocument();
   });
 });

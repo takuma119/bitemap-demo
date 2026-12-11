@@ -10,7 +10,7 @@ import {
   useSheetDrag,
   velocityFromSamples,
 } from './useSheetDrag';
-import type { SheetDragMode } from './useSheetDrag';
+import type { SheetDragMode, UseSheetDragOptions } from './useSheetDrag';
 
 describe('isVerticalDragLock', () => {
   it('locks past 8 px only when the vertical axis dominates', () => {
@@ -440,5 +440,208 @@ describe('useSheetDrag hook', () => {
     act(() => result.current.dragProps.onPointerMove(fakePointer(0, 100, capture)));
     expect(result.current.offsetY).toBeNull();
     expect(capture.setPointerCapture).not.toHaveBeenCalled();
+  });
+});
+
+function renderDrag(mode: SheetDragMode, extra: Partial<UseSheetDragOptions> = {}) {
+  const onPullUp = vi.fn();
+  const onPullDown = vi.fn();
+  let nowMs = 0;
+  const hook = renderHook(() =>
+    useSheetDrag({
+      mode,
+      onPullUp,
+      onPullDown,
+      collapsedOffsetPx: 109,
+      now: () => nowMs,
+      ...extra,
+    }),
+  );
+  const capture = {
+    setPointerCapture: vi.fn(),
+    releasePointerCapture: vi.fn(),
+  };
+  const down = (x: number, y: number) => {
+    act(() => hook.result.current.dragProps.onPointerDown(fakePointer(x, y, capture)));
+  };
+  const move = (x: number, y: number) => {
+    nowMs += 16;
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(x, y, capture)));
+  };
+  const up = (x: number, y: number) => {
+    nowMs += 16;
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(x, y, capture)));
+  };
+  return { hook, onPullUp, onPullDown, down, move, up };
+}
+
+describe('useSheetDrag restOffsetPx / dragBounds', () => {
+  it('rests at translateY(310px) and drags from 310 toward 0', () => {
+    const { hook, down, move, up } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+    });
+    expect(hook.result.current.offsetY).toBeNull();
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(310px)' });
+
+    down(0, 400);
+    move(0, 320);
+    expect(hook.result.current.offsetY).toBe(230);
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(230px)' });
+    up(0, 320);
+    expect(hook.result.current.offsetY).toBeNull();
+    // Back at the same rest transform, so a CSS transition continues from
+    // the live offset to here with no reverse jump.
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(310px)' });
+  });
+
+  it('rubber-bands past the dragBounds max', () => {
+    const { hook, down, move, up } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+    });
+    down(0, 100);
+    move(0, 400);
+    // Raw 310 + 300 = 610; past the 490 max only 35% of the overflow shows.
+    expect(hook.result.current.offsetY).toBeCloseTo(532);
+    up(0, 400);
+  });
+
+  it('rests at translateY(0px) when restOffsetPx is 0 and still decides on release', () => {
+    const { hook, onPullDown, down, move, up } = renderDrag('expanded', {
+      restOffsetPx: 0,
+      dragBounds: { min: 0, max: 490 },
+    });
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(0px)' });
+
+    down(0, 100);
+    move(0, 200);
+    expect(hook.result.current.offsetY).toBe(100);
+    up(0, 200);
+    expect(onPullDown).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.offsetY).toBeNull();
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(0px)' });
+  });
+
+  it('keeps the undefined rest style when restOffsetPx is omitted', () => {
+    const { hook } = renderDrag('normal');
+    expect(hook.result.current.style).toBeUndefined();
+  });
+});
+
+describe('useSheetDrag compensateLockOffset', () => {
+  it('starts at the base on the lock frame, then follows 1:1', () => {
+    const { hook, onPullUp, down, move, up } = renderDrag('normal', {
+      compensateLockOffset: true,
+    });
+    down(0, 200);
+    // dy = -12 locks (past 8 px); the visual offset starts at base + 0
+    // instead of jumping to base - 12.
+    move(0, 188);
+    expect(hook.result.current.isDragging).toBe(true);
+    expect(hook.result.current.offsetY).toBe(0);
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(0px)' });
+    move(0, 178);
+    expect(hook.result.current.offsetY).toBe(-10);
+    move(0, 148);
+    expect(hook.result.current.offsetY).toBe(-40);
+    // Release still sees the full 52 px of finger travel (past the 48 px
+    // pull-up line), even though the sheet itself only moved 40 px.
+    up(0, 148);
+    expect(onPullUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('combines with restOffsetPx so the half sheet does not jump on lock', () => {
+    const { hook, down, move, up } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+      compensateLockOffset: true,
+    });
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(310px)' });
+    down(0, 500);
+    move(0, 488);
+    expect(hook.result.current.offsetY).toBe(310);
+    move(0, 470);
+    expect(hook.result.current.offsetY).toBe(292);
+    up(0, 470);
+    expect(hook.result.current.offsetY).toBeNull();
+    expect(hook.result.current.style).toEqual({ transform: 'translateY(310px)' });
+  });
+
+  it('keeps the raw lock offset by default', () => {
+    const { hook, down, move, up } = renderDrag('normal');
+    down(0, 200);
+    move(0, 188);
+    expect(hook.result.current.offsetY).toBe(-12);
+    up(0, 188);
+  });
+});
+
+describe('useSheetDrag onRelease', () => {
+  it('reports the live offset instead of pull-up/pull-down when set', () => {
+    const onRelease = vi.fn();
+    const { onPullUp, onPullDown, down, move, up } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+      compensateLockOffset: true,
+      onRelease,
+    });
+    down(0, 500);
+    move(0, 488);
+    move(0, 470);
+    up(0, 470);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    const info = onRelease.mock.calls[0]?.[0] as {
+      currentOffsetY: number;
+      dy: number;
+      dx: number;
+      velocityY: number;
+    };
+    // Lock compensation: dy=-30 but lockDy=-12, so effective travel is -18
+    // from the 310 px rest offset.
+    expect(info.currentOffsetY).toBe(292);
+    expect(info.dy).toBe(-30);
+    expect(info.dx).toBe(0);
+    expect(info.velocityY).toBeCloseTo(-30 / 48);
+    expect(onPullUp).not.toHaveBeenCalled();
+    expect(onPullDown).not.toHaveBeenCalled();
+  });
+
+  it('rubber-bands currentOffsetY past drag bounds on release', () => {
+    const onRelease = vi.fn();
+    const { down, move, up } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+      onRelease,
+    });
+    down(0, 100);
+    move(0, 400);
+    up(0, 400);
+    expect(onRelease).toHaveBeenCalledTimes(1);
+    const info = onRelease.mock.calls[0]?.[0] as { currentOffsetY: number; dy: number };
+    expect(info.currentOffsetY).toBeCloseTo(532);
+    expect(info.dy).toBe(300);
+  });
+
+  it('does not call onRelease on pointercancel or an unlocked tap', () => {
+    const onRelease = vi.fn();
+    const { hook, down, move } = renderDrag('normal', {
+      restOffsetPx: 310,
+      dragBounds: { min: 0, max: 490 },
+      onRelease,
+    });
+    const capture = {
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+    };
+    down(0, 500);
+    act(() => hook.result.current.dragProps.onPointerMove(fakePointer(0, 440, capture)));
+    act(() => hook.result.current.dragProps.onPointerCancel(fakePointer(0, 440, capture)));
+    expect(onRelease).not.toHaveBeenCalled();
+
+    down(0, 500);
+    move(0, 503);
+    act(() => hook.result.current.dragProps.onPointerUp(fakePointer(0, 503, capture)));
+    expect(onRelease).not.toHaveBeenCalled();
   });
 });

@@ -36,6 +36,7 @@ describe('motion.css', () => {
   it('keeps the base view under an overlay still and sheets un-locked after entering', () => {
     expect(motionCss).toContain('.bm-app .ph-base .ph-view');
     expect(motionCss).toContain('animation: bm-sheet-in 260ms var(--ease-out) backwards;');
+    expect(motionCss).not.toContain('.sheet:not(.bm-sheet-dragging)');
   });
 
   it('matches the .modal.mid resting transform (translateY(-50%))', () => {

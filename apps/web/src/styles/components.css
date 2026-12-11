@@ -2193,12 +2193,19 @@
   padding-bottom: 0;
   gap: 10px;
 }
-/* Dragged-up / searching full height: animate `top` (parity jumps straight
-   there); keep the drag spring's transform transition alongside. */
+/* Non-parity: anchor full-height permanently and rest at half height via
+   `transform` only (the drag hook owns the offset), so the sheet springs on
+   the compositor with no `top`/`max-height` reflow. Parity keeps the base
+   `.sheet.half` layout above untouched. */
 :root:not([data-parity]) .sheet.half {
-  transition:
-    top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  top: calc(var(--st-h) + 8px);
+  bottom: 0;
+  max-height: none;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+:root:not([data-parity]) .sheet.half.bm-sheet-detents {
+  z-index: 34;
 }
 .sheet.half.bm-half-full {
   top: calc(var(--st-h) + 8px);
@@ -2213,10 +2220,25 @@
     transition: none;
   }
 }
+/* At half height the sheet's lower part rests off-screen; pad the scroll
+   end so the last rows can scroll into the visible area. */
+:root:not([data-parity]) .sheet.half:not(.bm-half-full) .half-sc {
+  padding-bottom: calc(var(--tab-h) + var(--bm-half-rest-y, 310px) + 16px);
+}
+/* The 附近餐廳 title bar is a sheet drag area (like the handle). */
+.sheet.half .bm-nearby-head {
+  touch-action: pan-x;
+  cursor: grab;
+}
+.sheet.half .bm-nearby-head:active {
+  cursor: grabbing;
+}
 .half-sc {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   margin: 0 -16px;
   padding: 0 16px calc(var(--tab-h) + 10px);
   display: flex;
@@ -5161,6 +5183,15 @@ button.pl-photo {
 /* The 想約飯？ pill glides with the locate button when the sheet collapses. */
 .bm-map-fl-sheet {
   transition: bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Non-parity map home embeds the nearby sheet at peek (~33% visible): the
+   floating controls rest just above the peek sheet (mirrors the inline
+   offsets in MapScreen). Parity keeps the v5 positioning untouched. */
+:root:not([data-parity]) .bm-locate.bm-locate-peek {
+  bottom: calc(var(--tab-h) + 204px);
+}
+:root:not([data-parity]) .bm-map-fl-sheet.bm-map-fl-peek {
+  bottom: calc(var(--tab-h) + 204px);
 }
 /* Non-parity map home: floating top card, right-side filter FAB + popover,
    and the slim bottom bar. Parity keeps the v5 chrome unchanged. */

@@ -173,18 +173,22 @@ function LocateButton({
   homeSheet?: boolean;
 }) {
   const engine = useMapEngine();
-  const bottom =
-    homeSheet && !isParity()
-      ? 'calc(var(--tab-h) + 70px)'
-      : collapsed
-        ? isParity()
-          ? 'calc(var(--tab-h) + 42px)'
-          : 'calc(var(--tab-h) + 100px)'
-        : undefined;
+  // Non-parity home embeds the nearby sheet at peek (~33% visible), so the
+  // locate button rests above the peek sheet instead of behind it. The
+  // matching `.bm-locate-peek` rule in components.css carries the same
+  // offset; parity keeps the v5 positioning untouched.
+  const abovePeek = homeSheet && !isParity();
+  const bottom = abovePeek
+    ? 'calc(var(--tab-h) + 204px)'
+    : collapsed
+      ? isParity()
+        ? 'calc(var(--tab-h) + 42px)'
+        : 'calc(var(--tab-h) + 100px)'
+      : undefined;
   return (
     <button
       type="button"
-      className="rb bm-locate"
+      className={`rb bm-locate${abovePeek ? ' bm-locate-peek' : ''}`}
       aria-label="回到我的位置"
       style={bottom === undefined ? undefined : { bottom }}
       onClick={() => engine?.locate()}
@@ -204,15 +208,18 @@ function MapIntentButton({
   const navigate = useNavigate();
   const myIntent = useMyIntent(signedIn);
   if (!signedIn) return null;
-  const openBottom = isParity() ? 'calc(var(--tab-h) + 153px)' : 'calc(var(--tab-h) + 70px)';
+  // Non-parity home rests above the peek sheet (see LocateButton); parity
+  // keeps the v5 offsets.
+  const abovePeek = !isParity();
+  const openBottom = isParity() ? 'calc(var(--tab-h) + 153px)' : 'calc(var(--tab-h) + 204px)';
   return (
     <div
-      className="fl bm-map-fl-sheet"
+      className={`fl bm-map-fl-sheet${abovePeek ? ' bm-map-fl-peek' : ''}`}
       style={{
         bottom: collapsed
           ? isParity()
             ? 'calc(var(--tab-h) + 42px)'
-            : 'calc(var(--tab-h) + 70px)'
+            : 'calc(var(--tab-h) + 204px)'
           : openBottom,
         left: 'max(16px, env(safe-area-inset-left, 0px))',
       }}
@@ -892,15 +899,13 @@ function HomeSheet({
       ) : null}
       <MapIntentButton signedIn={signedIn} collapsed={collapsed} />
       <LocateButton collapsed={collapsed} homeSheet />
-      <div
-        className={
-          isParity() ? `sheet${sheetDrag.className}` : `sheet bm-home-bar${sheetDrag.className}`
-        }
-        style={sheetDrag.style}
-        ref={sheetElementRef}
-        onClickCapture={sheetDrag.onClickCapture}
-      >
-        {isParity() ? (
+      {isParity() ? (
+        <div
+          className={`sheet${sheetDrag.className}`}
+          style={sheetDrag.style}
+          ref={sheetElementRef}
+          onClickCapture={sheetDrag.onClickCapture}
+        >
           <>
             <button
               type="button"
@@ -959,43 +964,10 @@ function HomeSheet({
             </div>
             {isParity() ? <div className="chips scroll">{filterChipsContent}</div> : null}
           </>
-        ) : (
-          <button
-            type="button"
-            className="bm-view-nearby-btn bm-home-bar-btn"
-            {...sheetDrag.dragProps}
-            onClick={() => {
-              if (collapsed) {
-                setCollapsed(false);
-              } else {
-                void navigate('/map-half');
-              }
-            }}
-          >
-            <span className="bm-view-nearby-main">
-              <svg
-                className="ic ic-s"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
-                <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
-                <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none" />
-              </svg>
-              查看附近餐廳
-            </span>
-            <Icon name="chev" className="ic-s bm-view-nearby-ic bm-home-bar-chev" />
-          </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <MapHalfSheet embedded />
+      )}
       {signedIn ? <MapLongPress /> : null}
       {toast === null ? null : (
         <div className="bm-toast" role="status">

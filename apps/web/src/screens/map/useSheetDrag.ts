@@ -137,6 +137,13 @@ export interface UseSheetDragOptions {
   mode: SheetDragMode;
   onPullUp?: () => void;
   onPullDown?: () => void;
+  /**
+   * When set, a locked drag's release reports the live offset instead of
+   * the pull-up/pull-down decision, so multi-detent sheets (peek / half /
+   * full) can snap from the actual resting position + velocity. When
+   * undefined, the existing `sheetReleaseDecision` callbacks fire unchanged.
+   */
+  onRelease?: (info: { currentOffsetY: number; dy: number; dx: number; velocityY: number }) => void;
   /** False under `?parity=1`: no handlers act, no transform, no classes. */
   enabled?: boolean;
   /** Gate evaluated on pointerdown (e.g. scroll container pinned at its top). */
@@ -145,6 +152,21 @@ export interface UseSheetDragOptions {
   downwardOnly?: boolean;
   /** Collapsed translateY override; measured from the sheet by default. */
   collapsedOffsetPx?: number;
+  /**
+   * Resting translateY (px) when not dragging; also the drag base. When set
+   * (including 0), the returned style always carries this transform at rest,
+   * so a release transitions straight from the live offset to the rest
+   * position with no jump. Undefined keeps the collapsed/undefined behaviour.
+   */
+  restOffsetPx?: number;
+  /** Live drag bounds override; defaults to `sheetDragBounds(mode, …)`. */
+  dragBounds?: { readonly min: number; readonly max: number };
+  /**
+   * Subtract the pointer travel accumulated before the drag locked, so the
+   * sheet starts moving from the rest position instead of jumping by the
+   * lock distance. Release decisions still use the full travel.
+   */
+  compensateLockOffset?: boolean;
   /** The caller's sheet element ref, used to measure the collapsed offset. */
   sheetRef?: { current: HTMLElement | null };
   /** Clock for velocity samples; tests inject a fake one. */
@@ -159,7 +181,7 @@ export interface UseSheetDragResult {
     onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
     onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => void;
   };
-  /** Sheet transform: live while dragging, the collapsed offset at rest. */
+  /** Sheet transform: live while dragging, the rest/collapsed offset at rest. */
   style: CSSProperties | undefined;
   /** Sheet class suffix (` bm-sheet-drag …`), merged after `sheet`. */
   className: string;
@@ -175,6 +197,8 @@ interface ActiveDrag {
   startX: number;
   startY: number;
   locked: boolean;
+  /** Pointer travel (dy) at the frame the drag locked; 0 until then. */
+  lockDy: number;
   samples: PointerSample[];
   /** Element that received pointerdown; capture target for window moves. */
   element: HTMLElement | null;
@@ -281,6 +305,20 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
       if (!decide) return;
       const now = optionsRef.current.now ?? defaultNow;
       const velocityY = velocityFromSamples([...drag.samples, { y: event.clientY, t: now() }]);
+      if (optionsRef.current.onRelease !== undefined) {
+        const opts = optionsRef.current;
+        const base =
+          opts.restOffsetPx !== undefined
+            ? opts.restOffsetPx
+            : opts.mode === 'collapsed'
+              ? collapsedOffsetRef.current
+              : 0;
+        const bounds = opts.dragBounds ?? sheetDragBounds(opts.mode, collapsedOffsetRef.current);
+        const effectiveDy = opts.compensateLockOffset === true ? dy - drag.lockDy : dy;
+        const currentOffsetY = dragOffset(base, effectiveDy, bounds);
+        optionsRef.current.onRelease({ currentOffsetY, dy, dx, velocityY });
+        return;
+      }
       const decision = sheetReleaseDecision({
         mode: optionsRef.current.mode,
         dy,
@@ -312,6 +350,7 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
         if (opts.downwardOnly === true && dy <= 0) return;
         if (!isVerticalDragLock(dx, dy)) return;
         drag.locked = true;
+        drag.lockDy = dy;
         measureCollapsedOffset(drag.element ?? event.target);
         collapsedOffsetRef.current = opts.collapsedOffsetPx ?? collapsedOffsetRef.current;
         setIsDragging(true);
@@ -325,9 +364,15 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
           // Inactive pointer: moves simply stop reaching this element.
         }
       }
-      const base = opts.mode === 'collapsed' ? collapsedOffsetRef.current : 0;
-      const bounds = sheetDragBounds(opts.mode, collapsedOffsetRef.current);
-      setOffsetY(dragOffset(base, dy, bounds));
+      const base =
+        opts.restOffsetPx !== undefined
+          ? opts.restOffsetPx
+          : opts.mode === 'collapsed'
+            ? collapsedOffsetRef.current
+            : 0;
+      const bounds = opts.dragBounds ?? sheetDragBounds(opts.mode, collapsedOffsetRef.current);
+      const effectiveDy = opts.compensateLockOffset === true ? dy - drag.lockDy : dy;
+      setOffsetY(dragOffset(base, effectiveDy, bounds));
     },
     [measureCollapsedOffset],
   );
@@ -345,6 +390,7 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
         startX: event.clientX,
         startY: event.clientY,
         locked: false,
+        lockDy: 0,
         samples: [{ y: event.clientY, t: now() }],
         element: event.currentTarget,
         detachWindowListeners: null,
@@ -414,14 +460,17 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
     [],
   );
 
+  const restOffsetPx = options.restOffsetPx;
   return useMemo<UseSheetDragResult>(() => {
     const style: CSSProperties | undefined = !enabled
       ? undefined
       : offsetY !== null
         ? { transform: `translateY(${offsetY}px)` }
-        : options.mode === 'collapsed'
-          ? { transform: `translateY(${collapsedOffset}px)` }
-          : undefined;
+        : restOffsetPx !== undefined
+          ? { transform: `translateY(${restOffsetPx}px)` }
+          : options.mode === 'collapsed'
+            ? { transform: `translateY(${collapsedOffset}px)` }
+            : undefined;
     return {
       dragProps: enabled
         ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel }
@@ -447,5 +496,6 @@ export function useSheetDrag(options: UseSheetDragOptions): UseSheetDragResult {
     offsetY,
     options.mode,
     collapsedOffset,
+    restOffsetPx,
   ]);
 }

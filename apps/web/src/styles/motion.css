@@ -83,9 +83,17 @@
 
 /* `backwards` (not `both`/`forwards`) so the finished entrance never locks
    the sheet's transform: drag, collapsed and expanded states keep working
-   through their own rules and inline styles once the glide is done. */
-.bm-app .sheet:not(.bm-sheet-dragging) {
+   through their own rules and inline styles once the glide is done.
+   Do NOT gate this entrance on `:not(.bm-sheet-dragging)`: toggling that
+   class on/off restarts the CSS entrance animation on every drag release. */
+.bm-app .sheet {
   animation: bm-sheet-in 260ms var(--ease-out) backwards;
+}
+
+/* The 3-detent nearby sheet rests at a translateY detent from first paint:
+   the entrance would flash it at full height for one frame. */
+.bm-app .sheet.bm-sheet-detents {
+  animation: none;
 }
 
 @keyframes bm-sheet-in {

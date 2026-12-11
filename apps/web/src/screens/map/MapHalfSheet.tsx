@@ -38,7 +38,100 @@ import {
   usePlacesSearch,
 } from '../search/SearchPanel';
 import { browseOrigin, placeMeta } from './browse';
-import { useSheetDrag } from './useSheetDrag';
+import { SHEET_VELOCITY_PX_PER_MS, useSheetDrag } from './useSheetDrag';
+
+/** Fallback sheet height (px) before measurement (or when unmeasurable). */
+export const DEFAULT_SHEET_HEIGHT_PX = 760;
+
+/** Apple/Google Maps style snap stops for the embedded nearby sheet. */
+export type NearbyDetent = 'full' | 'half' | 'peek';
+
+export interface NearbyDetentMetrics {
+  readonly fullY: number;
+  readonly halfY: number;
+  readonly peekY: number;
+}
+
+/**
+ * Detent translateY offsets for a sheet of `sheetHeightPx`: full shows the
+ * whole sheet, half rests 44% down (~56% visible) and peek rests 67% down
+ * (~33% visible, the default on `/` and `/map-half`). Heights at or below
+ * 200 px fall back to the default so a stale measurement still snaps
+ * sensibly instead of collapsing the stops together.
+ */
+export function computeNearbyDetents(sheetHeightPx: number): NearbyDetentMetrics {
+  const h = sheetHeightPx > 200 ? sheetHeightPx : DEFAULT_SHEET_HEIGHT_PX;
+  return {
+    fullY: 0,
+    halfY: Math.round(h * 0.44),
+    peekY: Math.round(h * 0.67),
+  };
+}
+
+const NEARBY_DETENT_ORDER: readonly NearbyDetent[] = ['full', 'half', 'peek'];
+
+/**
+ * Where a released drag settles. A horizontally dominant release stays put.
+ * Slow drags settle on the nearest stop to the live offset. A fast flick
+ * projects 180 ms of momentum, picks the nearest stop to the projection,
+ * guarantees at least one step in the flick direction, and never lands
+ * behind the flick (up never lower than current, down never higher).
+ */
+export function resolveNearbySnap(input: {
+  current: NearbyDetent;
+  currentOffsetY: number;
+  velocityY: number;
+  dx: number;
+  dy: number;
+  metrics: NearbyDetentMetrics;
+}): NearbyDetent {
+  const { current, currentOffsetY, velocityY, dx, dy, metrics } = input;
+  if (Math.abs(dx) > Math.abs(dy)) return current;
+  const stops: readonly { target: NearbyDetent; y: number }[] = [
+    { target: 'full', y: metrics.fullY },
+    { target: 'half', y: metrics.halfY },
+    { target: 'peek', y: metrics.peekY },
+  ];
+  const nearestTo = (y: number): NearbyDetent => {
+    let best = stops[0]?.target ?? 'full';
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const stop of stops) {
+      const distance = Math.abs(stop.y - y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = stop.target;
+      }
+    }
+    return best;
+  };
+  if (Math.abs(velocityY) <= SHEET_VELOCITY_PX_PER_MS) {
+    return nearestTo(currentOffsetY);
+  }
+  const projectedY = currentOffsetY + velocityY * 180;
+  let target = nearestTo(projectedY);
+  const currentIndex = NEARBY_DETENT_ORDER.indexOf(current);
+  if (velocityY < -SHEET_VELOCITY_PX_PER_MS) {
+    // Flick up: at least one stop toward full, never below current.
+    if (target === current) {
+      target = current === 'peek' ? 'half' : current === 'half' ? 'full' : 'full';
+    }
+    if (NEARBY_DETENT_ORDER.indexOf(target) > currentIndex) target = current;
+  } else {
+    // Flick down: at least one stop toward peek, never above current.
+    if (target === current) {
+      target = current === 'full' ? 'half' : current === 'half' ? 'peek' : 'peek';
+    }
+    if (NEARBY_DETENT_ORDER.indexOf(target) < currentIndex) target = current;
+  }
+  return target;
+}
+
+/** Handle-tap cycle: full -> half -> peek -> half (peek expands to half). */
+function nextNearbyDetent(detent: NearbyDetent): NearbyDetent {
+  if (detent === 'full') return 'half';
+  if (detent === 'half') return 'peek';
+  return 'half';
+}
 
 function statusLine(place: PlaceSummary) {
   if (place.open === null) {
@@ -286,7 +379,7 @@ function QuickChipIcon({ icon }: { icon: string }) {
   );
 }
 
-export function MapHalfSheet() {
+export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const trpc = useTRPC();
@@ -301,10 +394,14 @@ export function MapHalfSheet() {
   const autoFocusSearch =
     new URLSearchParams(location.search).get('focus') === 'search' || stateFocusSearch;
   const favoritesView = new URLSearchParams(location.search).get('view') === 'favorites';
-  // Expanded sheet opens full height so mobile shows all sections + rows
-  // comfortably; dragging down steps to half then back to `/`. Under
-  // `?parity=1`, the v5 half-sheet layout renders unchanged.
-  const [full, setFull] = useState(() => !parity);
+  // Three detents: peek (~33% visible) is the default on `/` and
+  // `/map-half`; search and favorites enter at full. Under `?parity=1` the
+  // v5 half-sheet layout renders unchanged, so parity keeps the old
+  // non-full starting point and the drag hook stays disabled there.
+  const [detent, setDetent] = useState<NearbyDetent>(() =>
+    parity ? 'half' : autoFocusSearch || favoritesView ? 'full' : 'peek',
+  );
+  const [sheetHeight, setSheetHeight] = useState(DEFAULT_SHEET_HEIGHT_PX);
   const [picksOpen, setPicksOpen] = useState(true);
   const [advOpen, setAdvOpen] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
@@ -322,23 +419,56 @@ export function MapHalfSheet() {
   }
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const sheetElementRef = useRef<HTMLDivElement | null>(null);
+  const metrics = computeNearbyDetents(sheetHeight);
+  const currentRestY =
+    detent === 'full' ? metrics.fullY : detent === 'half' ? metrics.halfY : metrics.peekY;
+
+  // Track the real sheet height so peek/half/full scale on every phone;
+  // the fallback keeps the stops sane before measurement (and in jsdom).
+  useEffect(() => {
+    const element = sheetElementRef.current;
+    if (element === null || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const height = entry.contentRect.height;
+        if (height > 0) {
+          setSheetHeight((prev) => (prev === height ? prev : height));
+        }
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   const sheetDrag = useSheetDrag({
-    // `normal` decides both directions (up to full, down to `/`); `expanded`
-    // decides only pull-down (full back to half).
-    mode: full ? 'expanded' : 'normal',
+    mode: detent === 'full' ? 'expanded' : 'normal',
     sheetRef: sheetElementRef,
     enabled: !parity,
-    downwardOnly: full,
+    restOffsetPx: parity ? undefined : currentRestY,
+    // Bounds are exactly the outer detents: pulling past full (0) or past
+    // peek rubber-bands via SHEET_RUBBER_FACTOR in the drag hook and snaps
+    // back to full or peek on release. There is no dismiss detent.
+    dragBounds: parity ? undefined : { min: 0, max: metrics.peekY },
+    compensateLockOffset: true,
+    downwardOnly: detent === 'full',
     canStartDrag: (event) =>
       event.currentTarget !== scrollRef.current || (scrollRef.current?.scrollTop ?? 0) <= 0,
-    onPullUp: () => setFull(true),
-    onPullDown: () => {
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      if (full) {
-        setFull(false);
-      } else {
-        void navigate('/');
+    onRelease: ({ currentOffsetY, velocityY, dx, dy }) => {
+      const next = resolveNearbySnap({
+        current: detent,
+        currentOffsetY,
+        velocityY,
+        dx,
+        dy,
+        metrics,
+      });
+      if (
+        next !== detent &&
+        NEARBY_DETENT_ORDER.indexOf(next) > NEARBY_DETENT_ORDER.indexOf(detent)
+      ) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
       }
+      setDetent(next);
     },
   });
 
@@ -346,15 +476,15 @@ export function MapHalfSheet() {
   const typing = searchState.trimmed.length > 0;
   const searchMode = autoFocusSearch || typing;
   const focusedEmpty = searchState.focused && !typing;
-  // Entering search (focus or typing) expands half -> full. Collapsing by
-  // hand while search stays active does not re-expand until search is
-  // re-entered. Adjusted during render (the MapPlaceSheet pattern; an
-  // effect trips react-hooks/set-state-in-effect).
+  // Entering search (focus or typing) expands any detent -> full.
+  // Collapsing by hand while search stays active does not re-expand until
+  // search is re-entered. Adjusted during render (the MapPlaceSheet
+  // pattern; an effect trips react-hooks/set-state-in-effect).
   const searchActive = !parity && (searchState.focused || typing);
   const [wasSearchActive, setWasSearchActive] = useState(searchActive);
   if (searchActive !== wasSearchActive) {
     setWasSearchActive(searchActive);
-    if (searchActive) setFull(true);
+    if (searchActive) setDetent('full');
   }
 
   // A new origin (or filter) changes each query key; keep the previous
@@ -635,24 +765,47 @@ export function MapHalfSheet() {
   return (
     <>
       <div
-        className={`sheet half${!parity && full ? ' bm-half-full' : ''}${sheetDrag.className}`}
-        style={sheetDrag.style}
+        className={`sheet half${!parity && detent === 'full' ? ' bm-half-full' : ''}${
+          parity ? '' : ' bm-sheet-detents'
+        }${sheetDrag.className}`}
+        style={
+          parity
+            ? sheetDrag.style
+            : ({
+                ...sheetDrag.style,
+                '--bm-half-rest-y': `${currentRestY}px`,
+              } as CSSProperties)
+        }
         ref={sheetElementRef}
         onClickCapture={sheetDrag.onClickCapture}
       >
         <button
           type="button"
           className="handle"
-          aria-label={full ? '收合一半' : '收合'}
+          aria-label={
+            parity
+              ? detent === 'full'
+                ? '收合一半'
+                : '收合'
+              : detent === 'full'
+                ? '收合一半'
+                : detent === 'half'
+                  ? '收合為預覽'
+                  : '展開一半'
+          }
           aria-expanded
           style={{ touchAction: 'none' }}
           {...sheetDrag.dragProps}
           onClick={() => {
-            if (full) {
-              setFull(false);
-            } else {
-              void navigate('/');
+            if (parity) {
+              if (detent === 'full') {
+                setDetent('half');
+              } else {
+                void navigate('/');
+              }
+              return;
             }
+            setDetent(nextNearbyDetent(detent));
           }}
         />
         {parity || favoritesView ? null : (
@@ -736,12 +889,22 @@ export function MapHalfSheet() {
                 </div>
               </>
             ) : null}
-            <div className={searchMode ? 'bm-nearby-head' : 'bm-nearby-head bm-nearby-head-clean'}>
+            <div
+              className={searchMode ? 'bm-nearby-head' : 'bm-nearby-head bm-nearby-head-clean'}
+              {...sheetDrag.dragProps}
+            >
               <h2 className="bm-nearby-title">附近餐廳</h2>
-              <button type="button" className="bm-nearby-back" onClick={() => void navigate('/')}>
-                <Icon name="map" className="ic-s" />
-                返回地圖
-              </button>
+              {embedded && detent === 'peek' ? null : embedded ? (
+                <button type="button" className="bm-nearby-back" onClick={() => setDetent('peek')}>
+                  <Icon name="map" className="ic-s" />
+                  收合
+                </button>
+              ) : (
+                <button type="button" className="bm-nearby-back" onClick={() => void navigate('/')}>
+                  <Icon name="map" className="ic-s" />
+                  返回地圖
+                </button>
+              )}
             </div>
             {typing ? null : (
               <>
