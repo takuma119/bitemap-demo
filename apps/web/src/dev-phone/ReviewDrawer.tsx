@@ -7,12 +7,15 @@
  * and guarded revert. All backend calls fail gracefully into an inline
  * error banner — the drawer stays usable when the plugin is absent.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 
 import { renderAnnotatedCanvas } from './elementInspector';
+import { getReviewStrings, useReviewLang } from './reviewI18n';
+import type { ReviewLang, ReviewStrings } from './reviewI18n';
 import type {
   AddedShape,
+  BasicShapeKind,
   ElementIdentity,
   GitInfo,
   PinCategory,
@@ -27,6 +30,8 @@ import type {
 } from './reviewTypes';
 
 export interface ReviewDrawerProps {
+  /** Reviewer language; falls back to the stored choice when omitted. */
+  lang?: ReviewLang;
   tab: 'review' | 'history';
   onTabChange: (tab: 'review' | 'history') => void;
   onClose: () => void;
@@ -46,14 +51,12 @@ export interface ReviewDrawerProps {
   onUpdateAddition: (shape: AddedShape) => void;
   onRemoveAddition: (id: string) => void;
   onAfterRevert: () => void;
-  onAgentPrompt: (prompt: string) => void;
   onFeedbackSubmitted?: (round: number) => void;
   listener?: ReviewListenerInfo | null;
 }
 
 interface FeedbackResponse {
   round: number;
-  agentPrompt: string;
 }
 
 interface ApproveResponse {
@@ -143,8 +146,53 @@ function targetLabel(target: ElementIdentity): string {
   return target.componentName ?? target.tagName;
 }
 
+/** Localised label for a basic add-shape kind. */
+function shapeLabel(kind: BasicShapeKind, strings: ReviewStrings): string {
+  switch (kind) {
+    case 'box':
+      return strings.shapeBox;
+    case 'pill':
+      return strings.shapePill;
+    case 'circle':
+      return strings.shapeCircle;
+    case 'text':
+      return strings.shapeText;
+  }
+}
+
+/** Localised label for a pin category. */
+function pinCategoryLabel(category: PinCategory, strings: ReviewStrings): string {
+  switch (category) {
+    case 'change':
+      return strings.pinCategoryChange;
+    case 'remove':
+      return strings.pinCategoryRemove;
+    case 'keep':
+      return strings.pinCategoryKeep;
+    case 'note':
+      return strings.pinCategoryNote;
+  }
+}
+
+/** Localised badge text for a round status (the raw value stays in `data-status`). */
+function statusLabel(status: RoundRecord['status'], strings: ReviewStrings): string {
+  switch (status) {
+    case 'baseline':
+      return strings.statusBaseline;
+    case 'ready':
+      return strings.statusReady;
+    case 'changes_requested':
+      return strings.statusChangesRequested;
+    case 'approved':
+      return strings.statusApproved;
+    case 'reverted':
+      return strings.statusReverted;
+  }
+}
+
 export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
   const {
+    lang: langProp,
     tab,
     onTabChange,
     onClose,
@@ -164,17 +212,21 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onUpdateAddition,
     onRemoveAddition,
     onAfterRevert,
-    onAgentPrompt,
     onFeedbackSubmitted,
     listener,
   } = props;
 
+  const [storedLang] = useReviewLang();
+  const t = getReviewStrings(langProp ?? storedLang);
+
   const [busy, setBusy] = useState<BusyAction>(null);
   const [error, setError] = useState<string | null>(null);
-  const [feedbackPrompt, setFeedbackPrompt] = useState<string | null>(null);
-  const [feedbackDirect, setFeedbackDirect] = useState(false);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ round: number; direct: boolean } | null>(
+    null,
+  );
   const [approveSummary, setApproveSummary] = useState<string | null>(null);
-  const [copied, setCopied] = useState<'prompt' | 'pr' | null>(null);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
+  const [prCopied, setPrCopied] = useState(false);
   const [expandedRound, setExpandedRound] = useState<number | null>(null);
   const [diffs, setDiffs] = useState<Record<number, DiffInfo>>({});
   const [diffLoading, setDiffLoading] = useState<number | null>(null);
@@ -189,24 +241,24 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onSelect({ kind, id });
   };
 
-  const copyText = (text: string, kind: 'prompt' | 'pr'): void => {
+  const copyPrSummaryText = (text: string): void => {
     setError(null);
     const clipboard = navigator.clipboard;
     if (clipboard === undefined) {
-      setError('Clipboard unavailable in this browser.');
+      setError(t.clipboardUnavailable);
       return;
     }
     clipboard
       .writeText(text)
-      .then(() => setCopied(kind))
-      .catch(() => setError('Copy failed — the browser refused clipboard access.'));
+      .then(() => setPrCopied(true))
+      .catch(() => setError(t.copyFailed));
   };
 
   const sendFeedback = async (): Promise<void> => {
     setBusy('feedback');
     setError(null);
-    setCopied(null);
-    setFeedbackDirect(false);
+    setPrCopied(false);
+    setFeedbackNotice(null);
     try {
       const additions = draft.additions ?? [];
       const routes = [
@@ -253,32 +305,56 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         pins: draft.pins,
         screenshots,
       });
-      setFeedbackPrompt(result.agentPrompt);
-      setFeedbackDirect(listener !== null && listener !== undefined);
-      onAgentPrompt(result.agentPrompt);
+      setFeedbackNotice({
+        round: result.round,
+        direct: listener !== null && listener !== undefined,
+      });
       onFeedbackSubmitted?.(result.round);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Sending feedback failed.');
+      setError(caught instanceof Error ? caught.message : t.sendingFeedbackFailed);
     } finally {
       setBusy(null);
     }
   };
 
-  const approveRound = async (): Promise<void> => {
+  /** Opens the double-confirm dialog; approving only happens on confirm. */
+  const openApproveConfirm = (): void => {
+    setError(null);
+    setPrCopied(false);
+    setApproveConfirmOpen(true);
+  };
+
+  const closeApproveConfirm = (): void => {
+    if (busy === 'approve') return;
+    setApproveConfirmOpen(false);
+  };
+
+  const confirmApproveRound = async (): Promise<void> => {
     setBusy('approve');
     setError(null);
-    setCopied(null);
+    setPrCopied(false);
     try {
       const result = await postJson<ApproveResponse>('/__dev-review/approve', {
         round: draft.round > 0 ? draft.round : undefined,
       });
+      setApproveConfirmOpen(false);
       setApproveSummary(result.prSummary);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Approving the round failed.');
+      setError(caught instanceof Error ? caught.message : t.approvingFailed);
     } finally {
       setBusy(null);
     }
   };
+
+  // Escape closes the confirm dialog (unless a submission is in flight).
+  useEffect(() => {
+    if (!approveConfirmOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && busy !== 'approve') setApproveConfirmOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [approveConfirmOpen, busy]);
 
   const loadDiff = (round: number): void => {
     setDiffLoading(round);
@@ -286,7 +362,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     getJson<DiffInfo>(`/__dev-review/diff?round=${round}`)
       .then((diff) => setDiffs((prev) => ({ ...prev, [round]: diff })))
       .catch((caught: unknown) =>
-        setError(caught instanceof Error ? caught.message : 'Loading the diff failed.'),
+        setError(caught instanceof Error ? caught.message : t.loadingDiffFailed),
       )
       .finally(() => setDiffLoading(null));
   };
@@ -310,7 +386,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         onAfterRevert();
       })
       .catch((caught: unknown) =>
-        setError(caught instanceof Error ? caught.message : 'Reverting failed.'),
+        setError(caught instanceof Error ? caught.message : t.revertingFailed),
       )
       .finally(() => setBusy(null));
   };
@@ -328,15 +404,15 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     draft.edits.length + (draft.deletes ?? []).length + additions.length + draft.pins.length > 0;
   const sortedRounds = [...rounds].sort((a, b) => b.round - a.round);
   const revertBlockedReason = !git.isClean
-    ? 'Working tree has uncommitted changes.'
+    ? t.revertBlockedDirty
     : git.isMainBranch
-      ? 'Cannot revert while on the main branch.'
+      ? t.revertBlockedMain
       : null;
 
   return (
-    <aside className="bm-rev-drawer" aria-label="Visual review">
+    <aside className="bm-rev-drawer" aria-label={t.drawerAria}>
       <div className="bm-rev-drawer-head">
-        <div className="bm-rev-tabs" role="tablist" aria-label="Review drawer">
+        <div className="bm-rev-tabs" role="tablist" aria-label={t.drawerTabsAria}>
           <button
             type="button"
             role="tab"
@@ -344,7 +420,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             className={tab === 'review' ? 'is-active' : undefined}
             onClick={() => onTabChange('review')}
           >
-            Review
+            {t.tabReview}
           </button>
           <button
             type="button"
@@ -353,13 +429,13 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             className={tab === 'history' ? 'is-active' : undefined}
             onClick={() => onTabChange('history')}
           >
-            History
+            {t.tabHistory}
           </button>
         </div>
         <button
           type="button"
           className="bm-rev-icon-btn"
-          aria-label="Close drawer"
+          aria-label={t.closeDrawer}
           onClick={onClose}
         >
           ✕
@@ -370,27 +446,26 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         <>
           <div className="bm-rev-drawer-body">
             <div className="bm-rev-counts" role="status">
-              <span>{draft.edits.length} moves/resizes</span>
+              <span>{t.movesCount(draft.edits.length)}</span>
               <span aria-hidden="true">·</span>
-              <span>{(draft.deletes ?? []).length} removals</span>
+              <span>{t.removalsCount((draft.deletes ?? []).length)}</span>
               <span aria-hidden="true">·</span>
-              <span>{additions.length} added shapes</span>
+              <span>{t.addedShapesCount(additions.length)}</span>
               <span aria-hidden="true">·</span>
-              <span>{draft.pins.length} pins</span>
+              <span>{t.pinsCount(draft.pins.length)}</span>
             </div>
 
             {!hasItems ? (
-              <p className="bm-rev-empty">
-                No moves/resizes, removals, added shapes or pins yet. Press <strong>E</strong> to
-                move, resize or remove elements, <strong>A</strong> to add a basic shape,{' '}
-                <strong>P</strong> to drop a pin.
-              </p>
+              <p className="bm-rev-empty">{t.emptyReview}</p>
             ) : (
               routes.map((route) => (
                 <section key={route} className="bm-rev-route-group">
                   <h3 className="bm-rev-route-title" title={route}>
                     {route}
                   </h3>
+                  {draft.edits.filter((edit) => edit.route === route).length > 0 ? (
+                    <h4 className="bm-rev-route-title">{t.sectionLayoutMoves}</h4>
+                  ) : null}
                   {draft.edits
                     .filter((edit) => edit.route === route)
                     .map((edit) => (
@@ -414,7 +489,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         <button
                           type="button"
                           className="bm-rev-item-remove"
-                          aria-label={`Remove edit on ${targetLabel(edit.target)}`}
+                          aria-label={t.removeEditAria(targetLabel(edit.target))}
                           onClick={() => {
                             onRemoveEdit(edit.id);
                             if (isSelected('edit', edit.id)) onSelect(null);
@@ -425,7 +500,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                       </div>
                     ))}
                   {(draft.deletes ?? []).filter((del) => del.route === route).length > 0 ? (
-                    <h4 className="bm-rev-route-title">Marked for removal</h4>
+                    <h4 className="bm-rev-route-title">{t.sectionMarkedRemoval}</h4>
                   ) : null}
                   {(draft.deletes ?? [])
                     .filter((del) => del.route === route)
@@ -441,7 +516,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         >
                           <span className="bm-rev-item-name">
                             {targetLabel(del.target)}{' '}
-                            <span className="bm-rev-tag-remove">REMOVE</span>
+                            <span className="bm-rev-tag-remove">{t.removeTag}</span>
                           </span>
                           <span className="bm-rev-item-meta" title={del.target.selector}>
                             {del.target.selector}
@@ -450,16 +525,19 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         <button
                           type="button"
                           className="bm-rev-item-remove"
-                          aria-label={`Undo removal of ${targetLabel(del.target)}`}
+                          aria-label={t.undoRemovalAria(targetLabel(del.target))}
                           onClick={() => {
                             onRemoveDelete(del.id);
                             if (isSelected('delete', del.id)) onSelect(null);
                           }}
                         >
-                          Undo
+                          {t.undoRemoval}
                         </button>
                       </div>
                     ))}
+                  {additions.filter((addition) => addition.route === route).length > 0 ? (
+                    <h4 className="bm-rev-route-title">{t.sectionAddedShapes}</h4>
+                  ) : null}
                   {additions
                     .filter((addition) => addition.route === route)
                     .map((addition) => (
@@ -468,7 +546,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         className={`bm-rev-item is-addition${isSelected('addition', addition.id) ? ' is-selected' : ''}`}
                       >
                         <span className="bm-rev-shape-badge">
-                          ADD {addition.shape.toUpperCase()}
+                          {t.addedBadge(shapeLabel(addition.shape, t))}
                         </span>
                         <button
                           type="button"
@@ -478,7 +556,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                           <span className="bm-rev-item-name">
                             {addition.label.trim() !== ''
                               ? addition.label
-                              : `Added ${addition.shape}`}
+                              : t.addedFallback(shapeLabel(addition.shape, t))}
                           </span>
                           <span className="bm-rev-item-meta">
                             {`${Math.round(addition.rect.x)}, ${Math.round(addition.rect.y)} · ${Math.round(addition.rect.width)}×${Math.round(addition.rect.height)}`}
@@ -489,8 +567,8 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                           type="text"
                           className="bm-rev-addition-label-input"
                           defaultValue={addition.label}
-                          placeholder="What should the AI design here?"
-                          aria-label={`Purpose for added ${addition.shape}`}
+                          placeholder={t.shapePurposePlaceholder}
+                          aria-label={t.purposeForAddedAria(shapeLabel(addition.shape, t))}
                           onBlur={(event) => {
                             if (event.target.value !== addition.label) {
                               onUpdateAddition({ ...addition, label: event.target.value });
@@ -500,7 +578,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         <button
                           type="button"
                           className="bm-rev-item-remove"
-                          aria-label={`Delete added ${addition.shape}`}
+                          aria-label={t.deleteAddedAria(shapeLabel(addition.shape, t))}
                           onClick={() => {
                             onRemoveAddition(addition.id);
                             if (isSelected('addition', addition.id)) onSelect(null);
@@ -510,6 +588,9 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         </button>
                       </div>
                     ))}
+                  {draft.pins.filter((pin) => pin.route === route).length > 0 ? (
+                    <h4 className="bm-rev-route-title">{t.sectionCommentPins}</h4>
+                  ) : null}
                   {draft.pins
                     .filter((pin) => pin.route === route)
                     .map((pin) => (
@@ -526,14 +607,14 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                           onClick={() => focusItem('pin', pin.id, route)}
                         >
                           <span className="bm-rev-item-name">
-                            {pin.target?.componentName ?? pin.target?.tagName ?? 'Pin'}
+                            {pin.target?.componentName ?? pin.target?.tagName ?? t.pinFallback}
                           </span>
                           <span className="bm-rev-item-meta">
                             {pin.target?.selector ?? `${Math.round(pin.x)}, ${Math.round(pin.y)}`}
                           </span>
                         </button>
                         <select
-                          aria-label={`Category for pin ${pin.number}`}
+                          aria-label={t.categoryForPinAria(pin.number)}
                           value={pin.category}
                           onChange={(event) =>
                             onUpdatePin({
@@ -544,8 +625,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         >
                           {PIN_CATEGORIES.map((category) => (
                             <option key={category} value={category}>
-                              {category[0]?.toUpperCase()}
-                              {category.slice(1)}
+                              {pinCategoryLabel(category, t)}
                             </option>
                           ))}
                         </select>
@@ -553,8 +633,8 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                           key={pin.id}
                           type="text"
                           defaultValue={pin.comment}
-                          placeholder="Comment…"
-                          aria-label={`Comment for pin ${pin.number}`}
+                          placeholder={t.pinCommentPlaceholder}
+                          aria-label={t.commentForPinAria(pin.number)}
                           onBlur={(event) => {
                             if (event.target.value !== pin.comment) {
                               onUpdatePin({ ...pin, comment: event.target.value });
@@ -564,7 +644,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         <button
                           type="button"
                           className="bm-rev-item-remove"
-                          aria-label={`Delete pin ${pin.number}`}
+                          aria-label={t.deletePinAria(pin.number)}
                           onClick={() => {
                             onRemovePin(pin.id);
                             if (isSelected('pin', pin.id)) onSelect(null);
@@ -579,14 +659,14 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             )}
 
             <label className="bm-rev-note-label" htmlFor="bm-rev-general-note">
-              Round notes
+              {t.generalNoteLabel}
             </label>
             <textarea
               id="bm-rev-general-note"
               className="bm-rev-note"
               rows={3}
               value={draft.generalNote}
-              placeholder="Notes for the agent (applies to the whole round)…"
+              placeholder={t.generalNotePlaceholder}
               onChange={(event) => onGeneralNoteChange(event.target.value)}
             />
           </div>
@@ -595,36 +675,28 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             {listener !== null && listener !== undefined ? (
               <div className="bm-rev-listener-status" role="status">
                 <span className="bm-rev-listener-dot" aria-hidden="true" />
-                {`Connected to AI session (${listener.agent}) — Send Feedback delivers directly`}
+                {t.listenerConnected(listener.agent)}
               </div>
-            ) : (
-              <p className="bm-rev-listener-hint bm-rev-hint">
-                Copy prompt to paste into your AI chat, or have your agent run pnpm review wait
-                --next
-              </p>
-            )}
+            ) : null}
             {error !== null ? (
               <div className="bm-rev-banner is-error" role="alert">
                 {error}
               </div>
             ) : null}
-            {feedbackPrompt !== null ? (
-              <div className="bm-rev-banner is-success">
+            {feedbackNotice !== null ? (
+              <div className="bm-rev-banner is-success" role="status">
                 <span>
-                  {feedbackDirect
-                    ? 'Sent directly to your AI session!'
-                    : `Feedback sent (Round ${draft.round}).`}
+                  {feedbackNotice.direct
+                    ? t.feedbackSentDirect
+                    : t.feedbackSentRound(feedbackNotice.round)}
                 </span>
-                <button type="button" onClick={() => copyText(feedbackPrompt, 'prompt')}>
-                  {copied === 'prompt' ? 'Copied ✓' : 'Copy Agent Prompt'}
-                </button>
               </div>
             ) : null}
             {approveSummary !== null ? (
               <div className="bm-rev-banner is-success">
-                <span>Round {draft.round} approved.</span>
-                <button type="button" onClick={() => copyText(approveSummary, 'pr')}>
-                  {copied === 'pr' ? 'Copied ✓' : 'Copy PR Summary'}
+                <span>{t.approvedBanner(draft.round)}</span>
+                <button type="button" onClick={() => copyPrSummaryText(approveSummary)}>
+                  {prCopied ? t.copied : t.copyPrSummary}
                 </button>
               </div>
             ) : null}
@@ -632,9 +704,9 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
               type="button"
               className="bm-rev-btn is-approve"
               disabled={busy !== null}
-              onClick={() => void approveRound()}
+              onClick={openApproveConfirm}
             >
-              {busy === 'approve' ? 'Approving…' : 'Approve Round'}
+              {busy === 'approve' ? t.approving : t.approveUi}
             </button>
             <button
               type="button"
@@ -642,7 +714,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
               disabled={busy !== null}
               onClick={() => void sendFeedback()}
             >
-              {busy === 'feedback' ? 'Sending…' : 'Send Feedback'}
+              {busy === 'feedback' ? t.sending : t.sendFeedback}
             </button>
           </div>
         </>
@@ -654,7 +726,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             </div>
           ) : null}
           {sortedRounds.length === 0 ? (
-            <p className="bm-rev-empty">No rounds yet. Send feedback to start round 1.</p>
+            <p className="bm-rev-empty">{t.noRoundsYet}</p>
           ) : (
             sortedRounds.map((round) => {
               const expanded = expandedRound === round.round;
@@ -668,12 +740,12 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                     onClick={() => toggleRound(round.round)}
                   >
                     <span className="bm-rev-round-badge" data-status={round.status}>
-                      {round.status}
+                      {statusLabel(round.status, t)}
                     </span>
                     <span className="bm-rev-round-main">
-                      <span className="bm-rev-round-title">Round {round.round}</span>
+                      <span className="bm-rev-round-title">{t.roundTitle(round.round)}</span>
                       <span className="bm-rev-round-summary">
-                        {round.summary || 'No summary yet'}
+                        {round.summary || t.noSummaryYet}
                       </span>
                       <span className="bm-rev-round-meta">
                         {round.agent ?? '—'} · {shortSha(round.commitSha)} ·{' '}
@@ -685,7 +757,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                   {expanded ? (
                     <div className="bm-rev-round-detail">
                       {diffLoading === round.round ? (
-                        <p className="bm-rev-empty">Loading diff…</p>
+                        <p className="bm-rev-empty">{t.loadingDiff}</p>
                       ) : diff !== undefined ? (
                         <>
                           {diff.diffStat !== '' ? (
@@ -698,17 +770,17 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                               ))}
                             </ul>
                           ) : (
-                            <p className="bm-rev-empty">No file changes recorded.</p>
+                            <p className="bm-rev-empty">{t.noFileChanges}</p>
                           )}
                           {diff.diffText !== '' ? (
                             <details>
-                              <summary>Full diff</summary>
+                              <summary>{t.fullDiff}</summary>
                               <pre className="bm-rev-difftext">{diff.diffText}</pre>
                             </details>
                           ) : null}
                         </>
                       ) : (
-                        <p className="bm-rev-empty">Diff unavailable.</p>
+                        <p className="bm-rev-empty">{t.diffUnavailable}</p>
                       )}
 
                       {round.screenshots.length > 0 ? (
@@ -730,12 +802,12 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                                   >
                                     <img
                                       src={assetUrl(shot.beforePath)}
-                                      alt={`Before — ${shot.route}`}
+                                      alt={`${t.beforeShot} — ${shot.route}`}
                                     />
-                                    <span>Before</span>
+                                    <span>{t.beforeShot}</span>
                                   </button>
                                 ) : (
-                                  <span className="bm-rev-shot is-missing">No before shot</span>
+                                  <span className="bm-rev-shot is-missing">{t.noBeforeShot}</span>
                                 )}
                                 {shot.annotatedPath ? (
                                   <button
@@ -747,34 +819,36 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                                   >
                                     <img
                                       src={assetUrl(shot.annotatedPath)}
-                                      alt={`Annotated — ${shot.route}`}
+                                      alt={`${t.annotatedShot} — ${shot.route}`}
                                     />
-                                    <span>Annotated</span>
+                                    <span>{t.annotatedShot}</span>
                                   </button>
                                 ) : (
-                                  <span className="bm-rev-shot is-missing">No annotated shot</span>
+                                  <span className="bm-rev-shot is-missing">
+                                    {t.noAnnotatedShot}
+                                  </span>
                                 )}
                               </div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="bm-rev-empty">No screenshots for this round.</p>
+                        <p className="bm-rev-empty">{t.noScreenshotsForRound}</p>
                       )}
 
                       {confirmRevertRound === round.round ? (
                         <div className="bm-rev-revert-confirm">
-                          <span>Revert the branch to Round {round.round}?</span>
+                          <span>{t.revertConfirmPrompt(round.round)}</span>
                           <button
                             type="button"
                             className="is-danger"
                             disabled={busy !== null}
                             onClick={() => revertRound(round.round)}
                           >
-                            {busy === 'revert' ? 'Reverting…' : 'Confirm revert'}
+                            {busy === 'revert' ? t.reverting : t.confirmRevert}
                           </button>
                           <button type="button" onClick={() => setConfirmRevertRound(null)}>
-                            Cancel
+                            {t.cancel}
                           </button>
                         </div>
                       ) : (
@@ -786,7 +860,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                             title={revertBlockedReason ?? undefined}
                             onClick={() => setConfirmRevertRound(round.round)}
                           >
-                            Revert to Round {round.round}
+                            {t.revertToRound(round.round)}
                           </button>
                           {revertBlockedReason !== null ? (
                             <span className="bm-rev-hint">{revertBlockedReason}</span>
@@ -801,6 +875,55 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
           )}
         </div>
       )}
+
+      {approveConfirmOpen ? (
+        <div className="bm-rev-confirm-backdrop" onClick={() => closeApproveConfirm()}>
+          <div
+            className="bm-rev-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.approveDialogTitle}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="bm-rev-confirm-title">{t.approveDialogTitle}</h2>
+            <div className="bm-rev-confirm-meta">
+              <div className="bm-rev-confirm-meta-row">
+                <span className="bm-rev-confirm-meta-label">{t.roundLabel}</span>
+                <span className="bm-rev-confirm-meta-value">
+                  {`${t.roundTitle(draft.round)} · v${draft.round}`}
+                </span>
+              </div>
+              <div className="bm-rev-confirm-meta-row">
+                <span className="bm-rev-confirm-meta-label">{t.branchLabel}</span>
+                <span className="bm-rev-confirm-meta-value">{git.branch || '—'}</span>
+              </div>
+              <div className="bm-rev-confirm-meta-row">
+                <span className="bm-rev-confirm-meta-label">{t.commitLabel}</span>
+                <span className="bm-rev-confirm-meta-value">{shortSha(git.headSha)}</span>
+              </div>
+            </div>
+            <p className="bm-rev-confirm-body">{t.approveDialogBody}</p>
+            {error !== null ? (
+              <p className="bm-rev-confirm-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <div className="bm-rev-confirm-actions">
+              <button type="button" disabled={busy !== null} onClick={() => closeApproveConfirm()}>
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                className="bm-rev-confirm-approve"
+                disabled={busy !== null}
+                onClick={() => void confirmApproveRound()}
+              >
+                {busy === 'approve' ? t.approving : t.confirmApprove}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </aside>
   );
 }

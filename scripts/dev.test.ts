@@ -157,4 +157,11 @@ describe('buildDevEnv', () => {
     expect('FIXED_NOW_MS' in out).toBe(true);
     expect('DEV_AUTH' in out).toBe(false);
   });
+
+  it('syncs VITE_FIXED_NOW_MS from FIXED_NOW_MS and preserves an explicit VITE_FIXED_NOW_MS', () => {
+    const out = buildDevEnv({});
+    expect(out.VITE_FIXED_NOW_MS).toBe(out.FIXED_NOW_MS);
+    expect(buildDevEnv({ VITE_FIXED_NOW_MS: '1234567890' }).VITE_FIXED_NOW_MS).toBe('1234567890');
+    expect(buildDevEnv({ VITE_FIXED_NOW_MS: '' }).VITE_FIXED_NOW_MS).toBe('');
+  });
 });

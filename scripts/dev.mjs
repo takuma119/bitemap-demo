@@ -86,6 +86,13 @@ export function buildDevEnv(env = process.env, referenceNowMs = Date.now()) {
     out.FIXED_NOW_MS = String(taipei4pmMs(referenceNowMs));
     if (env.DEV_AUTH === undefined) out.DEV_AUTH = '1';
   }
+  if (
+    typeof out.FIXED_NOW_MS === 'string' &&
+    out.FIXED_NOW_MS !== '' &&
+    env.VITE_FIXED_NOW_MS === undefined
+  ) {
+    out.VITE_FIXED_NOW_MS = out.FIXED_NOW_MS;
+  }
   return out;
 }
 

@@ -21,6 +21,8 @@ import type { ReactElement, ReactNode } from 'react';
 import './DevPhoneShell.css';
 import { IframeReviewOverlay } from './IframeReviewOverlay';
 import { ReviewDrawer } from './ReviewDrawer';
+import { REVIEW_LANG_OPTIONS, getReviewStrings, useReviewLang } from './reviewI18n';
+import type { ReviewStrings } from './reviewI18n';
 import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewTypes';
 import type {
   AddedShape,
@@ -77,14 +79,8 @@ const REVIEW_STATE_URL = '/__dev-review/state';
 const REVIEW_DRAFT_URL = '/__dev-review/draft';
 const REVIEW_UNLOCK_URL = '/__dev-review/unlock';
 const REVIEW_VIEWPORT_URL = '/__dev-review/viewport';
-const REVIEW_SNAPSHOT_URL = '/__dev-review/snapshot';
 const REVIEW_PREVIEW_BUILD_URL = '/__dev-review/preview-build';
-const SHAPE_OPTIONS: { kind: BasicShapeKind; label: string }[] = [
-  { kind: 'box', label: 'Box' },
-  { kind: 'pill', label: 'Pill' },
-  { kind: 'circle', label: 'Circle' },
-  { kind: 'text', label: 'Text' },
-];
+const SHAPE_KINDS: BasicShapeKind[] = ['box', 'pill', 'circle', 'text'];
 const REVIEW_AUTOSAVE_DEBOUNCE_MS = 600;
 const FILE_ACTIVITY_WINDOW_MS = 3_000;
 const MAX_HISTORY_DEPTH = 100;
@@ -122,8 +118,42 @@ function assetUrl(path: string): string {
 }
 
 /** Version heading: `v0 · Baseline` for the baseline, else `v<n>`. */
-function versionLabel(round: RoundRecord): string {
-  return round.round === 0 || round.status === 'baseline' ? 'v0 · Baseline' : `v${round.round}`;
+function versionLabel(round: RoundRecord, strings: ReviewStrings): string {
+  return round.round === 0 || round.status === 'baseline'
+    ? strings.baselineVersion
+    : `v${round.round}`;
+}
+
+/** Localised badge text for a round/review status (the raw value stays in `data-status`). */
+function statusLabel(status: string, strings: ReviewStrings): string {
+  switch (status) {
+    case 'baseline':
+      return strings.statusBaseline;
+    case 'ready':
+      return strings.statusReady;
+    case 'changes_requested':
+      return strings.statusChangesRequested;
+    case 'approved':
+      return strings.statusApproved;
+    case 'reverted':
+      return strings.statusReverted;
+    default:
+      return status;
+  }
+}
+
+/** Localised label for a basic add-shape kind. */
+function shapeLabel(kind: BasicShapeKind, strings: ReviewStrings): string {
+  switch (kind) {
+    case 'box':
+      return strings.shapeBox;
+    case 'pill':
+      return strings.shapePill;
+    case 'circle':
+      return strings.shapeCircle;
+    case 'text':
+      return strings.shapeText;
+  }
 }
 
 /** Short local time for a version row, falling back to the raw string. */
@@ -338,17 +368,14 @@ export function DevPhoneShell(): ReactElement {
     () => new Set<number>(),
   );
   const [versionsCollapsed, setVersionsCollapsed] = useState(false);
-  const [snapshotState, setSnapshotState] = useState<'idle' | 'busy' | 'saved' | 'fallback'>(
-    'idle',
-  );
+  const [lang, setLang] = useReviewLang();
+  const t = getReviewStrings(lang);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('review');
   const [selected, setSelected] = useState<ReviewSelection>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [fileActive, setFileActive] = useState(false);
-  const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
-  const [promptCopied, setPromptCopied] = useState(false);
   const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
   const draftRef = useRef<ReviewDraft>(draft);
   const pastRef = useRef<ReviewDraft[]>([]);
@@ -606,26 +633,6 @@ export function DevPhoneShell(): ReactElement {
     }
   }, [theme]);
 
-  const openRawView = useCallback((): void => {
-    const url = new URL(routePath, window.location.origin);
-    try {
-      const href = iframeRef.current?.contentWindow?.location.href;
-      if (href !== undefined && href !== '') {
-        const iframeUrl = new URL(href);
-        if (iframeUrl.origin === window.location.origin) {
-          url.pathname = iframeUrl.pathname;
-          url.search = iframeUrl.search;
-          url.hash = iframeUrl.hash;
-        }
-      }
-    } catch {
-      /* keep the pill route when the frame is mid-navigation */
-    }
-    url.searchParams.delete('dev_phone');
-    url.searchParams.set('raw', '1');
-    window.location.href = url.toString();
-  }, [routePath]);
-
   /**
    * One-click sign-in as the dev account. Reuses the session when onboarding
    * is already done; otherwise runs OTP (code `123456`, needs
@@ -635,7 +642,7 @@ export function DevPhoneShell(): ReactElement {
    */
   const devSignIn = useCallback(async (): Promise<void> => {
     setSignInState('busy');
-    setSignInMessage('Signing in…');
+    setSignInMessage(null);
     try {
       const existing = await trpcGet<SessionSummary | null>('auth.session').catch(() => null);
       if (existing?.onboardingDone !== true) {
@@ -663,14 +670,14 @@ export function DevPhoneShell(): ReactElement {
         }
       }
       setSignInState('done');
-      setSignInMessage('Signed in');
+      setSignInMessage(null);
       navigateIframeHome();
     } catch (error) {
       const code = error instanceof Error ? error.message : 'unknown error';
       setSignInState('error');
-      setSignInMessage(`Sign-in failed (${code}) — is OTP_FIXED_CODE=123456 set?`);
+      setSignInMessage(t.signInFailed(code));
     }
-  }, [navigateIframeHome]);
+  }, [navigateIframeHome, t]);
 
   /** Applies a backend state payload; adopts its draft when safe to do so. */
   const applyBackendState = useCallback((payload: ReviewBackendState): void => {
@@ -854,34 +861,6 @@ export function DevPhoneShell(): ReactElement {
       /* left preview mid-navigation: its onLoad resyncs the theme */
     }
   }, [theme]);
-
-  /** Manual snapshot of the current route/theme (brief busy/saved feedback). */
-  const takeSnapshot = useCallback(async (): Promise<void> => {
-    setSnapshotState('busy');
-    try {
-      const response = await fetch(REVIEW_SNAPSHOT_URL, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ route: routePath, theme }),
-      });
-      const data: unknown = response.ok ? await response.json().catch(() => null) : null;
-      setSnapshotState(
-        data !== null && typeof data === 'object' && (data as { ok?: unknown }).ok === true
-          ? 'saved'
-          : 'fallback',
-      );
-    } catch {
-      setSnapshotState('fallback');
-    }
-  }, [routePath, theme]);
-
-  // Snapshot feedback is transient: revert to the idle label after 2 s.
-  useEffect(() => {
-    if (snapshotState !== 'saved' && snapshotState !== 'fallback') return undefined;
-    const timer = window.setTimeout(() => setSnapshotState('idle'), 2_000);
-    return () => window.clearTimeout(timer);
-  }, [snapshotState]);
 
   // Agent lock: while working, review exits cleanly (draft preserved).
   // Render-phase adjustment (React's documented prop→state sync pattern).
@@ -1079,16 +1058,6 @@ export function DevPhoneShell(): ReactElement {
       .catch(() => undefined);
   }, []);
 
-  const copyAgentPrompt = useCallback((): void => {
-    if (agentPrompt === null) return;
-    const clipboard = navigator.clipboard;
-    if (clipboard === undefined) return;
-    clipboard
-      .writeText(agentPrompt)
-      .then(() => setPromptCopied(true))
-      .catch(() => setPromptCopied(false));
-  }, [agentPrompt]);
-
   const toggleReviewActive = useCallback((): void => {
     setReviewActive((current) => {
       if (!current) {
@@ -1172,10 +1141,10 @@ export function DevPhoneShell(): ReactElement {
 
   const leftCaption =
     leftVersion !== null
-      ? `${versionLabel(leftVersion)}${leftVersion.commitSha ? ` (${leftVersion.commitSha.slice(0, 7)})` : ''} · ${routePath}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
-      : 'No previous version';
+      ? `${versionLabel(leftVersion, t)}${leftVersion.commitSha ? ` (${leftVersion.commitSha.slice(0, 7)})` : ''} · ${routePath}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
+      : t.noPreviousVersion;
 
-  const rightCaption = `Latest (Live)${gitInfo.headSha ? ` (${gitInfo.headSha.slice(0, 7)})` : ''} · ${routePath}`;
+  const rightCaption = `${t.latestLive}${gitInfo.headSha ? ` (${gitInfo.headSha.slice(0, 7)})` : ''} · ${routePath}`;
 
   /** Live app screen (right phone in compare mode, the only phone otherwise). */
   const liveScreenContent = (
@@ -1190,6 +1159,7 @@ export function DevPhoneShell(): ReactElement {
         onLoad={onIframeLoad}
       />
       <IframeReviewOverlay
+        lang={lang}
         iframeRef={iframeRef}
         scale={scale}
         reviewActive={reviewActive}
@@ -1235,12 +1205,12 @@ export function DevPhoneShell(): ReactElement {
             ref={leftIframeRef}
             className="bm-devphone-iframe"
             src={leftPreviewSrc ?? undefined}
-            title={`Previous version ${versionLabel(leftVersion)} — interactive preview`}
+            title={`Previous version ${versionLabel(leftVersion, t)} — interactive preview`}
             width={SCREEN_WIDTH}
             height={SCREEN_HEIGHT}
             onLoad={onLeftIframeLoad}
           />
-          <span className="bm-devphone-compare-fallback">Interactive</span>
+          <span className="bm-devphone-compare-fallback">{t.interactiveBadge}</span>
         </>
       ) : leftIsBuilding && leftVersion !== null ? (
         leftShot.path !== null ? (
@@ -1251,14 +1221,14 @@ export function DevPhoneShell(): ReactElement {
               alt={`Previous version — ${leftCaption}`}
             />
             <span className="bm-devphone-compare-building" role="status">
-              Building interactive preview…
+              {t.buildingInteractivePreview}
             </span>
           </>
         ) : (
           <div className="bm-devphone-compare-empty">
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
-              Building interactive preview for v{leftVersion.round}…
+              {t.buildingInteractivePreviewFor(leftVersion.round)}
             </span>
           </div>
         )
@@ -1272,20 +1242,12 @@ export function DevPhoneShell(): ReactElement {
         <div className="bm-devphone-compare-empty">
           <span className="bm-devphone-updating" role="status">
             <span className="bm-devphone-dot" aria-hidden="true" />
-            Auto-capturing snapshot of {routePath}…
+            {t.autoCapturingSnapshot(routePath)}
           </span>
         </div>
       ) : (
         <div className="bm-devphone-compare-empty">
-          <p>No snapshot of {routePath} for this version yet</p>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            disabled={snapshotState === 'busy'}
-            onClick={() => void takeSnapshot()}
-          >
-            {snapshotState === 'busy' ? 'Snapshotting…' : 'Capture snapshot'}
-          </button>
+          <p>{t.noSnapshotForRoute(routePath)}</p>
         </div>
       )}
       {!leftIsInteractive && !leftIsBuilding && leftShot.badge !== null ? (
@@ -1297,114 +1259,111 @@ export function DevPhoneShell(): ReactElement {
   return (
     <div className="bm-devphone-studio" data-theme={theme}>
       <div className="bm-devphone-toolbar">
-        <div className="bm-devphone-pill" role="toolbar" aria-label="Dev phone preview controls">
+        <div className="bm-devphone-pill" role="toolbar" aria-label={t.toolbarAria}>
           <span
             className={`bm-devphone-live${healthy ? ' is-live' : ' is-down'}`}
             role="status"
             aria-live="polite"
           >
             <span className="bm-devphone-dot" aria-hidden="true" />
-            {healthy ? 'Live' : 'Reconnecting…'}
+            {healthy ? t.live : t.reconnecting}
           </span>
           {reviewState.status === 'working' ? (
             <>
               <span
                 className="bm-devphone-agent is-working"
                 role="status"
-                title={reviewState.summary !== '' ? reviewState.summary : 'Agent working'}
+                title={reviewState.summary !== '' ? reviewState.summary : t.agentWorking}
               >
                 <span className="bm-devphone-dot" aria-hidden="true" />
-                Agent working…
+                {t.agentWorking}
               </span>
               <button type="button" className="bm-devphone-btn" onClick={unlockReview}>
-                Unlock
+                {t.unlock}
               </button>
             </>
           ) : reviewState.status === 'ready' ? (
             <span className="bm-devphone-agent is-ready" role="status">
-              Ready · Round {reviewState.round}
+              {t.readyRound(reviewState.round)}
             </span>
           ) : reviewState.status === 'changes_requested' ? (
             <span className="bm-devphone-agent is-changes" role="status">
-              Changes requested · Round {reviewState.round}
+              {t.changesRequestedRound(reviewState.round)}
             </span>
           ) : reviewState.status === 'approved' ? (
             <span className="bm-devphone-agent is-ready" role="status">
-              Approved · Round {reviewState.round}
+              {t.approvedRound(reviewState.round)}
             </span>
           ) : (
             <span className="bm-devphone-agent is-idle" role="status">
-              Idle
+              {t.idle}
             </span>
           )}
           {listener !== null ? (
             <span
               className="bm-devphone-listener-pill dp-listener-pill"
               role="status"
-              title={`AI session connected (${listener.agent})`}
+              title={t.aiConnectedTitle(listener.agent)}
             >
               <span className="bm-devphone-listener-dot dp-listener-dot" aria-hidden="true" />
-              AI Connected
+              {t.aiConnected}
             </span>
           ) : null}
           {fileActive ? (
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
-              Updating…
+              {t.updating}
             </span>
           ) : null}
           {capturing !== null ? (
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
-              Snapshotting {capturing.route}…
+              {t.snapshottingRoute(capturing.route)}
             </span>
           ) : null}
           {buildingPreview !== null ? (
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
-              Building v{buildingPreview.round}…
+              {t.buildingVersion(buildingPreview.round)}
             </span>
           ) : null}
           <span className="bm-devphone-route" title={routePath}>
             {routePath}
           </span>
           <button type="button" className="bm-devphone-btn" onClick={toggleTheme}>
-            {theme === 'dark' ? 'Light' : 'Dark'}
+            {theme === 'dark' ? t.light : t.dark}
           </button>
+          <select
+            className="bm-devphone-lang-select"
+            aria-label="Reviewer language"
+            value={lang}
+            onChange={(event) => setLang(event.target.value as typeof lang)}
+          >
+            {REVIEW_LANG_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="bm-devphone-btn"
             aria-pressed={!fitMode}
             onClick={() => setFitMode((current) => !current)}
           >
-            {fitMode ? '100%' : 'Fit'}
+            {fitMode ? '100%' : t.fit}
           </button>
           <button type="button" className="bm-devphone-btn" onClick={reloadIframe}>
-            Reload
-          </button>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            disabled={snapshotState === 'busy'}
-            title="Capture a snapshot of the current screen"
-            onClick={() => void takeSnapshot()}
-          >
-            {snapshotState === 'busy'
-              ? 'Snapshotting…'
-              : snapshotState === 'saved'
-                ? 'Saved ✓'
-                : snapshotState === 'fallback'
-                  ? 'Snapshot unavailable'
-                  : 'Snapshot'}
+            {t.reload}
           </button>
           <button
             type="button"
             className="bm-devphone-btn"
             aria-pressed={compareActive}
-            title="Previous version → Latest (live)"
+            title={t.compareTitle}
             onClick={() => setComparePref(compareActive ? false : true)}
           >
-            {compareActive ? 'Single' : 'Compare'}
+            {compareActive ? t.single : t.compare}
           </button>
           <button
             type="button"
@@ -1412,22 +1371,17 @@ export function DevPhoneShell(): ReactElement {
             disabled={signInState === 'busy'}
             onClick={() => void devSignIn()}
           >
-            {signInState === 'busy' ? 'Signing in…' : 'Dev Sign-In'}
-          </button>
-          <button type="button" className="bm-devphone-btn" onClick={openRawView}>
-            Raw view
+            {signInState === 'busy' ? t.signingIn : t.devSignIn}
           </button>
           <button
             type="button"
             className={`bm-devphone-btn bm-devphone-review-btn${reviewActive ? ' is-active' : ''}${reviewState.status === 'ready' && !reviewActive ? ' is-ready' : ''}`}
             aria-pressed={reviewActive}
             disabled={reviewState.locked}
-            title={
-              reviewState.locked ? 'Locked while AI agent is editing UI' : 'Review & edit the UI'
-            }
+            title={reviewState.locked ? t.reviewEditLockedTitle : t.reviewEditTitle}
             onClick={toggleReviewActive}
           >
-            Review &amp; Edit
+            {t.reviewEdit}
           </button>
           <button
             type="button"
@@ -1442,10 +1396,10 @@ export function DevPhoneShell(): ReactElement {
               }
             }}
           >
-            History
+            {t.history}
             {rounds.length > 0 ? <span className="bm-devphone-count">{rounds.length}</span> : null}
           </button>
-          {signInMessage !== null ? (
+          {signInState === 'error' && signInMessage !== null ? (
             <span
               className={`bm-devphone-feedback is-${signInState}`}
               role="status"
@@ -1461,7 +1415,7 @@ export function DevPhoneShell(): ReactElement {
           <div
             className="bm-devphone-pill bm-devphone-subbar"
             role="toolbar"
-            aria-label="Review tools"
+            aria-label={t.reviewToolsAria}
           >
             <button
               type="button"
@@ -1469,7 +1423,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'use'}
               onClick={() => setReviewMode('use')}
             >
-              Use <span className="bm-devphone-kbd">(U)</span>
+              {t.modeUse} <span className="bm-devphone-kbd">(U)</span>
             </button>
             <button
               type="button"
@@ -1477,7 +1431,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'edit'}
               onClick={() => setReviewMode('edit')}
             >
-              Edit <span className="bm-devphone-kbd">(E)</span>
+              {t.modeEdit} <span className="bm-devphone-kbd">(E)</span>
             </button>
             <button
               type="button"
@@ -1485,23 +1439,23 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'add'}
               onClick={() => setReviewMode('add')}
             >
-              Add <span className="bm-devphone-kbd">(A)</span>
+              {t.modeAdd} <span className="bm-devphone-kbd">(A)</span>
             </button>
             {reviewMode === 'add' ? (
               <span
                 className="bm-devphone-shape-picker"
                 role="group"
-                aria-label="Basic shape to add"
+                aria-label={t.shapePickerAria}
               >
-                {SHAPE_OPTIONS.map((option) => (
+                {SHAPE_KINDS.map((kind) => (
                   <button
-                    key={option.kind}
+                    key={kind}
                     type="button"
                     className="bm-devphone-btn"
-                    aria-pressed={addShapeKind === option.kind}
-                    onClick={() => setAddShapeKind(option.kind)}
+                    aria-pressed={addShapeKind === kind}
+                    onClick={() => setAddShapeKind(kind)}
                   >
-                    {option.label}
+                    {shapeLabel(kind, t)}
                   </button>
                 ))}
               </span>
@@ -1512,7 +1466,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'pin'}
               onClick={() => setReviewMode('pin')}
             >
-              Pin <span className="bm-devphone-kbd">(P)</span>
+              {t.modePin} <span className="bm-devphone-kbd">(P)</span>
             </button>
             <button
               type="button"
@@ -1520,7 +1474,7 @@ export function DevPhoneShell(): ReactElement {
               disabled={!canUndo}
               onClick={undoReview}
             >
-              Undo
+              {t.undo}
             </button>
             <button
               type="button"
@@ -1528,16 +1482,11 @@ export function DevPhoneShell(): ReactElement {
               disabled={!canRedo}
               onClick={redoReview}
             >
-              Redo
+              {t.redo}
             </button>
             <button type="button" className="bm-devphone-btn" onClick={resetAllReview}>
-              Reset All
+              {t.resetAll}
             </button>
-            {agentPrompt !== null ? (
-              <button type="button" className="bm-devphone-btn is-accent" onClick={copyAgentPrompt}>
-                {promptCopied ? 'Copied ✓' : 'Copy Prompt'}
-              </button>
-            ) : null}
             <button
               type="button"
               className="bm-devphone-btn"
@@ -1551,7 +1500,7 @@ export function DevPhoneShell(): ReactElement {
                 }
               }}
             >
-              Review Panel
+              {t.reviewPanel}
             </button>
           </div>
         </div>
@@ -1560,12 +1509,12 @@ export function DevPhoneShell(): ReactElement {
         {compareActive ? (
           <aside
             className={`bm-devphone-versions${versionsCollapsed ? ' is-collapsed' : ''}`}
-            aria-label="Session versions"
+            aria-label={t.versionsAria}
           >
             <div className="bm-devphone-versions-head">
               {!versionsCollapsed ? (
                 <>
-                  <span className="bm-devphone-versions-title">Versions</span>
+                  <span className="bm-devphone-versions-title">{t.versions}</span>
                   <span className="bm-devphone-count">{sessionVersions.length}</span>
                 </>
               ) : null}
@@ -1573,7 +1522,7 @@ export function DevPhoneShell(): ReactElement {
                 type="button"
                 className="bm-devphone-versions-toggle"
                 aria-expanded={!versionsCollapsed}
-                aria-label={versionsCollapsed ? 'Expand versions' : 'Collapse versions'}
+                aria-label={versionsCollapsed ? t.expandVersions : t.collapseVersions}
                 onClick={() => setVersionsCollapsed((current) => !current)}
               >
                 {versionsCollapsed ? '›' : '‹'}
@@ -1584,20 +1533,24 @@ export function DevPhoneShell(): ReactElement {
                 <span className="bm-devphone-versions-route" title={routePath}>
                   {routePath}
                 </span>
-                <div className="bm-devphone-versions-scope" role="group" aria-label="Version scope">
+                <div
+                  className="bm-devphone-versions-scope"
+                  role="group"
+                  aria-label={t.versionScopeAria}
+                >
                   <button
                     type="button"
                     aria-pressed={versionScope === 'page'}
                     onClick={() => setVersionScope('page')}
                   >
-                    This page
+                    {t.thisPage}
                   </button>
                   <button
                     type="button"
                     aria-pressed={versionScope === 'all'}
                     onClick={() => setVersionScope('all')}
                   >
-                    All
+                    {t.allScope}
                   </button>
                 </div>
               </div>
@@ -1606,8 +1559,8 @@ export function DevPhoneShell(): ReactElement {
               visibleVersions.length === 0 ? (
                 <p className="bm-devphone-versions-empty">
                   {capturing !== null && capturing.route === routePath
-                    ? `Auto-capturing ${routePath}…`
-                    : `No versions for ${routePath} yet`}
+                    ? t.autoCapturingRoute(routePath)
+                    : t.noVersionsForRoute(routePath)}
                 </p>
               ) : (
                 <ol className="bm-devphone-versions-list">
@@ -1622,9 +1575,9 @@ export function DevPhoneShell(): ReactElement {
                         }
                       >
                         <span className="bm-devphone-version-row">
-                          <span className="bm-devphone-version-name">{versionLabel(round)}</span>
+                          <span className="bm-devphone-version-name">{versionLabel(round, t)}</span>
                           <span className="bm-devphone-version-status" data-status={round.status}>
-                            {round.status}
+                            {statusLabel(round.status, t)}
                           </span>
                         </span>
                         {round.summary ? (
@@ -1638,18 +1591,22 @@ export function DevPhoneShell(): ReactElement {
                             </span>
                           ) : null}
                           {round.hasPreviewBuild === true ? (
-                            <span className="bm-devphone-version-live">Live</span>
+                            <span className="bm-devphone-version-live">{t.versionLive}</span>
                           ) : null}
                           {buildingPreview?.round === round.round ? (
-                            <span className="bm-devphone-version-live is-building">Building…</span>
+                            <span className="bm-devphone-version-live is-building">
+                              {t.versionBuilding}
+                            </span>
                           ) : null}
                           {capturing !== null &&
                           capturing.round === round.round &&
                           capturing.route === routePath ? (
-                            <span className="bm-devphone-version-capturing">Capturing…</span>
+                            <span className="bm-devphone-version-capturing">
+                              {t.versionCapturing}
+                            </span>
                           ) : null}
                           {versionScope === 'all' && !hasRouteShot(round, routePath) ? (
-                            <span>No shot for page</span>
+                            <span>{t.noShotForPage}</span>
                           ) : null}
                         </span>
                       </button>
@@ -1682,10 +1639,10 @@ export function DevPhoneShell(): ReactElement {
                   type="button"
                   className="bm-devphone-btn bm-devphone-compare-sync"
                   aria-pressed={routeSynced}
-                  title="Sync the route between the Previous and Latest phones"
+                  title={t.syncRouteTitle}
                   onClick={() => setRouteSynced((v) => !v)}
                 >
-                  {routeSynced ? 'Synced' : 'Unlinked'}
+                  {routeSynced ? t.synced : t.unlinked}
                 </button>
               </div>
               <div className="bm-devphone-compare-col">
@@ -1711,6 +1668,7 @@ export function DevPhoneShell(): ReactElement {
         </main>
         {drawerOpen ? (
           <ReviewDrawer
+            lang={lang}
             tab={drawerTab}
             onTabChange={setDrawerTab}
             onClose={() => setDrawerOpen(false)}
@@ -1732,10 +1690,6 @@ export function DevPhoneShell(): ReactElement {
             onAfterRevert={reloadIframe}
             onFeedbackSubmitted={handleFeedbackSubmitted}
             listener={listener}
-            onAgentPrompt={(prompt) => {
-              setAgentPrompt(prompt);
-              setPromptCopied(false);
-            }}
           />
         ) : null}
       </div>
