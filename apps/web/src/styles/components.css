@@ -1039,6 +1039,7 @@
   right: 0;
   bottom: var(--tab-h);
   z-index: 34;
+  pointer-events: auto;
   background: var(--c-card);
   padding: 10px 16px 12px;
   border-top: 1px solid var(--c-line);
@@ -5212,6 +5213,7 @@ button.pl-photo {
   pointer-events: auto;
 }
 .bm-map-ui .sheet,
+.bm-map-ui .bm-place-act-dock,
 .bm-map-ui .fl,
 .bm-map-ui .rb,
 .bm-map-ui .search,
