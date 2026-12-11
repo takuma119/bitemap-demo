@@ -45,12 +45,13 @@ const POST_TIMEOUT_MS = 15_000;
 type BusyAction = 'request' | 'feedback' | 'select' | 'cancel' | 'reset' | null;
 
 /** Asset URL for a concepts screenshot (same encoding as the shell's). */
-function assetUrl(path: string): string {
+function assetUrl(path: string, version?: string): string {
   const encoded = path
     .split('/')
     .map((part) => encodeURIComponent(part))
     .join('/');
-  return `/__dev-review/asset?path=${encoded}`;
+  const v = version !== undefined && version !== '' ? `&v=${encodeURIComponent(version)}` : '';
+  return `/__dev-review/asset?path=${encoded}${v}`;
 }
 
 /** Server error message for a failed response, falling back to `fallback`. */
@@ -378,6 +379,56 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                 </div>
               ) : null}
               {listener === null ? <p className="bm-concepts-hint">{t.conceptsAiHint}</p> : null}
+              <div className="bm-concepts-grid">
+                {([1, 2, 3] as const).map((index) => {
+                  const readyOption = (concepts.partialOptions ?? []).find(
+                    (option) => option.index === index,
+                  );
+                  if (readyOption === undefined) {
+                    return (
+                      <article key={index} className="bm-concepts-card is-pending">
+                        <span className="bm-concepts-card-top">
+                          <span className="bm-concepts-option-badge">
+                            {t.conceptsOptionLabel(index)}
+                          </span>
+                        </span>
+                        <span className="bm-concepts-card-pending-frame">
+                          <span className="bm-concepts-pending-dot" aria-hidden="true" />
+                          <span>{t.conceptsSlotGenerating(index)}</span>
+                        </span>
+                      </article>
+                    );
+                  }
+                  return (
+                    <article key={index} className="bm-concepts-card">
+                      <span className="bm-concepts-card-top">
+                        <span className="bm-concepts-option-badge">
+                          {t.conceptsOptionLabel(index)}
+                        </span>
+                      </span>
+                      <span className="bm-concepts-card-imgwrap">
+                        <img
+                          src={assetUrl(readyOption.imagePath, concepts.updatedAt)}
+                          alt={t.conceptsOptionImageAlt(index, readyOption.title)}
+                          loading="lazy"
+                        />
+                      </span>
+                      <span className="bm-concepts-card-title">{readyOption.title}</span>
+                      {readyOption.description !== '' ? (
+                        <span className="bm-concepts-card-desc">{readyOption.description}</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="bm-concepts-zoom"
+                        aria-label={t.conceptsZoomAria(index)}
+                        onClick={() => setZoomed(readyOption)}
+                      >
+                        🔍 {t.conceptsZoom}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
               {status === 'regenerating' && concepts.options.length === 3 ? (
                 <div className="bm-concepts-prev">
                   <span className="bm-concepts-label">{t.conceptsPreviousDesigns}</span>
@@ -385,7 +436,7 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                     {concepts.options.map((option) => (
                       <figure key={option.index} className="bm-concepts-prev-item">
                         <img
-                          src={assetUrl(option.imagePath)}
+                          src={assetUrl(option.imagePath, concepts.updatedAt)}
                           alt={t.conceptsOptionImageAlt(option.index, option.title)}
                           loading="lazy"
                         />
@@ -417,7 +468,7 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                             ? t.conceptsPickedAria(option.index)
                             : t.conceptsPickAria(option.index)
                         }
-                        onClick={() => setPickedOption(option.index)}
+                        onClick={() => setPickedOption(picked ? null : option.index)}
                       >
                         <span className="bm-concepts-card-top">
                           <span className="bm-concepts-option-badge">
@@ -431,7 +482,7 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                         </span>
                         <span className="bm-concepts-card-imgwrap">
                           <img
-                            src={assetUrl(option.imagePath)}
+                            src={assetUrl(option.imagePath, concepts.updatedAt)}
                             alt={t.conceptsOptionImageAlt(option.index, option.title)}
                             loading="lazy"
                           />
@@ -453,6 +504,21 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                   );
                 })}
               </div>
+              <div className="bm-concepts-none-row">
+                <button
+                  type="button"
+                  className={`bm-concepts-none${pickedOption === null ? ' is-picked' : ''}`}
+                  aria-pressed={pickedOption === null}
+                  onClick={() => setPickedOption(null)}
+                >
+                  <span>{t.conceptsNoneOption}</span>
+                  {pickedOption === null ? (
+                    <span className="bm-concepts-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  ) : null}
+                </button>
+              </div>
               <div className="bm-concepts-feedback">
                 <label className="bm-concepts-label" htmlFor="bm-concepts-feedback">
                   {t.conceptsFeedbackLabel}
@@ -467,7 +533,9 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
                 />
                 {pickedOption !== null ? (
                   <p className="bm-concepts-hint">{t.conceptsPreferredNote(pickedOption)}</p>
-                ) : null}
+                ) : (
+                  <p className="bm-concepts-hint">{t.conceptsNoneSelectedNote}</p>
+                )}
               </div>
             </>
           ) : null}
@@ -476,7 +544,7 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
               {selectedDesign !== null ? (
                 <img
                   className="bm-concepts-selected-img"
-                  src={assetUrl(selectedDesign.imagePath)}
+                  src={assetUrl(selectedDesign.imagePath, concepts.updatedAt)}
                   alt={t.conceptsOptionImageAlt(selectedDesign.index, selectedDesign.title)}
                 />
               ) : null}
@@ -543,22 +611,33 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
               <span className="bm-concepts-foot-actions">
                 <button
                   type="button"
-                  className="bm-devphone-btn"
+                  className={`bm-devphone-btn${
+                    pickedOption === null && feedback.trim() !== '' ? ' is-accent' : ''
+                  }`}
                   disabled={feedback.trim() === '' || isBusy}
                   onClick={handleRegenerate}
                 >
                   {t.conceptsRegenerate}
                 </button>
-                <button
-                  type="button"
-                  className="bm-devphone-btn is-accent"
-                  disabled={pickedOption === null || isBusy}
-                  onClick={handleSelect}
-                >
-                  {pickedOption !== null
-                    ? t.conceptsSelectOption(pickedOption)
-                    : t.conceptsSelectPrompt}
-                </button>
+                {pickedOption !== null ? (
+                  <button
+                    type="button"
+                    className="bm-devphone-btn is-accent"
+                    disabled={isBusy}
+                    onClick={handleSelect}
+                  >
+                    {t.conceptsSelectOption(pickedOption)}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="bm-devphone-btn"
+                    disabled={isBusy}
+                    onClick={handleCancelRun}
+                  >
+                    {t.conceptsChooseNone}
+                  </button>
+                )}
               </span>
             </>
           ) : (
@@ -601,7 +680,7 @@ export function DesignConceptsModal(props: DesignConceptsModalProps): ReactEleme
             >
               <img
                 className="bm-concepts-lightbox-img"
-                src={assetUrl(zoomed.imagePath)}
+                src={assetUrl(zoomed.imagePath, concepts.updatedAt)}
                 alt={t.conceptsOptionImageAlt(zoomed.index, zoomed.title)}
               />
               <figcaption className="bm-concepts-lightbox-cap">

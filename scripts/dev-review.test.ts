@@ -120,6 +120,7 @@ interface ConceptsState {
   selectedOption: number | null;
   selectionNote: string;
   options: DesignConceptOption[];
+  partialOptions: DesignConceptOption[];
   history: DesignConceptHistoryEntry[];
   agent: string | null;
   updatedAt: string;
@@ -211,6 +212,8 @@ interface DevReviewCore {
   };
   resolveSafeAssetPath(repoRoot: string, relPath: string): string;
   LISTENER_STALE_MS: number;
+  DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH: string;
+  readDesignConceptsSystemPrompt(repoRoot: string): string;
   writeListenerHeartbeat(
     repoRoot: string,
     options?: { pid?: number; agent?: string; session?: string | null },
@@ -232,6 +235,18 @@ interface DevReviewCore {
         title?: string;
         description?: string;
       }>;
+      agent?: string | null;
+    },
+  ): { concepts: ConceptsState };
+  submitDesignConceptSlot(
+    repoRoot: string,
+    options: {
+      index: number;
+      image?: string;
+      filePath?: string;
+      dataUrl?: string;
+      title?: string;
+      description?: string;
       agent?: string | null;
     },
   ): { concepts: ConceptsState };
@@ -2548,6 +2563,56 @@ describe('design concepts core', () => {
     expect(corrupt.options).toEqual([]);
   });
 
+  it('readDesignConceptsSystemPrompt loads the shipped prompt via fallback in a temp repo', () => {
+    const repo = makeRepo('main');
+    expect(core.DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH).toBe(
+      'scripts/dev-review-concepts-system-prompt.md',
+    );
+    const prompt = core.readDesignConceptsSystemPrompt(repo);
+    expect(prompt).toContain('Zero AI-Slop Policy');
+    expect(prompt).toContain('402×874');
+    expect(prompt).toContain('Grayscale Silhouette Test');
+    expect(prompt.length).toBeGreaterThan(0);
+    expect(prompt).toBe(prompt.trim());
+  });
+
+  it('readDesignConceptsSystemPrompt prefers a repo-local prompt file', () => {
+    const repo = makeRepo('main');
+    writeFileIn(
+      repo,
+      'scripts/dev-review-concepts-system-prompt.md',
+      '\n  custom repo prompt \n\n',
+    );
+    expect(core.readDesignConceptsSystemPrompt(repo)).toBe('custom repo prompt');
+  });
+
+  it('requestDesignConcepts and submitConceptFeedback embed the design system prompt in request.md', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'prompt ideas', route: '/', theme: 'light' });
+
+    let requestMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(requestMd).toContain('- System prompt: `scripts/dev-review-concepts-system-prompt.md`');
+    expect(requestMd).toContain('## Design System Prompt');
+    expect(requestMd).toContain('Zero AI-Slop Policy');
+    expect(requestMd).toContain('402×874');
+    expect(requestMd).toContain('Grayscale Silhouette Test');
+    expect(requestMd).toContain('prompt ideas');
+
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    core.submitConceptFeedback(repo, { feedback: 'warmer please', preferredOption: 2 });
+
+    requestMd = readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8');
+    expect(requestMd).toContain('- System prompt: `scripts/dev-review-concepts-system-prompt.md`');
+    expect(requestMd).toContain('## Design System Prompt');
+    expect(requestMd).toContain('Zero AI-Slop Policy');
+    expect(requestMd).toContain('402×874');
+    expect(requestMd).toContain('Grayscale Silhouette Test');
+    expect(requestMd).toContain('warmer please');
+  });
+
   it('requestDesignConcepts validates the prompt and writes concepts.json plus request.md', () => {
     const repo = makeRepo('main');
     expect(() => core.requestDesignConcepts(repo, { prompt: '' })).toThrow(/prompt/i);
@@ -2888,8 +2953,206 @@ describe('design concepts core', () => {
     expect(reset.iteration).toBe(0);
     expect(reset.prompt).toBe('');
     expect(reset.options).toEqual([]);
+    expect(reset.partialOptions).toEqual([]);
     expect(reset.history).toEqual([]);
     expect(core.readConcepts(repo)).toEqual(reset);
+  });
+
+  it('submitDesignConceptSlot publishes slot 2 first, then 1, then completes on 3', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'progressive idea', route: '/', theme: 'light' });
+
+    // 1. Slot 2 first: status stays requested, partialOptions holds only slot 2.
+    const first = core.submitDesignConceptSlot(repo, {
+      index: 2,
+      image: b,
+      title: 'Beta',
+      description: 'second direction',
+      agent: 'agent-slot',
+    }).concepts;
+    expect(first.status).toBe('requested');
+    expect(first.agent).toBe('agent-slot');
+    expect(first.options).toEqual([]);
+    expect(first.partialOptions).toEqual([
+      {
+        index: 2,
+        title: 'Beta',
+        description: 'second direction',
+        imagePath: '.dev-review/concepts/iter-1/option-2.jpg',
+      },
+    ]);
+    expect(core.readConcepts(repo).partialOptions).toEqual(first.partialOptions);
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-2.jpg'), 'utf8'),
+    ).toBe('concept-image-two');
+
+    // 2. Slot 1 second: still requested, slots 1 & 2 sorted in partialOptions.
+    const second = core.submitDesignConceptSlot(repo, {
+      index: 1,
+      image: a,
+      title: 'Alpha',
+      description: 'first direction',
+    }).concepts;
+    expect(second.status).toBe('requested');
+    expect(second.agent).toBe('agent-slot');
+    expect(second.options).toEqual([]);
+    expect(second.partialOptions.map((option) => option.index)).toEqual([1, 2]);
+    expect(second.partialOptions[0]).toEqual({
+      index: 1,
+      title: 'Alpha',
+      description: 'first direction',
+      imagePath: '.dev-review/concepts/iter-1/option-1.png',
+    });
+    expect(second.history).toEqual([]);
+
+    // 3. Slot 3 completes the set: ready, options populated, partial cleared, history appended.
+    const third = core.submitDesignConceptSlot(repo, {
+      index: 3,
+      image: c,
+    }).concepts;
+    expect(third.status).toBe('ready');
+    expect(third.partialOptions).toEqual([]);
+    expect(third.options.map((option) => option.index)).toEqual([1, 2, 3]);
+    expect(third.options[2]).toEqual({
+      index: 3,
+      title: 'Option 3',
+      description: '',
+      imagePath: '.dev-review/concepts/iter-1/option-3.webp',
+    });
+    expect(third.history).toHaveLength(1);
+    expect(third.history[0]?.iteration).toBe(1);
+    expect(third.history[0]?.prompt).toBe('progressive idea');
+    expect(third.history[0]?.feedback).toBeNull();
+    expect(third.history[0]?.preferredOption).toBeNull();
+    expect(third.history[0]?.options).toEqual(third.options);
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-3.webp'), 'utf8'),
+    ).toBe('concept-image-three');
+    expect(core.readConcepts(repo)).toEqual(third);
+  });
+
+  it('submitDesignConceptSlot validates index, existence and extension and accepts data URLs', () => {
+    const repo = makeRepo('main');
+    const [, b] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'validate slots' });
+    writeFileIn(repo, 'concept-src/bad.gif', 'gif-bytes');
+
+    expect(() => core.submitDesignConceptSlot(repo, { index: 0, image: b })).toThrow(/1, 2 or 3/);
+    expect(() => core.submitDesignConceptSlot(repo, { index: 4, image: b })).toThrow(/1, 2 or 3/);
+    expect(() =>
+      core.submitDesignConceptSlot(repo, { index: 1, image: 'concept-src/missing.png' }),
+    ).toThrow(/not found/);
+    expect(() =>
+      core.submitDesignConceptSlot(repo, { index: 1, image: 'concept-src/bad.gif' }),
+    ).toThrow(/extension|only \.png/i);
+    expect(() => core.submitDesignConceptSlot(repo, { index: 1 })).toThrow(/image|filePath/);
+    expect(core.readConcepts(repo).status).toBe('requested');
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+
+    const viaDataUrl = core.submitDesignConceptSlot(repo, {
+      index: 1,
+      image: PNG_DATA_URL,
+      title: 'Data',
+    }).concepts;
+    expect(viaDataUrl.status).toBe('requested');
+    expect(viaDataUrl.partialOptions).toEqual([
+      {
+        index: 1,
+        title: 'Data',
+        description: '',
+        imagePath: '.dev-review/concepts/iter-1/option-1.png',
+      },
+    ]);
+    expect(
+      readFileSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png')).equals(
+        Buffer.from(PNG_BASE64, 'base64'),
+      ),
+    ).toBe(true);
+  });
+
+  it('submitDesignConceptSlot does not mix previous-iteration options when regenerating', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'loop in slots' });
+    core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha' },
+        { filePath: b, title: 'Beta' },
+        { filePath: c, title: 'Gamma' },
+      ],
+    });
+    const previousOptions = core.readConcepts(repo).options;
+    core.submitConceptFeedback(repo, { feedback: 'warmer please', preferredOption: 2 });
+
+    const [d, e, f] = writeConceptSources(repo, 'concept-src-regen');
+    const partial = core.submitDesignConceptSlot(repo, {
+      index: 3,
+      image: f,
+      title: 'Foxtrot',
+    }).concepts;
+    expect(partial.status).toBe('regenerating');
+    expect(partial.iteration).toBe(2);
+    expect(partial.options).toEqual(previousOptions);
+    expect(partial.partialOptions).toEqual([
+      {
+        index: 3,
+        title: 'Foxtrot',
+        description: '',
+        imagePath: '.dev-review/concepts/iter-2/option-3.webp',
+      },
+    ]);
+
+    core.submitDesignConceptSlot(repo, { index: 1, image: d, title: 'Delta' });
+    const done = core.submitDesignConceptSlot(repo, { index: 2, image: e, title: 'Echo' }).concepts;
+    expect(done.status).toBe('ready');
+    expect(done.partialOptions).toEqual([]);
+    expect(done.options.map((option) => option.imagePath)).toEqual([
+      '.dev-review/concepts/iter-2/option-1.png',
+      '.dev-review/concepts/iter-2/option-2.jpg',
+      '.dev-review/concepts/iter-2/option-3.webp',
+    ]);
+    expect(done.history).toHaveLength(2);
+    expect(done.history[1]?.iteration).toBe(2);
+    expect(done.history[1]?.feedback).toBe('warmer please');
+    expect(done.history[1]?.preferredOption).toBe(2);
+    expect(done.history[1]?.options).toEqual(done.options);
+  });
+
+  it('requestDesignConcepts and submitConceptFeedback reset partialOptions to []', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'reset partial idea' });
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+
+    core.submitDesignConceptSlot(repo, { index: 2, image: b, title: 'Beta' });
+    expect(core.readConcepts(repo).partialOptions).toHaveLength(1);
+
+    // A fresh request resets the partial set.
+    const fresh = core.requestDesignConcepts(repo, { prompt: 'brand new idea' }).concepts;
+    expect(fresh.partialOptions).toEqual([]);
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+
+    core.submitDesignConceptSlot(repo, { index: 1, image: a });
+    expect(core.readConcepts(repo).partialOptions).toHaveLength(1);
+
+    // Feedback bumps the iteration and also resets the partial set.
+    core.submitDesignConcepts(repo, {
+      options: [{ filePath: a }, { filePath: b }, { filePath: c }],
+    });
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+    core.submitDesignConceptSlot(repo, { index: 2, image: b });
+    // Slot-only publish after ready starts a new partial set; feedback clears it.
+    const regenerating = core.submitConceptFeedback(repo, { feedback: 'try again' }).concepts;
+    expect(regenerating.partialOptions).toEqual([]);
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+
+    // Cancel also clears any partial slots.
+    const [d] = writeConceptSources(repo, 'concept-src-cancel');
+    core.submitDesignConceptSlot(repo, { index: 1, image: d });
+    expect(core.readConcepts(repo).partialOptions).toHaveLength(1);
+    const cancelled = core.cancelDesignConcepts(repo).concepts;
+    expect(cancelled.partialOptions).toEqual([]);
   });
 });
 
@@ -3267,6 +3530,89 @@ describe('CLI design concepts', () => {
     expect(run.stdout).toMatch(/cancelled/i);
     expect(core.readConcepts(repo).status).toBe('cancelled');
   });
+
+  it('help documents concepts publish-one next to concepts publish', () => {
+    const repo = makeRepo('main');
+    const run = runCli(repo, ['help']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('concepts publish-one');
+    expect(run.stdout).toContain('concepts publish');
+    const publishIndex = run.stdout.indexOf('concepts publish ');
+    const publishOneIndex = run.stdout.indexOf('concepts publish-one');
+    expect(publishIndex).toBeGreaterThanOrEqual(0);
+    expect(publishOneIndex).toBeGreaterThan(publishIndex);
+  });
+
+  it('concepts publish-one publishes slots progressively and completes on the third', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli progressive idea' });
+
+    const first = runCli(repo, [
+      'concepts',
+      'publish-one',
+      '2',
+      b,
+      '--title',
+      'Beta',
+      '--description',
+      'second direction',
+      '--agent',
+      'cli-slot-agent',
+    ]);
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain('Published concept option 2 (1/3 ready)');
+    expect(core.readConcepts(repo).status).toBe('requested');
+    expect(core.readConcepts(repo).partialOptions.map((option) => option.index)).toEqual([2]);
+    expect(core.readConcepts(repo).agent).toBe('cli-slot-agent');
+
+    const second = runCli(repo, [
+      'concepts',
+      'publish-one',
+      '1',
+      a,
+      '--title=Alpha',
+      '--description=first direction',
+    ]);
+    expect(second.status).toBe(0);
+    expect(second.stdout).toContain('Published concept option 1 (2/3 ready)');
+    expect(core.readConcepts(repo).status).toBe('requested');
+    expect(core.readConcepts(repo).partialOptions.map((option) => option.index)).toEqual([1, 2]);
+    expect(core.readConcepts(repo).partialOptions.map((option) => option.title)).toEqual([
+      'Alpha',
+      'Beta',
+    ]);
+
+    const third = runCli(repo, ['concepts', 'publish-one', '3', c]);
+    expect(third.status).toBe(0);
+    expect(third.stdout).toContain('Published concept option 3 (3/3 — now ready for review)');
+    const concepts = core.readConcepts(repo);
+    expect(concepts.status).toBe('ready');
+    expect(concepts.partialOptions).toEqual([]);
+    expect(concepts.options.map((option) => option.index)).toEqual([1, 2, 3]);
+    expect(concepts.options.map((option) => option.title)).toEqual(['Alpha', 'Beta', 'Option 3']);
+    expect(concepts.history).toHaveLength(1);
+    expect(existsSync(join(repo, '.dev-review', 'concepts', 'iter-1', 'option-1.png'))).toBe(true);
+  });
+
+  it('concepts publish-one rejects a bad index and missing image', () => {
+    const repo = makeRepo('main');
+    const [a] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'cli publish-one reject' });
+
+    const badIndex = runCli(repo, ['concepts', 'publish-one', '4', a]);
+    expect(badIndex.status).toBe(2);
+    expect(badIndex.stderr).toContain('concepts publish-one');
+
+    const missing = runCli(repo, ['concepts', 'publish-one', '1']);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('concepts publish-one');
+
+    const missingFile = runCli(repo, ['concepts', 'publish-one', '1', 'concept-src/missing.png']);
+    expect(missingFile.status).not.toBe(0);
+    expect(missingFile.stderr).toMatch(/not found/);
+    expect(core.readConcepts(repo).partialOptions).toEqual([]);
+  });
 });
 
 describe('CLI wait wakes on design concepts', () => {
@@ -3329,6 +3675,34 @@ describe('CLI wait wakes on design concepts', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('Target: Design a new page');
     expect(run.stdout).toContain('a brand new page idea');
+  });
+
+  it('wait prints the design system prompt for a requested concepts session', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, {
+      prompt: 'print the system prompt',
+      route: '/rank',
+      theme: 'light',
+    });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('System prompt: scripts/dev-review-concepts-system-prompt.md');
+    expect(run.stdout).toContain('--- DESIGN SYSTEM PROMPT (FOLLOW STRICTLY) ---');
+    expect(run.stdout).toContain('Zero AI-Slop Policy');
+    expect(run.stdout).toContain('402×874');
+    expect(run.stdout).toContain('Grayscale Silhouette Test');
+    expect(run.stdout).toContain('--- END DESIGN SYSTEM PROMPT ---');
+    expect(run.stdout).toContain(PUBLISH_INSTRUCTION);
+    const requestIndex = run.stdout.indexOf('Request details: .dev-review/concepts/request.md');
+    const systemPromptIndex = run.stdout.indexOf(
+      'System prompt: scripts/dev-review-concepts-system-prompt.md',
+    );
+    const blockIndex = run.stdout.indexOf('--- DESIGN SYSTEM PROMPT (FOLLOW STRICTLY) ---');
+    const instructionIndex = run.stdout.indexOf(PUBLISH_INSTRUCTION);
+    expect(requestIndex).toBeGreaterThanOrEqual(0);
+    expect(systemPromptIndex).toBeGreaterThan(requestIndex);
+    expect(blockIndex).toBeGreaterThan(systemPromptIndex);
+    expect(instructionIndex).toBeGreaterThan(blockIndex);
   });
 
   it('wait --next wakes when a concepts request arrives', async () => {

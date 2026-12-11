@@ -751,7 +751,6 @@ function HomeSheet({
 }) {
   const navigate = useNavigate();
   const queryClient = useContext(QueryClientContext);
-  const engine = useMapEngine();
   const filters = useMapFilters();
   const people = useNearbyPeopleCount();
   const [showGhosts, setShowGhosts] = useState(readShowGhosts);
@@ -907,22 +906,6 @@ function HomeSheet({
               誰看得到我 · {visibilityText(me)}
             </button>
           ) : null}
-        </div>
-      ) : null}
-      {engine?.demo?.available === true && engine.demo.on ? (
-        <div
-          className="fl"
-          style={{
-            top: isParity() ? 'calc(var(--st-h) + 114px)' : 'calc(var(--st-h) + 124px)',
-            left: isParity()
-              ? 'max(16px, env(safe-area-inset-left, 0px))'
-              : 'max(12px, env(safe-area-inset-left, 0px))',
-          }}
-        >
-          <button type="button" className="pill sky" onClick={() => void navigate('/settings')}>
-            <Icon name="pin" className="ic-s" />
-            示範位置 · {engine.demo.spotName ?? '自訂位置'}
-          </button>
         </div>
       ) : null}
       {isParity() ? (

@@ -17,6 +17,20 @@ function block(css: string, selector: string): string {
   return css.slice(open + 1, close);
 }
 
+function atRuleBlock(css: string, prelude: string): string {
+  const start = css.indexOf(prelude);
+  if (start < 0) throw new Error(`Missing block ${prelude}`);
+  let depth = 0;
+  for (let i = start; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed block ${prelude}`);
+}
+
 function declarations(text: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const match of text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
@@ -68,6 +82,30 @@ describe('phone.css port', () => {
     const tokens = readFileSync('apps/web/src/styles/tokens.css', 'utf8');
     expect(tokens).toContain('--st-h: max(env(safe-area-inset-top, 0px), 12px)');
     expect(tokens).toMatch(/:root\[data-parity\]\s*\{\s*--st-h:\s*50px/);
+  });
+
+  it('neither double-counts the iOS status bar nor overflows the standalone viewport', () => {
+    const base = stripComments(readFileSync('apps/web/src/styles/base.css', 'utf8'));
+    // `status-bar-style=default` already starts the webview below the Dynamic
+    // Island, so a large-viewport height would push the tab bar off-screen.
+    expect(base).not.toContain('100lvh');
+    // ...and a standalone --st-h floor of 62px would add that band a second time.
+    expect(base).not.toMatch(/--st-h\s*:\s*max\(\s*env\(safe-area-inset-top,\s*0px\),\s*62px\s*\)/);
+    // Standalone touch devices drop the 12px fallback and tighten the top
+    // offset so the gap below the Dynamic Island matches the gap above it.
+    const standaloneTouch = atRuleBlock(
+      base,
+      '@media (display-mode: standalone) and (pointer: coarse)',
+    );
+    expect(standaloneTouch).toMatch(/--st-h:\s*env\(safe-area-inset-top,\s*0px\);/);
+    expect(standaloneTouch).toMatch(
+      /:root:not\(\[data-parity\]\)\s+\.bm-home-top-stack\s*\{[^}]*top:\s*calc\(var\(--st-h\)\s*\+\s*2px\)/,
+    );
+    expect(standaloneTouch).toMatch(
+      /:root:not\(\[data-parity\]\)\s+\.hd\s*\{[^}]*padding-top:\s*2px/,
+    );
+    // The dev-only iPhone 17 Pro preview still simulates the 62px status bar.
+    expect(block(base, ":root[data-dev-phone='1'] {")).toMatch(/--st-h:\s*62px/);
   });
 
   it('keeps iOS PWA content below an opaque status bar', () => {

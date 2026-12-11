@@ -207,6 +207,12 @@ export interface DesignConceptsState {
   selectedOption: 1 | 2 | 3 | null;
   selectionNote: string;
   options: DesignConceptOption[];
+  /**
+   * Options already published while a generation is still running
+   * (`requested`/`regenerating`), streamed in by `concepts.partialOptions`.
+   * The full `options` array only lands once the status is `ready`.
+   */
+  partialOptions?: DesignConceptOption[];
   history: DesignConceptIteration[];
   agent: string | null;
   updatedAt: string;

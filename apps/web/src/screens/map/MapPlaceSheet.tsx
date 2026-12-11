@@ -17,143 +17,139 @@ import { useTRPC } from '../../lib/trpc';
 import { cubicOut, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { isParity } from '../onboarding/parity';
-import { Chip, Creature, Icon, Skeleton, foodIconUrl } from '../../ui';
+import placeHeroPlaceholderUrl from '../../assets/place-hero-placeholder.jpg';
+import { Chip, Creature, Icon, Skeleton } from '../../ui';
 import { confirmInApp } from '../../ui/confirmInApp';
 import { PhotoViewerModal } from '../places/PhotoViewerModal';
 import { PhotoUploadError, uploadPlacePhoto } from '../places/photoUpload';
-import { browseOrigin, formatRatingCount } from './browse';
+import { browseOrigin, cuisineZh, formatRatingCount, priceLabel } from './browse';
 import { useSheetDrag } from './useSheetDrag';
 import { readMealDraft, writeMealDraft } from '../meals/mealDraft';
 import { defaultMealSelection } from '../meals/mealNewModel';
 import { useActiveMealPlaces } from '../meals/useActiveMealPlaces';
 import type { PlaceMealGroup } from '../meals/useActiveMealPlaces';
 
-const REPORT_OPTIONS: readonly { key: ReportKind; zh: string }[] = [
-  { key: 'hours_wrong', zh: '時間不對' },
-  { key: 'closed', zh: '已歇業' },
-  { key: 'wrong_location', zh: '位置不對' },
-  { key: 'other', zh: '其他' },
+const REPORT_OPTIONS: readonly { key: ReportKind; zh: string; desc: string }[] = [
+  { key: 'hours_wrong', zh: '資訊或營業時間有誤', desc: '營業時間、店名或基本資料不正確' },
+  { key: 'closed', zh: '地點不存在或已歇業', desc: '找不到這家店或已永久停業' },
+  { key: 'wrong_location', zh: '地圖位置不正確', desc: '標記座標與實際位置有落差' },
+  { key: 'other', zh: '其他問題', desc: '重複店家或其他需要修正的項目' },
 ];
 
 /** Fallback full height before the sheet is measured (jsdom / SSR). */
 export const DEFAULT_PLACE_SHEET_HEIGHT_PX = 680;
 
 /**
- * Preview detent translateY for a full-height sheet: rested 52% down, so
- * ~48% of the sheet shows above the tab bar. Heights at or below 200 px
+ * Preview detent translateY for a full-height sheet: rested 44% down, so
+ * ~56% of the sheet shows above the tab bar. Heights at or below 200 px
  * fall back to the default so an unmeasured sheet still snaps sensibly.
  */
 export function computePlacePreviewY(sheetHeightPx: number): number {
   const h = sheetHeightPx > 200 ? sheetHeightPx : DEFAULT_PLACE_SHEET_HEIGHT_PX;
-  return Math.round(h * 0.52);
+  return Math.round(h * 0.44);
 }
 
-function statusLine(place: PlaceDetail) {
-  if (place.open === null) return <span className="muted">營業時間未知</span>;
-  if (place.open) {
-    return (
-      <span className="muted">
-        <i className="dot" /> <span className="open-t">營業中</span>
-        {` · 到 ${place.closesAt ?? ''}`}
-      </span>
-    );
-  }
-  return (
-    <span className="muted">
-      {`休息中${place.opensNext === null ? '' : ` · ${place.opensNext} 開門`}`}
-    </span>
-  );
-}
-
-function ratingLine(place: PlaceDetail): string | null {
-  if (place.rating === null) return null;
-  const count =
-    place.ratingCount !== null && place.ratingCount > 0
-      ? `（${formatRatingCount(place.ratingCount)}）`
-      : '';
-  return `★${place.rating}${count}`;
-}
-
+/** `營業時間 · 今天確認`, the freshness caption under the quick facts. */
 function hoursText(place: PlaceDetail): string {
   if (place.hoursCheckedDaysAgo === null) return '營業時間未確認';
   if (place.hoursCheckedDaysAgo === 0) return '營業時間 · 今天確認';
   return `營業時間 · ${place.hoursCheckedDaysAgo} 天前確認`;
 }
 
-function PlacePhotos({
-  place,
-  onOpenPhoto,
-}: {
-  place: PlaceDetail;
-  onOpenPhoto: (photoId: string) => void;
-}) {
-  if (place.photos.length > 0) {
+/** The middle quick fact: per-head price, else the rating count, else the walk. */
+function priceFact(place: PlaceDetail): string {
+  if (place.priceMin !== null && place.priceMin === place.priceMax) {
+    return `人均 $${place.priceMin}`;
+  }
+  const price = priceLabel(place.priceMin, place.priceMax);
+  if (price !== null) return `人均 ${price}`;
+  if (place.ratingCount !== null && place.ratingCount > 0) {
+    return `${formatRatingCount(place.ratingCount)} 則評分`;
+  }
+  return `步行 ${place.walkMin} 分`;
+}
+
+/** The third quick fact: when it closes, when it opens next, else unknown. */
+function hoursFact(place: PlaceDetail): string {
+  if (place.open === true) return place.closesAt === null ? '24 小時' : `到 ${place.closesAt}`;
+  if (place.opensNext !== null) return `${place.opensNext} 開門`;
+  if (place.open === false) return '休息中';
+  return '時間未知';
+}
+
+/** The hero status pill: open/closed plus the walk, per the approved mockup. */
+function HeroStatus({ place }: { place: PlaceDetail }) {
+  if (place.open === true) {
     return (
-      <div className="pl-ph">
-        {place.photos.map((photo) => (
-          <button
-            key={photo.id}
-            type="button"
-            className="pl-photo"
-            data-testid="place-photo-tile"
-            data-photo-id={photo.id}
-            aria-label="檢視照片"
-            onClick={() => onOpenPhoto(photo.id)}
-          >
-            <img className="bm-photo-img" src={photo.url} alt="" />
-          </button>
-        ))}
-      </div>
+      <span className="bm-pl2-status">
+        <i className="bm-pl2-dot is-open" />
+        {`營業中 · 步行 ${place.walkMin} 分`}
+      </span>
     );
   }
+  if (place.open === false) {
+    return (
+      <span className="bm-pl2-status">
+        <i className="bm-pl2-dot" />
+        {`休息中 · 步行 ${place.walkMin} 分`}
+      </span>
+    );
+  }
+  return <span className="bm-pl2-status">{`步行 ${place.walkMin} 分`}</span>;
+}
+
+/** The social-proof line: the latest friend stamp, or how many friends came. */
+function socialProofText(place: PlaceDetail): string | null {
+  if (place.latestFriendStamp !== null) {
+    const stamp = `${place.latestFriendStamp.name} ${place.latestFriendStamp.minutesAgo} 分前蓋章`;
+    return place.friendsVisited > 1 ? `${stamp} · 共 ${place.friendsVisited} 位朋友去過` : stamp;
+  }
+  if (place.friendsVisited > 0) {
+    const visits = `${place.friendsVisited} 位朋友最近吃過`;
+    return place.commentCount > 0 ? `${visits} · ${place.commentCount} 則筆記` : visits;
+  }
+  return null;
+}
+
+/** The full-bleed hero photo: tapping it opens the photo viewer (§21.5). */
+function HeroPhoto({
+  photo,
+  onOpen,
+}: {
+  photo: PlaceDetail['photos'][number];
+  onOpen: (photoId: string) => void;
+}) {
   return (
-    <div className="pl-ph">
-      <div
-        className="pl-photo"
-        style={{ background: 'linear-gradient(150deg,var(--c-inset) 30%,var(--t-ramen))' }}
-      >
-        <img
-          className="fi"
-          src={foodIconUrl(place.category)}
-          alt=""
-          draggable={false}
-          style={{ width: 40, height: 40 }}
-        />
-        <span>招牌</span>
-      </div>
-      <div
-        className="pl-photo"
-        style={{ background: 'linear-gradient(150deg,var(--c-inset) 30%,#F5D6C8)' }}
-      >
-        <div
-          style={{
-            color: 'var(--c-coral-hi)',
-            display: 'grid',
-            placeItems: 'center',
-            marginBottom: 14,
-          }}
-        >
-          <Icon name="pin" className="ic-l" />
-        </div>
-        <span>店門口</span>
-      </div>
-      <div
-        className="pl-photo"
-        style={{ background: 'linear-gradient(150deg,var(--c-inset) 30%,#D5EAD9)' }}
-      >
-        <div
-          style={{
-            color: 'var(--c-leaf)',
-            display: 'grid',
-            placeItems: 'center',
-            marginBottom: 14,
-          }}
-        >
-          <Icon name="walk" className="ic-l" />
-        </div>
-        <span>走 {place.walkMin} 分</span>
-      </div>
-    </div>
+    <button
+      type="button"
+      className="bm-pl2-hero-media"
+      data-testid="place-photo-tile"
+      data-photo-id={photo.id}
+      aria-label="檢視照片"
+      onClick={() => onOpen(photo.id)}
+    >
+      <img className="bm-photo-img" src={photo.url} alt="" />
+    </button>
+  );
+}
+
+/** The report flag, drawn inline so the 38 px hero button stays crisp. */
+function FlagGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 21V4" />
+      <path d="M4 5h12l-2 4 2 4H4" />
+    </svg>
   );
 }
 
@@ -163,24 +159,24 @@ function commentDay(at: number): string {
   return `${Number(month)}/${Number(day)}`;
 }
 
-function CommentRow({ comment, size = 34 }: { comment: PlaceComment; size?: number }) {
+function CommentRow({ comment }: { comment: PlaceComment }) {
   return (
-    <div className="bm-comment-row">
+    <div className="bm-comment-row bm-pl2-review">
+      <div className="bm-comment-tx">
+        <span className="bm-comment-by">
+          {comment.name}
+          <span className="bm-pl2-review-day">{`· ${commentDay(comment.at)}`}</span>
+        </span>
+        <p className="bm-pl2-review-text">{comment.text}</p>
+      </div>
       <Creature
         species={comment.species}
         colour={comment.colour}
         hat={comment.hat}
         acc={comment.acc}
         frame="visual"
-        size={size}
+        size={26}
       />
-      <div className="bm-comment-tx">
-        <span className="bm-comment-by">
-          {comment.name}
-          <span className="muted">{commentDay(comment.at)}</span>
-        </span>
-        <p>{comment.text}</p>
-      </div>
     </div>
   );
 }
@@ -334,6 +330,8 @@ export function MapPlaceSheet({
   const [note, setNote] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [viewerPhotoId, setViewerPhotoId] = useState<string | null>(null);
+  // Which of the place's photos the hero banner shows (max 3, §21.5).
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [draftRevision, setDraftRevision] = useState(0);
   const [reviewJumpRequest, setReviewJumpRequest] = useState(0);
@@ -355,6 +353,7 @@ export function MapPlaceSheet({
   if (id !== expandedForId) {
     setExpandedForId(id);
     setExpanded(false);
+    setPhotoIndex(0);
   }
 
   const close = () => {
@@ -441,7 +440,6 @@ export function MapPlaceSheet({
     }),
   );
   const report = useMutation(trpc.places.report.mutationOptions());
-  const confirm = useMutation(trpc.places.confirmHours.mutationOptions());
 
   const detailKey = trpc.places.get.queryKey(detailInput);
   const vote = useMutation(
@@ -518,7 +516,7 @@ export function MapPlaceSheet({
     // the tab bar below it) instead of the whole sheet height.
     const visibleHeight =
       sheetHeight === undefined || sheetHeight <= 0
-        ? Math.round(window.innerHeight * 0.42)
+        ? Math.round(window.innerHeight * 0.46)
         : Math.max(240, sheetHeightPx - previewY);
     const bottomPadding = Math.round(visibleHeight + tabHeight);
     map.easeTo({
@@ -589,24 +587,6 @@ export function MapPlaceSheet({
     setReportKind(null);
     setNote('');
     setReportOpen(true);
-  };
-
-  const confirmHours = () => {
-    if (!signedIn) {
-      void navigate('/onboard-phone');
-      return;
-    }
-    if (id === null) return;
-    confirm.mutate(
-      { id },
-      {
-        onSuccess: () => {
-          void queryClient.invalidateQueries({ queryKey: trpc.places.get.queryKey() });
-          setToast('謝謝確認');
-        },
-        onError: () => setToast('確認失敗，請再試一次'),
-      },
-    );
   };
 
   const openEdit = () => {
@@ -743,10 +723,38 @@ export function MapPlaceSheet({
   }
 
   const place = detail.data;
-  const ratings = ratingLine(place);
   const placeGroups = groupsByPlace.get(place.id) ?? [];
   const myActiveMeal = placeGroups.find((group) => group.kind === 'mine') ?? null;
   const inActiveMealId = myActiveMeal?.mealId ?? mealIdByPlace.get(place.id) ?? null;
+
+  // The hero shows one of the (at most three) photos; clamp when one is hidden.
+  const photoCount = place.photos.length;
+  const safePhotoIndex = photoCount === 0 ? 0 : Math.min(photoIndex, photoCount - 1);
+  const activePhoto = place.photos[safePhotoIndex];
+  const socialText = socialProofText(place);
+
+  void draftRevision;
+  const mealDraft = readMealDraft();
+  const mealInDraft =
+    mealDraft !== null &&
+    ((mealDraft.mode === 'fixed' && mealDraft.place?.id === place.id) ||
+      mealDraft.candidates.some((item) => item.id === place.id));
+  const mealCtaLabel =
+    inActiveMealId !== null || mealInDraft
+      ? '回到飯局'
+      : choosingMeal === undefined
+        ? '揪團約飯'
+        : '加入飯局';
+
+  const openPhotoViewer = (photoId: string) => setViewerPhotoId(photoId);
+  const cyclePhoto = () => {
+    if (activePhoto === undefined) return;
+    if (photoCount > 1) {
+      setPhotoIndex((current) => (current + 1) % photoCount);
+    } else {
+      setViewerPhotoId(activePhoto.id);
+    }
+  };
 
   // Non-parity the action bar docks as a sibling right above the tab bar:
   // it stays pinned (offset 0) while the sheet drags between preview and
@@ -765,17 +773,18 @@ export function MapPlaceSheet({
     >
       <button
         type="button"
-        className="b ink"
+        className="b coral bm-pl2-cta-nav"
         onClick={() => {
           navigatingToNavRef.current = true;
           void navigate(`/map-nav?id=${encodeURIComponent(place.id)}`);
         }}
       >
-        出發
+        <Icon name="send" className="ic-s" />
+        出發導航
       </button>
       <button
         type="button"
-        className="b coral"
+        className="b line bm-pl2-cta-meal"
         onClick={() => {
           void (async () => {
             const draft = readMealDraft();
@@ -847,39 +856,16 @@ export function MapPlaceSheet({
           })();
         }}
       >
-        {(() => {
-          void draftRevision;
-          const draft = readMealDraft();
-          return draft === null
-            ? inActiveMealId !== null
-              ? '回到飯局'
-              : choosingMeal === undefined
-                ? '約飯'
-                : '加入約飯'
-            : (draft.mode === 'fixed' && draft.place?.id === place.id) ||
-                draft?.candidates.some((item) => item.id === place.id)
-              ? '回到飯局'
-              : '加入約飯';
-        })()}
+        {mealCtaLabel}
       </button>
       <button
         type="button"
-        className="b line"
-        style={{ padding: 0 }}
+        className="b line bm-pl2-cta-fav"
         aria-label="收藏"
         aria-pressed={isFavourite}
         onClick={toggleFavourite}
       >
         <Icon name="bookmark" className={isFavourite ? 'bm-filled' : undefined} />
-      </button>
-      <button
-        type="button"
-        className="b line"
-        style={{ padding: 0 }}
-        aria-label="分享"
-        onClick={() => sharePlace(place)}
-      >
-        <Icon name="share" />
       </button>
     </div>
   );
@@ -895,128 +881,183 @@ export function MapPlaceSheet({
         onClickCapture={sheetDrag.onClickCapture}
         {...(parity ? {} : sheetDrag.dragProps)}
       >
-        <button
-          type="button"
-          className="handle"
-          aria-label={expanded ? '收合店家資訊' : '展開完整資訊'}
-          aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
-        />
-        <div className="pl-hd">
-          <h2 className="big-t">{place.name}</h2>
-          <button type="button" className="rb" aria-label="關閉" onClick={close}>
-            <Icon name="x" />
-          </button>
-        </div>
         <div className="bm-place-sc" ref={scrollRef}>
-          <div className="pl-info">
+          {parity ? <div className="handle" /> : null}
+          <section className="bm-pl2-hero">
+            {parity ? null : (
+              <button
+                type="button"
+                className="handle bm-pl2-handle"
+                aria-label={expanded ? '收合店家資訊' : '展開完整資訊'}
+                aria-expanded={expanded}
+                aria-controls="bm-place-details"
+                onClick={() => {
+                  if (expanded && scrollRef.current !== null) scrollRef.current.scrollTop = 0;
+                  setExpanded((prev) => !prev);
+                }}
+              />
+            )}
+            {activePhoto === undefined ? (
+              <div className="bm-pl2-hero-media">
+                <img
+                  className="bm-pl2-hero-img bm-photo-img"
+                  src={placeHeroPlaceholderUrl}
+                  alt={place.name}
+                  draggable={false}
+                />
+              </div>
+            ) : (
+              <HeroPhoto photo={activePhoto} onOpen={openPhotoViewer} />
+            )}
+            <div className="bm-pl2-hero-top">
+              <button type="button" className="bm-pl2-hero-btn" aria-label="關閉" onClick={close}>
+                <Icon name="x" />
+              </button>
+              <span className="bm-pl2-hero-top-right">
+                <button
+                  type="button"
+                  className="bm-pl2-hero-btn"
+                  data-testid="place-report-btn"
+                  aria-label="回報店家問題"
+                  title="回報店家問題"
+                  onClick={openReport}
+                >
+                  <FlagGlyph />
+                </button>
+                <button
+                  type="button"
+                  className="bm-pl2-hero-btn"
+                  aria-label="分享"
+                  onClick={() => sharePlace(place)}
+                >
+                  <Icon name="share" />
+                </button>
+              </span>
+            </div>
+            <div className="bm-pl2-hero-bot">
+              <HeroStatus place={place} />
+              {activePhoto === undefined ? (
+                place.canAddPhoto ? (
+                  <button
+                    type="button"
+                    className="bm-pl2-addphoto"
+                    data-testid="place-add-photo"
+                    disabled={uploadingPhoto}
+                    onClick={openPhotoPicker}
+                  >
+                    + 新增照片
+                  </button>
+                ) : null
+              ) : (
+                <button
+                  type="button"
+                  className="bm-pl2-count"
+                  aria-label="切換照片"
+                  onClick={cyclePhoto}
+                >{`${safePhotoIndex + 1} / ${photoCount}`}</button>
+              )}
+            </div>
+          </section>
+
+          <div className="bm-pl2-band">
+            <div className="pl-hd bm-pl2-head">
+              <h2 className="big-t bm-pl2-name">{place.name}</h2>
+              {place.rating === null ? null : (
+                <button
+                  type="button"
+                  className="bm-pl2-rating"
+                  aria-label="查看店家評分與評論"
+                  onClick={openReviews}
+                >{`${place.rating.toFixed(1)} ★`}</button>
+              )}
+            </div>
+            <div className="pl-info bm-pl2-facts">
+              <div className="bm-pl2-facts-grid">
+                <span className="bm-pl2-fact">
+                  <span className="bm-pl2-fact-v">{cuisineZh(place.category)}</span>
+                </span>
+                <span className="bm-pl2-fact">
+                  <span className="bm-pl2-fact-v">{priceFact(place)}</span>
+                </span>
+                <span className="bm-pl2-fact">
+                  <span className="bm-pl2-fact-v">{hoursFact(place)}</span>
+                </span>
+              </div>
+              <span className="bm-pl2-fresh">{hoursText(place)}</span>
+            </div>
+            {socialText === null ? null : (
+              <div className="bm-pl2-social">
+                <Icon name="users" className="ic-s" />
+                <span className="bm-pl2-social-tx">{socialText}</span>
+              </div>
+            )}
             <PlaceMealGroupsSection
               groups={placeGroups}
               onOpen={(group) => void navigate(mealGroupPath(group))}
             />
-            {statusLine(place)}
-            <span className="muted pl-l">
-              <span className="tag">
-                <Icon name="walk" className="ic-s" />
-                步行 {place.walkMin} 分
-              </span>
-              {ratings === null ? null : (
-                <button
-                  type="button"
-                  className="bm-place-rating-link"
-                  aria-label="查看店家評分與評論"
-                  onClick={openReviews}
-                >
-                  {ratings}
-                </button>
-              )}
-              {place.friendsVisited > 0 ? (
-                <span>
-                  {ratings === null ? '' : '· '}朋友去過 {place.friendsVisited}
-                </span>
-              ) : null}
-            </span>
-            <span className="muted pl-l pl-sp">
-              <span>
-                <Icon name="clock" className="ic-s" /> {hoursText(place)}
-              </span>
-              <span className="bm-hours-links">
-                <button
-                  type="button"
-                  className="link u bm-parity-hide"
-                  style={{ fontSize: 13.5 }}
-                  onClick={confirmHours}
-                >
-                  營業時間正確
-                </button>
-                <button
-                  type="button"
-                  className="link u"
-                  style={{ fontSize: 13.5 }}
-                  onClick={openReport}
-                >
-                  時間不對
-                </button>
-              </span>
-            </span>
-            {place.latestFriendStamp === null ? null : (
-              <span className="social pl-l">
-                <Icon name="users" className="ic-s" />{' '}
-                {`${place.latestFriendStamp.name} ${place.latestFriendStamp.minutesAgo} 分前在這裡蓋章`}
-              </span>
-            )}
           </div>
-          <PlacePhotos place={place} onOpenPhoto={setViewerPhotoId} />
-          {!parity ? (
-            <button
-              type="button"
-              className="b leaf full bm-place-expand-toggle"
-              aria-expanded={expanded}
-              aria-controls="bm-place-details"
-              onClick={() => {
-                if (expanded && scrollRef.current !== null) scrollRef.current.scrollTop = 0;
-                setExpanded((prev) => !prev);
-              }}
-            >
-              {expanded ? '收合店家詳情' : '查看店家詳情與評價'}
-              <Icon name="chev" className={`bm-place-expand-arrow${expanded ? ' is-up' : ''}`} />
-            </button>
-          ) : null}
-          <div
-            style={
-              !parity && !expanded
-                ? {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                    visibility: 'hidden',
-                    pointerEvents: 'none',
-                  }
-                : { display: 'contents' }
-            }
-          >
-            <div className="bm-contrib" id="bm-place-details">
-              <div className="bm-contrib-links">
-                <span className="bm-contrib-row">
-                  <button type="button" className="link u" onClick={openEdit}>
-                    編輯資訊
+
+          <div className="bm-pl2-body bm-contrib">
+            <section className="bm-comments bm-pl2-reviews" id="bm-place-reviews">
+              <div className="bm-pl2-sec-head">
+                <h3 className="bm-pl2-sec-title">食客真實回饋</h3>
+                {place.commentCount > 0 ? (
+                  <button
+                    type="button"
+                    className="bm-pl2-sec-more"
+                    onClick={() =>
+                      void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)
+                    }
+                  >
+                    看全部
                   </button>
-                  {place.canAddPhoto ? (
-                    <button
-                      type="button"
-                      className="link u bm-parity-hide"
-                      data-testid="place-add-photo"
-                      disabled={uploadingPhoto}
-                      onClick={openPhotoPicker}
-                    >
-                      新增照片
-                    </button>
-                  ) : null}
-                </span>
-                {place.source === 'user' && place.createdByName !== null ? (
-                  <span className="muted">{`由${place.createdByName}新增`}</span>
                 ) : null}
               </div>
+              {place.comments.length === 0 ? (
+                <p className="bm-pl2-empty">還沒有人留言 · 蓋章後可以寫一句</p>
+              ) : (
+                <div className="bm-pl2-review-list">
+                  {place.comments.map((comment) => (
+                    <CommentRow key={comment.id} comment={comment} />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {photoCount > 1 ? (
+              <div className="bm-pl2-thumbs">
+                {place.photos.map((photo, index) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    className={`bm-pl2-thumb${index === safePhotoIndex ? ' is-on' : ''}`}
+                    data-testid="place-photo-tile"
+                    data-photo-id={photo.id}
+                    aria-label="檢視照片"
+                    onClick={() => {
+                      setPhotoIndex(index);
+                      openPhotoViewer(photo.id);
+                    }}
+                  >
+                    <img className="bm-photo-img" src={photo.url} alt="" />
+                  </button>
+                ))}
+                {place.canAddPhoto ? (
+                  <button
+                    type="button"
+                    className="bm-pl2-thumb bm-pl2-thumb-add"
+                    aria-label="新增照片"
+                    disabled={uploadingPhoto}
+                    onClick={openPhotoPicker}
+                  >
+                    <Icon name="plus" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            <section className="bm-pl2-tags" id="bm-place-details">
+              <h3 className="bm-pl2-sec-title">大家覺得這家店</h3>
               <div className="chips">
                 {place.tags.map((tag) => {
                   const zh = CROWD_TAG_ZH.get(tag.key) ?? tag.key;
@@ -1032,27 +1073,25 @@ export function MapPlaceSheet({
                   );
                 })}
               </div>
-              <div className="bm-comments" id="bm-place-reviews">
-                <div className="sec-t" style={{ marginTop: 0 }}>
-                  大家說
-                </div>
-                {place.comments.length === 0 ? (
-                  <span className="muted">還沒有人留言 · 蓋章後可以寫一句</span>
-                ) : (
-                  place.comments.map((comment) => <CommentRow key={comment.id} comment={comment} />)
-                )}
-                {place.commentCount > 0 ? (
-                  <button
-                    type="button"
-                    className="link u bm-comment-more"
-                    onClick={() =>
-                      void navigate(`/comments-list?id=${encodeURIComponent(place.id)}`)
-                    }
-                  >
-                    看全部
-                  </button>
-                ) : null}
-              </div>
+            </section>
+
+            <div className="bm-pl2-util">
+              <button type="button" className="link q bm-pl2-util-link" onClick={openEdit}>
+                編輯資訊
+              </button>
+              {place.canAddPhoto ? (
+                <button
+                  type="button"
+                  className="link q bm-pl2-util-link"
+                  disabled={uploadingPhoto}
+                  onClick={openPhotoPicker}
+                >
+                  新增照片
+                </button>
+              ) : null}
+              {place.source === 'user' && place.createdByName !== null ? (
+                <span className="bm-pl2-util-by">{`由${place.createdByName}新增`}</span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1062,21 +1101,66 @@ export function MapPlaceSheet({
 
       {reportOpen ? (
         <>
-          <div className="scrim" onClick={() => setReportOpen(false)} />
-          <div className="modal bot bm-report">
-            <h2 className="big-t" style={{ fontSize: 22 }}>
-              哪裡不對？
-            </h2>
-            <div className="chips">
-              {REPORT_OPTIONS.map((option) => (
-                <Chip
-                  key={option.key}
-                  selected={reportKind === option.key}
-                  onClick={() => setReportKind(option.key)}
-                >
-                  {option.zh}
-                </Chip>
-              ))}
+          <div className="scrim bm-report-scrim" onClick={() => setReportOpen(false)} />
+          <div
+            className="modal mid anim-up bm-report"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bm-report-title"
+          >
+            <div className="bm-report-hd">
+              <span className="bm-report-hd-left">
+                <span className="bm-report-badge" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M4 21V4" />
+                    <path d="M4 5h12l-2 4 2 4H4" />
+                  </svg>
+                </span>
+                <h2 id="bm-report-title" className="big-t bm-report-title">
+                  回報店家問題
+                </h2>
+              </span>
+              <button
+                type="button"
+                className="rb"
+                aria-label="關閉"
+                onClick={() => setReportOpen(false)}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <p className="muted bm-report-sub">請選擇要回報的項目，幫助大家更新資訊</p>
+            <div className="bm-report-options" role="radiogroup" aria-label="回報原因">
+              {REPORT_OPTIONS.map((option) => {
+                const selected = reportKind === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`bm-report-opt${selected ? ' is-selected' : ''}`}
+                    onClick={() => setReportKind(option.key)}
+                  >
+                    <span className="bm-report-opt-copy">
+                      <span className="bm-report-opt-title">{option.zh}</span>
+                      <span className="bm-report-opt-desc">{option.desc}</span>
+                    </span>
+                    <span className="bm-report-opt-dot" aria-hidden="true">
+                      {selected ? '✓' : ''}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <textarea
               className="bm-report-note"
@@ -1085,14 +1169,19 @@ export function MapPlaceSheet({
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
-            <button
-              type="button"
-              className="b coral full"
-              disabled={reportKind === null || report.isPending}
-              onClick={submitReport}
-            >
-              送出
-            </button>
+            <div className="bm-report-actions">
+              <button type="button" className="b line" onClick={() => setReportOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="b coral"
+                disabled={reportKind === null || report.isPending}
+                onClick={submitReport}
+              >
+                送出回報
+              </button>
+            </div>
           </div>
         </>
       ) : null}

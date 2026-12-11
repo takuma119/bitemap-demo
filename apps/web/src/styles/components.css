@@ -1072,8 +1072,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet.place.bm-place-preview,
   .sheet.place.bm-place-expanded,
-  .bm-place-act-dock,
-  .bm-place-expand-arrow {
+  .bm-place-act-dock {
     transition: none;
   }
 }
@@ -5047,36 +5046,6 @@
   font-size: 14px;
   margin-top: -2px;
 }
-.bm-place-rating-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--c-line-2);
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-:root[data-parity] .bm-place-rating-link {
-  text-decoration: none;
-  cursor: default;
-}
-.bm-place-expand-toggle {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex: none;
-}
-.bm-place-expand-arrow {
-  transform: rotate(90deg);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.bm-place-expand-arrow.is-up {
-  transform: rotate(-90deg);
-}
 .pl-l {
   display: flex;
   align-items: center;
@@ -5086,58 +5055,11 @@
 .pl-sp {
   justify-content: space-between;
 }
-.pl-ph {
-  display: flex;
-  gap: 8px;
-}
-.pl-photo {
-  flex: 1;
-  height: 86px;
-  border-radius: 16px;
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-.pl-photo span {
-  position: absolute;
-  left: 9px;
-  bottom: 7px;
-  font-size: 12px;
-  font-weight: 650;
-}
-/* WP5.8: a real photo tile is a button wrapping the served WebP. */
-button.pl-photo {
-  border: 0;
-  padding: 0;
-  background: none;
-  overflow: hidden;
-  cursor: pointer;
-}
-.pl-photo .bm-photo-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-:root.dark .pl-photo {
-  background: var(--c-inset) !important;
-}
 .pl-act {
   display: grid;
-  grid-template-columns: 1fr 1fr 50px 50px;
+  grid-template-columns: 1fr 1fr 50px;
   gap: 8px;
 }
-:root:not([data-parity]) .sheet.place .pl-act {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--c-line);
-  background: var(--c-card);
-}
-
-/* place card: crowd tags and 大家說 (WP2.7). New sections sit below the v5
-   card content; parity captures hide them so the v5 crop keeps its size. */
 .bm-contrib {
   display: flex;
   flex-direction: column;
@@ -5177,14 +5099,10 @@ button.pl-photo {
   font-size: 14px;
   line-height: 1.45;
 }
-.bm-comment-more {
-  align-self: flex-start;
-}
 :root[data-parity] .bm-contrib {
   display: none;
 }
-/* WP2.2: the card's edit link and creator line live in the contribution block;
-   營業時間正確 sits in v5's content and is hidden from parity captures. */
+/* WP2.2: the card's edit link and creator line live in the contribution block. */
 .bm-contrib-links {
   display: flex;
   align-items: center;
@@ -5197,12 +5115,533 @@ button.pl-photo {
   align-items: center;
   gap: 12px;
 }
-.bm-hours-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-}
 :root[data-parity] .bm-parity-hide {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Place sheet: immersive photo-first hero (approved redesign)          */
+/* Full-bleed hero → warm parchment facts band → white reviews body,    */
+/* with the action bar docked above the tab bar. Non-parity only; the   */
+/* parity path keeps the v5 card layout.                               */
+/* ------------------------------------------------------------------ */
+:root:not([data-parity]) .sheet.place.bm-place-preview,
+:root:not([data-parity]) .sheet.place.bm-place-expanded {
+  padding: 0;
+  gap: 0;
+  background: var(--c-bg);
+}
+:root:not([data-parity]) .sheet.place .bm-place-sc {
+  gap: 0;
+}
+.bm-pl2-hero {
+  --bm-pl2-hero-h: 210px;
+  position: relative;
+  flex: none;
+  height: var(--bm-pl2-hero-h);
+  border-radius: 26px 26px 0 0;
+  overflow: hidden;
+  background: var(--c-inset);
+  isolation: isolate;
+}
+@media (max-height: 720px) {
+  .bm-pl2-hero {
+    --bm-pl2-hero-h: 168px;
+  }
+}
+/* Legibility scrim over the photo: controls sit on the darker ends. */
+.bm-pl2-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgb(15 25 28 / 0.26) 0%,
+    rgb(15 25 28 / 0) 30%,
+    rgb(15 25 28 / 0) 62%,
+    rgb(15 25 28 / 0.34) 100%
+  );
+}
+.bm-pl2-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.bm-pl2-hero-media .bm-photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bm-pl2-hero-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.bm-pl2-hero-empty > * {
+  position: relative;
+  z-index: 1;
+}
+.bm-pl2-hero-empty-ic {
+  width: 56px;
+  height: 56px;
+  opacity: 0.9;
+}
+.bm-pl2-hero-empty-tx {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--c-ink-2);
+}
+:root.dark .bm-pl2-hero-empty::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--c-inset);
+  opacity: 0.55;
+}
+/* The grab pill floats over the top of the photo. */
+.bm-pl2-handle {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  z-index: 4;
+  width: 40px;
+  height: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: rgb(255 252 246 / 0.82);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+:root.dark .bm-pl2-handle {
+  background: rgb(236 240 237 / 0.55);
+}
+.bm-pl2-hero-top {
+  position: absolute;
+  top: 14px;
+  left: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.bm-pl2-hero-top > *,
+.bm-pl2-hero-top-right {
+  pointer-events: auto;
+}
+.bm-pl2-hero-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bm-pl2-hero-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 252 246 / 0.92);
+  color: var(--c-ink);
+  box-shadow: var(--c-shadow);
+  cursor: pointer;
+}
+.bm-pl2-hero-btn:active {
+  transform: scale(0.94);
+}
+:root.dark .bm-pl2-hero-btn {
+  background: rgb(33 43 48 / 0.92);
+}
+.bm-pl2-hero-bot {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 30px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.bm-pl2-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(255 252 246 / 0.94);
+  box-shadow: var(--c-shadow);
+  color: var(--c-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+:root.dark .bm-pl2-status {
+  background: rgb(33 43 48 / 0.92);
+}
+.bm-pl2-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--c-ink-3);
+}
+.bm-pl2-dot.is-open {
+  background: var(--c-leaf);
+}
+.bm-pl2-count {
+  pointer-events: auto;
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(21 43 50 / 0.62);
+  color: var(--c-card);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+:root.dark .bm-pl2-count {
+  background: rgb(236 240 237 / 0.2);
+  color: var(--c-ink);
+}
+.bm-pl2-addphoto {
+  pointer-events: auto;
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid rgb(255 252 246 / 0.55);
+  border-radius: 999px;
+  background: rgb(21 43 50 / 0.42);
+  color: var(--c-card);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+:root.dark .bm-pl2-addphoto {
+  background: rgb(236 240 237 / 0.18);
+  border-color: rgb(236 240 237 / 0.24);
+  color: var(--c-ink);
+}
+/* Warm parchment editorial band, overlapping the photo's bottom edge. */
+.bm-pl2-band {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  margin-top: -18px;
+  padding: 18px 18px 14px;
+  border-radius: 24px 24px 0 0;
+  background: var(--c-bg);
+  box-shadow: 0 -6px 16px rgb(40 30 10 / 0.06);
+}
+.bm-pl2-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+.pl-hd.bm-pl2-head .bm-pl2-name {
+  min-width: 0;
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--c-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-pl2-rating {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  flex: none;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-coral);
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pl-info.bm-pl2-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.bm-pl2-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--c-line);
+}
+.bm-pl2-fresh {
+  margin-top: 8px;
+  color: var(--c-ink-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bm-pl2-fact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 0 6px;
+  text-align: center;
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.bm-pl2-fact + .bm-pl2-fact {
+  border-left: 1px solid var(--c-line);
+}
+.bm-pl2-fact-v {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-pl2-social {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-top: 12px;
+  color: var(--c-ink-2);
+  font-size: 13px;
+}
+.bm-pl2-social .ic-s {
+  flex: none;
+  color: var(--c-ink-3);
+}
+.bm-pl2-social-tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bm-pl2-band > .pl-l {
+  margin-top: 12px;
+}
+.bm-pl2-band > .rows {
+  margin-top: 8px;
+}
+/* Crisp white reviews + details body. */
+.bm-pl2-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 18px 24px;
+  background: var(--c-card);
+}
+.bm-pl2-reviews {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.bm-pl2-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bm-pl2-sec-title {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.bm-pl2-sec-more {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.bm-pl2-review-list .bm-pl2-review {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--c-line);
+}
+.bm-pl2-review-list .bm-pl2-review:first-child {
+  padding-top: 10px;
+}
+.bm-pl2-review-list .bm-pl2-review:last-child {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+.bm-pl2-review-list .bm-comment-tx {
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.bm-pl2-review-day {
+  color: var(--c-ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.bm-pl2-review-list .cr {
+  flex: none;
+}
+.bm-pl2-review-text {
+  margin: 5px 0 0;
+  color: var(--c-ink);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.bm-pl2-empty {
+  margin: 10px 0 0;
+  color: var(--c-ink-3);
+  font-size: 13.5px;
+}
+.bm-pl2-thumbs {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bm-pl2-thumbs::-webkit-scrollbar {
+  display: none;
+}
+.bm-pl2-thumb {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--c-inset);
+  cursor: pointer;
+}
+.bm-pl2-thumb.is-on {
+  box-shadow: 0 0 0 2px var(--c-coral);
+}
+.bm-pl2-thumb .bm-photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bm-pl2-thumb-add {
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--c-line-2);
+  background: var(--c-inset);
+  color: var(--c-ink-2);
+}
+.bm-pl2-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-pl2-util {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink-3);
+}
+.bm-pl2-util-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.bm-pl2-util-link:disabled {
+  opacity: 0.55;
+}
+.bm-pl2-util-by {
+  color: var(--c-ink-3);
+  font-size: 12.5px;
+}
+/* Docked 3-item thumb-zone action bar: coral nav, ink outline meal, bookmark. */
+.pl-act.bm-place-act-dock {
+  grid-template-columns: 1fr 1fr 48px;
+  gap: 10px;
+}
+.bm-place-act-dock .b {
+  height: 48px;
+  border-radius: 999px;
+  font-size: 15px;
+  padding: 0 14px;
+}
+.bm-place-act-dock .bm-pl2-cta-meal {
+  border: 1.5px solid var(--c-ink);
+  background: var(--c-card);
+  color: var(--c-ink);
+}
+.bm-place-act-dock .bm-pl2-cta-fav {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1.5px solid var(--c-ink);
+  border-radius: 999px;
+  background: var(--c-card);
+  color: var(--c-ink);
+}
+.bm-place-act-dock .bm-pl2-cta-fav .bm-filled {
+  fill: currentColor;
+}
+/* Parity keeps the v5 card layout: no hero, transparent band, hidden body. */
+:root[data-parity] .bm-pl2-hero {
+  display: none;
+}
+:root[data-parity] .bm-pl2-band {
+  margin-top: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-parity] .bm-pl2-body {
   display: none;
 }
 
@@ -7191,6 +7630,111 @@ button.pl-photo {
   box-shadow: var(--c-shadow-float);
   pointer-events: none;
   white-space: nowrap;
+}
+.bm-report-scrim {
+  z-index: 60;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.modal.mid.bm-report {
+  z-index: 65;
+  left: 20px;
+  right: 20px;
+  max-height: calc(100% - 120px);
+  overflow-y: auto;
+  border-radius: 26px;
+  padding: 18px 18px 16px;
+  gap: 12px;
+}
+.bm-report-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bm-report-hd-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bm-report-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--c-coral-soft);
+  color: var(--c-coral-text);
+  flex-shrink: 0;
+}
+.bm-report-title {
+  font-size: 19px;
+  margin: 0;
+}
+.bm-report-sub {
+  font-size: 13px;
+  margin: -4px 0 0;
+}
+.bm-report-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bm-report-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--c-line);
+  background: var(--c-inset);
+  color: var(--c-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.bm-report-opt.is-selected {
+  border-color: var(--c-coral);
+  background: var(--c-coral-soft);
+}
+.bm-report-opt-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bm-report-opt-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.bm-report-opt-desc {
+  font-size: 12px;
+  color: var(--c-ink-2);
+}
+.bm-report-opt-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--c-line-2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.bm-report-opt.is-selected .bm-report-opt-dot {
+  border-color: var(--c-coral);
+  background: var(--c-coral);
+  color: var(--c-on-coral);
+}
+.bm-report-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 10px;
 }
 .bm-report-note {
   width: 100%;

@@ -10,12 +10,12 @@ import { knobFromPointer } from './joystick-vector';
 
 const STORAGE_KEY = 'bm.joystick';
 
-/** Local 搖桿移動 preference; on unless the user turned it off. */
+/** Local 搖桿移動 preference; off by default unless the user turned it on. */
 export function readJoystickPreference(): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== '0';
+    return window.localStorage.getItem(STORAGE_KEY) === '1';
   } catch {
-    return true;
+    return false;
   }
 }
 

@@ -16,15 +16,18 @@ import {
   buildAgentPrompt,
   cancelDesignConcepts,
   clearListener,
+  DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH,
   getGitInfo,
   getReviewDir,
   isListenerOwnedByOther,
   readConcepts,
+  readDesignConceptsSystemPrompt,
   readRounds,
   readState,
   readyRound,
   revertToRound,
   startRound,
+  submitDesignConceptSlot,
   submitDesignConcepts,
   unlockReview,
   writeListenerHeartbeat,
@@ -47,6 +50,8 @@ Commands:
   unlock                                  Unlock a working round without committing
   concepts publish <img1> <img2> <img3>     Publish 3 design concept screenshots for the current request
       [--titles "T1|T2|T3"] [--descriptions "D1|D2|D3"] [--agent <name>]
+  concepts publish-one <index 1|2|3> <imgPath>  Publish one concept slot as soon as it is ready
+      [--title "..."] [--description "..."] [--agent <name>]
   concepts status [--json]                Show design concepts status
   concepts cancel                         Cancel the design concepts session
   help                                      Show this help
@@ -99,6 +104,8 @@ function parseArgs(argv) {
     timeout: undefined,
     titles: undefined,
     descriptions: undefined,
+    title: undefined,
+    description: undefined,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -135,6 +142,16 @@ function parseArgs(argv) {
       flags.descriptions = argv[i];
     } else if (arg.startsWith('--descriptions=')) {
       flags.descriptions = arg.slice('--descriptions='.length);
+    } else if (arg === '--title') {
+      i += 1;
+      flags.title = argv[i];
+    } else if (arg.startsWith('--title=')) {
+      flags.title = arg.slice('--title='.length);
+    } else if (arg === '--description') {
+      i += 1;
+      flags.description = argv[i];
+    } else if (arg.startsWith('--description=')) {
+      flags.description = arg.slice('--description='.length);
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown flag ${arg}. Run \`pnpm review help\` for usage.`);
     } else {
@@ -291,6 +308,13 @@ async function cmdWait(root, flags) {
             }
           }
           console.log('Request details: .dev-review/concepts/request.md');
+          console.log(`System prompt: ${DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH}`);
+          const systemPrompt = readDesignConceptsSystemPrompt(root);
+          if (systemPrompt !== '') {
+            console.log('--- DESIGN SYSTEM PROMPT (FOLLOW STRICTLY) ---');
+            console.log(systemPrompt);
+            console.log('--- END DESIGN SYSTEM PROMPT ---');
+          }
           console.log(
             'Design 3 frontend-only screenshots (402x874, no backend changes), then run: pnpm review concepts publish <img1.png> <img2.png> <img3.png> --titles "Title 1|Title 2|Title 3" --descriptions "Desc 1|Desc 2|Desc 3" && pnpm review wait --next',
           );
@@ -371,6 +395,43 @@ function cmdConcepts(root, positional, flags) {
     }
     return 0;
   }
+  if (subcommand === 'publish-one') {
+    const rest = positional.slice(1);
+    const index = Number(rest[0]);
+    const image = rest[1];
+    if (rest.length !== 2 || ![1, 2, 3].includes(index) || typeof image !== 'string') {
+      console.error(
+        'Usage: pnpm review concepts publish-one <index 1|2|3> <imgPath> [--title "..."] [--description "..."] [--agent <name>]',
+      );
+      return 2;
+    }
+    const { concepts } = submitDesignConceptSlot(root, {
+      index,
+      image,
+      title: flags.title ?? undefined,
+      description: flags.description ?? undefined,
+      agent: flags.agent ?? null,
+    });
+    if (concepts.status === 'ready') {
+      console.log(`Published concept option ${index} (3/3 — now ready for review)`);
+      const published = concepts.options.find((option) => option.index === index);
+      if (published) {
+        console.log(`  Option ${published.index}: ${published.title} (${published.imagePath})`);
+        if (published.description !== '') console.log(`    ${published.description}`);
+      }
+    } else {
+      const readyCount = Array.isArray(concepts.partialOptions)
+        ? concepts.partialOptions.length
+        : 0;
+      console.log(`Published concept option ${index} (${readyCount}/3 ready)`);
+      const published = (concepts.partialOptions ?? []).find((option) => option.index === index);
+      if (published) {
+        console.log(`  Option ${published.index}: ${published.title} (${published.imagePath})`);
+        if (published.description !== '') console.log(`    ${published.description}`);
+      }
+    }
+    return 0;
+  }
   if (subcommand === 'status') {
     const concepts = readConcepts(root);
     if (flags.json) {
@@ -411,7 +472,7 @@ function cmdConcepts(root, positional, flags) {
     return 0;
   }
   console.error(
-    'Usage: pnpm review concepts <publish|status|cancel> [args]. Run `pnpm review help` for usage.',
+    'Usage: pnpm review concepts <publish|publish-one|status|cancel> [args]. Run `pnpm review help` for usage.',
   );
   return 2;
 }

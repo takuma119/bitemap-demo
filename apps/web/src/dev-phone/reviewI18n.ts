@@ -278,6 +278,7 @@ export interface ReviewStrings {
   conceptsYourFeedback: string;
   conceptsPreviousDesigns: string;
   conceptsOptionLabel: (index: number) => string;
+  conceptsSlotGenerating: (index: number) => string;
   conceptsOptionImageAlt: (index: number, title: string) => string;
   conceptsZoom: string;
   conceptsZoomAria: (index: number) => string;
@@ -286,6 +287,9 @@ export interface ReviewStrings {
   conceptsFeedbackLabel: string;
   conceptsFeedbackPlaceholder: string;
   conceptsPreferredNote: (index: number) => string;
+  conceptsNoneOption: string;
+  conceptsNoneSelectedNote: string;
+  conceptsChooseNone: string;
   conceptsRegenerate: string;
   conceptsSelectOption: (index: number) => string;
   conceptsSelectPrompt: string;
@@ -496,6 +500,7 @@ const EN_STRINGS: ReviewStrings = {
   conceptsYourFeedback: 'Your opinions',
   conceptsPreviousDesigns: 'Previous 3 designs',
   conceptsOptionLabel: (index) => `Option ${index}`,
+  conceptsSlotGenerating: (index) => `Designing Option ${index}…`,
   conceptsOptionImageAlt: (index, title) => `Option ${index} screenshot: ${title}`,
   conceptsZoom: 'Zoom',
   conceptsZoomAria: (index) => `Zoom option ${index}`,
@@ -505,6 +510,10 @@ const EN_STRINGS: ReviewStrings = {
   conceptsFeedbackPlaceholder:
     'Give opinions to regenerate 3 new designs, e.g. combine Option 1’s header with Option 2’s colors…',
   conceptsPreferredNote: (index) => `Option ${index} will be sent as your starting point.`,
+  conceptsNoneOption: 'None of these',
+  conceptsNoneSelectedNote:
+    'None selected — enter opinions to regenerate 3 fresh directions, or choose none to dismiss.',
+  conceptsChooseNone: 'Choose None',
   conceptsRegenerate: 'Regenerate 3 Designs',
   conceptsSelectOption: (index) => `Select Option ${index}`,
   conceptsSelectPrompt: 'Select an option first',
@@ -709,6 +718,7 @@ const ZH_TW_STRINGS: ReviewStrings = {
   conceptsYourFeedback: '你的意見',
   conceptsPreviousDesigns: '上一輪的 3 個設計',
   conceptsOptionLabel: (index) => `方案 ${index}`,
+  conceptsSlotGenerating: (index) => `正在設計方案 ${index}…`,
   conceptsOptionImageAlt: (index, title) => `方案 ${index} 截圖：${title}`,
   conceptsZoom: '放大',
   conceptsZoomAria: (index) => `放大方案 ${index}`,
@@ -717,6 +727,10 @@ const ZH_TW_STRINGS: ReviewStrings = {
   conceptsFeedbackLabel: '意見與重新生成',
   conceptsFeedbackPlaceholder: '告訴 AI 如何調整，例如：結合方案 1 的頁首與方案 2 的配色…',
   conceptsPreferredNote: (index) => `已選取方案 ${index} 作為出發點，一併送給 AI。`,
+  conceptsNoneOption: '以上皆不選',
+  conceptsNoneSelectedNote:
+    '目前未選取任何方案——可輸入意見重新產生 3 個全新方向，或直接選「都不選」結束。',
+  conceptsChooseNone: '都不選',
   conceptsRegenerate: '重新生成 3 個設計',
   conceptsSelectOption: (index) => `選取方案 ${index}`,
   conceptsSelectPrompt: '請先點選一個方案',
@@ -925,6 +939,7 @@ const JA_STRINGS: ReviewStrings = {
   conceptsYourFeedback: 'あなたの意見',
   conceptsPreviousDesigns: '前の 3 案',
   conceptsOptionLabel: (index) => `案 ${index}`,
+  conceptsSlotGenerating: (index) => `案 ${index} をデザイン中…`,
   conceptsOptionImageAlt: (index, title) => `案 ${index} のスクリーンショット：${title}`,
   conceptsZoom: '拡大',
   conceptsZoomAria: (index) => `案 ${index} を拡大`,
@@ -934,6 +949,10 @@ const JA_STRINGS: ReviewStrings = {
   conceptsFeedbackPlaceholder:
     'AI への意見を書いてください（例：案 1 のヘッダーと案 2 の配色を組み合わせる）…',
   conceptsPreferredNote: (index) => `案 ${index} を出発点として AI に送ります。`,
+  conceptsNoneOption: 'どれも選ばない',
+  conceptsNoneSelectedNote:
+    '未選択 — 意見を入力して新しい3案を再生成するか、「選択しない」で終了できます。',
+  conceptsChooseNone: '選択しない',
   conceptsRegenerate: '3 案を再生成',
   conceptsSelectOption: (index) => `案 ${index} を選択`,
   conceptsSelectPrompt: 'まず案をクリックしてください',

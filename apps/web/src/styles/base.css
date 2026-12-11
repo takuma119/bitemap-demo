@@ -1,11 +1,11 @@
 /* The app is a full-bleed phone surface. The UA default body margin would
    offset every screen by 8 px and shrink it below the 394 px phone width.
    Do not pin html, body or #root with fixed positioning: under
-   viewport-fit=cover with a translucent status bar on iOS standalone PWAs
-   the fixed box shrinks by the top safe-area inset (the shrunk layout
-   viewport), leaving an empty margin below the tab bar. Normal document
-   flow (percentage heights, plus 100lvh in standalone display mode below)
-   always spans the full physical screen, so the tab bar stays flush. */
+   viewport-fit=cover the fixed box shrinks by the top safe-area inset (the
+   shrunk layout viewport), leaving an empty margin below the tab bar.
+   Normal document flow (percentage heights on html/#root, 100dvh on body)
+   fits the exact visible viewport in every display mode, so the tab bar
+   stays flush and never runs past the bottom of the screen. */
 html {
   width: 100%;
   height: 100%;
@@ -36,15 +36,20 @@ body {
   justify-content: center;
 }
 
-/* iOS Add-to-Home-Screen PWAs (viewport-fit=cover, black-translucent)
-   must span the full physical screen height, from top glass to bottom
-   glass. 100lvh is the large viewport height; 100vh is the fallback. */
-@media (display-mode: standalone) {
-  html,
-  body,
-  #root {
-    height: 100vh;
-    height: 100lvh;
+/* Under apple-mobile-web-app-status-bar-style="default", iOS already
+   offsets the standalone webview below the Dynamic Island (~62pt,
+   leaving ~12pt below the pill). Drop the 12px browser fallback on
+   --st-h and tighten the top component offset to 2px so the gap below
+   the Dynamic Island (~14pt) matches the gap above it (~14pt). */
+@media (display-mode: standalone) and (pointer: coarse) {
+  :root:not([data-parity]) {
+    --st-h: env(safe-area-inset-top, 0px);
+  }
+  :root:not([data-parity]) .bm-home-top-stack {
+    top: calc(var(--st-h) + 2px);
+  }
+  :root:not([data-parity]) .hd {
+    padding-top: 2px;
   }
 }
 
