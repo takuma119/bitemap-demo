@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
   buildAgentPrompt,
+  clearListener,
   getGitInfo,
   getReviewDir,
   readRounds,
@@ -22,6 +23,7 @@ import {
   revertToRound,
   startRound,
   unlockReview,
+  writeListenerHeartbeat,
 } from './dev-review-core.mjs';
 
 const HELP = `BiteMap dev UI review loop
@@ -32,7 +34,8 @@ Commands:
   start "<summary>" [--agent <name>]        Begin a working round (locks the UI for editing)
   ready "<summary>" [--agent <name>]        Checkpoint-commit and mark the round ready for review
       [--no-commit] [--screenshot]          --no-commit: local-only review, no commit (main-safe)
-  wait [--timeout <seconds>]                Block until feedback is submitted or the round is approved
+  wait [--timeout <seconds>] [--next]       Block until feedback is submitted or the round is approved
+      [--agent <name>] [--session <id>]     --next: wait for the NEXT feedback/approval, even if one is already pending
   status [--json]                           Show current round status
   read [round] [--json]                     Print feedback.md (or feedback.json) for a round
   history [--json]                          List all rounds
@@ -53,7 +56,9 @@ function parseArgs(argv) {
     json: false,
     noCommit: false,
     screenshot: false,
+    next: false,
     agent: undefined,
+    session: undefined,
     timeout: undefined,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -64,6 +69,13 @@ function parseArgs(argv) {
       flags.noCommit = true;
     } else if (arg === '--screenshot') {
       flags.screenshot = true;
+    } else if (arg === '--next') {
+      flags.next = true;
+    } else if (arg === '--session') {
+      i += 1;
+      flags.session = argv[i];
+    } else if (arg.startsWith('--session=')) {
+      flags.session = arg.slice('--session='.length);
     } else if (arg === '--agent') {
       i += 1;
       flags.agent = argv[i];
@@ -95,43 +107,83 @@ async function cmdWait(root, flags) {
   const parsed = flags.timeout === undefined ? 3600 : Number(flags.timeout);
   const timeoutSeconds = Number.isFinite(parsed) && parsed >= 0 ? parsed : 3600;
   const deadline = Date.now() + timeoutSeconds * 1000;
-  for (;;) {
-    const state = readState(root);
-    if (state.status === 'changes_requested' || state.status === 'approved') {
-      const rounds = readRounds(root);
-      const record = rounds.find((entry) => entry.round === state.round);
-      if (state.status === 'approved') {
-        const prPath =
-          record?.prSummaryPath ?? `.dev-review/rounds/round-${state.round}/pr-summary.md`;
-        console.log(`Round ${state.round} approved.`);
-        console.log(`PR summary: ${prPath}`);
-        console.log(
-          'UI approved! You may now implement the backend/wiring (apps/server/, API/DB) so the approved UI works end-to-end, then run `pnpm check` and `pnpm e2e`.',
-        );
-      } else {
-        const feedbackPath =
-          record?.feedbackMdPath ?? `.dev-review/rounds/round-${state.round}/feedback.md`;
-        const prompt = buildAgentPrompt({
-          round: state.round,
-          feedbackMdPath: feedbackPath,
-          feedbackJsonPath:
-            record?.feedbackJsonPath ?? `.dev-review/rounds/round-${state.round}/feedback.json`,
-          summaryCounts: undefined,
-        });
-        console.log(`Feedback ready for round ${state.round}.`);
-        console.log(`Read: ${feedbackPath}`);
-        console.log(prompt);
+  const initialState = readState(root);
+  const initialUpdatedAt = initialState.updatedAt;
+  const initialRound = initialState.round;
+  const waitForNext = flags.next === true;
+
+  const heartbeat = () => {
+    try {
+      writeListenerHeartbeat(root, { agent: flags.agent, session: flags.session });
+    } catch {
+      // Presence is best-effort; waiting continues without it.
+    }
+  };
+  heartbeat();
+  const heartbeatTimer = setInterval(heartbeat, 2000);
+  heartbeatTimer.unref?.();
+
+  const clearListenerQuietly = () => {
+    try {
+      clearListener(root);
+    } catch {
+      // Best effort on shutdown paths.
+    }
+  };
+  const onSignal = (signal) => {
+    clearListenerQuietly();
+    process.exit(signal === 'SIGTERM' ? 143 : 130);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  try {
+    for (;;) {
+      const state = readState(root);
+      const isTerminal = state.status === 'changes_requested' || state.status === 'approved';
+      const isNewUpdate =
+        !waitForNext || state.updatedAt !== initialUpdatedAt || state.round !== initialRound;
+      if (isTerminal && isNewUpdate) {
+        const rounds = readRounds(root);
+        const record = rounds.find((entry) => entry.round === state.round);
+        if (state.status === 'approved') {
+          const prPath =
+            record?.prSummaryPath ?? `.dev-review/rounds/round-${state.round}/pr-summary.md`;
+          console.log(`Round ${state.round} approved.`);
+          console.log(`PR summary: ${prPath}`);
+          console.log(
+            'UI approved! You may now implement the backend/wiring (apps/server/, API/DB) so the approved UI works end-to-end, then run `pnpm check` and `pnpm e2e`.',
+          );
+        } else {
+          const feedbackPath =
+            record?.feedbackMdPath ?? `.dev-review/rounds/round-${state.round}/feedback.md`;
+          const prompt = buildAgentPrompt({
+            round: state.round,
+            feedbackMdPath: feedbackPath,
+            feedbackJsonPath:
+              record?.feedbackJsonPath ?? `.dev-review/rounds/round-${state.round}/feedback.json`,
+            summaryCounts: undefined,
+          });
+          console.log(`Feedback ready for round ${state.round}.`);
+          console.log(`Read: ${feedbackPath}`);
+          console.log(prompt);
+        }
+        return 0;
       }
-      return 0;
+      if (Date.now() >= deadline) {
+        console.error(
+          `Timed out after ${timeoutSeconds}s waiting for review feedback (status: ${state.status}). ` +
+            'Submit feedback from the dev phone or approve the round, then run `pnpm review wait` again.',
+        );
+        return 2;
+      }
+      await sleep(500);
     }
-    if (Date.now() >= deadline) {
-      console.error(
-        `Timed out after ${timeoutSeconds}s waiting for review feedback (status: ${state.status}). ` +
-          'Submit feedback from the dev phone or approve the round, then run `pnpm review wait` again.',
-      );
-      return 2;
-    }
-    await sleep(500);
+  } finally {
+    clearInterval(heartbeatTimer);
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    clearListenerQuietly();
   }
 }
 

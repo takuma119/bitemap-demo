@@ -28,6 +28,7 @@ import {
   getReviewDir,
   getRoundDiff,
   readDraft,
+  readListener,
   readRounds,
   readState,
   readViewport,
@@ -255,7 +256,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
 
       const stateFileSignature = () => {
         const parts = [];
-        for (const name of ['state.json', 'rounds.json', 'draft.json']) {
+        for (const name of ['state.json', 'rounds.json', 'draft.json', 'listener.json']) {
           try {
             const stat = statSync(path.join(reviewDir, name));
             parts.push(`${name}:${stat.mtimeMs}:${stat.size}`);
@@ -272,6 +273,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         rounds: readRounds(root),
         draft: readDraft(root),
         git: getGitInfo(root),
+        listener: readListener(root),
       });
 
       const broadcast = (payload) => {
@@ -508,6 +510,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               rounds: readRounds(root),
               draft: readDraft(root),
               git: getGitInfo(root),
+              listener: readListener(root),
             });
             return;
           }

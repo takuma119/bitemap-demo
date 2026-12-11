@@ -255,6 +255,51 @@ function pointInRect(point: { x: number; y: number }, rect: Rect, pad = 0): bool
   );
 }
 
+/** Full-bleed shell/backdrop wrappers that carry no selectable component. */
+const EMPTY_BACKDROP_CLASSES = new Set([
+  'ph-stage',
+  'ph-view',
+  'pg',
+  'pg-sc',
+  'bm-map-ui',
+  'bm-map-host',
+  'bm-map-canvas',
+  'maplibregl-canvas-container',
+  'maplibregl-map',
+]);
+
+/**
+ * True when `el` is empty page space rather than a selectable component:
+ * the document shell (`body`/`html`/`#root`), a map canvas, a known
+ * full-bleed backdrop wrapper, or a large non-interactive container with
+ * no direct text covering most of the iframe viewport. Clicking or
+ * hovering such an element should deselect instead of selecting the
+ * whole screen background.
+ */
+function isEmptyBackdropElement(el: Element, doc: Document): boolean {
+  if (el === doc.body || el === doc.documentElement || el.id === 'root') return true;
+  if (el.tagName === 'CANVAS') return true;
+  for (const cls of Array.from(el.classList)) {
+    if (EMPTY_BACKDROP_CLASSES.has(cls)) return true;
+  }
+  if (el.tagName === 'DIV' || el.tagName === 'MAIN' || el.tagName === 'SECTION') {
+    let hasDirectText = false;
+    for (const child of Array.from(el.childNodes)) {
+      if (child.nodeType === 3 && (child.textContent ?? '').trim() !== '') {
+        hasDirectText = true;
+        break;
+      }
+    }
+    if (!hasDirectText) {
+      const vw = doc.documentElement?.clientWidth || doc.defaultView?.innerWidth || SCREEN_W;
+      const vh = doc.documentElement?.clientHeight || doc.defaultView?.innerHeight || SCREEN_H;
+      const rect = el.getBoundingClientRect();
+      if (rect.width >= vw * 0.85 && rect.height >= vh * 0.85) return true;
+    }
+  }
+  return false;
+}
+
 /** Hover label: `<ComponentName> .bm-card · 340×96`. */
 function hoverLabel(identity: ElementIdentity, rect: Rect): string {
   const name = identity.componentName ?? identity.tagName;
@@ -857,7 +902,15 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       setHover(null);
       return;
     }
+    if (isEmptyBackdropElement(hit, doc)) {
+      setHover(null);
+      return;
+    }
     const promoted = promoteSemanticTarget(hit, doc);
+    if (isEmptyBackdropElement(promoted, doc)) {
+      setHover(null);
+      return;
+    }
     setHover({ identity: inspectElement(promoted), rect: getViewportRect(promoted) });
   };
 
@@ -896,11 +949,20 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       // outline to click: restore them from the drawer list or Undo.
       const hit = elementAt(point.x, point.y);
       const doc = getDoc();
-      if (hit === null || doc === null || hit === doc.body || hit === doc.documentElement) {
+      if (hit === null || doc === null || isEmptyBackdropElement(hit, doc)) {
+        clearSelections();
+        return;
+      }
+      const promoted = promoteSemanticTarget(hit, doc);
+      if (isEmptyBackdropElement(promoted, doc)) {
         clearSelections();
         return;
       }
       sel = selectElement(hit, true);
+      if (sel === null) {
+        clearSelections();
+        return;
+      }
     }
     if (sel === null) return;
     startDrag('move', null, point, sel);

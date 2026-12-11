@@ -33,6 +33,9 @@ const VALID_ROUND_STATUSES = ['baseline', 'ready', 'changes_requested', 'approve
 const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.json', '.md']);
 const MAX_DIFF_LINES = 200;
 
+/** A listener heartbeat older than this (ms) counts as disconnected. */
+export const LISTENER_STALE_MS = 8000;
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -46,11 +49,12 @@ function toFiniteNumber(value) {
 }
 
 /**
- * Resolves an explicit round number: absent (`undefined`/`null`) falls
- * back, anything else must be a positive integer.
+ * Resolves an explicit round number: absent (`undefined`/`null`) or `0`
+ * (the dev phone's idle draft sends `round: 0`) falls back, anything else
+ * must be a positive integer.
  */
 function resolveRoundNumber(value, fallback) {
-  if (value === undefined || value === null) return fallback;
+  if (value === undefined || value === null || value === 0) return fallback;
   if (!Number.isInteger(value) || value < 1) {
     throw new Error(`Invalid round: expected a positive integer, received ${String(value)}.`);
   }
@@ -351,6 +355,78 @@ export function saveViewport(repoRoot, viewport = {}) {
   });
   writeJsonAtomic(path.join(getReviewDir(repoRoot), 'viewport.json'), next);
   return next;
+}
+
+function listenerPath(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'listener.json');
+}
+
+/**
+ * Records live AI-agent presence in `.dev-review/listener.json` so the
+ * dev-phone UI can show that a live session is connected and will receive
+ * feedback automatically. `startedAt` is preserved across refreshes.
+ */
+export function writeListenerHeartbeat(repoRoot, { pid, agent, session } = {}) {
+  const filePath = listenerPath(repoRoot);
+  const existing = readJsonFile(filePath, null);
+  const now = nowIso();
+  const record = {
+    pid: pid ?? process.pid,
+    agent: agent || 'ai-agent',
+    session: session ?? null,
+    startedAt:
+      isPlainObject(existing) && typeof existing.startedAt === 'string' && existing.startedAt !== ''
+        ? existing.startedAt
+        : now,
+    lastSeenAt: now,
+  };
+  writeJsonAtomic(filePath, record);
+  return record;
+}
+
+/**
+ * Reads `.dev-review/listener.json`, returning `null` when it is missing,
+ * unreadable, or older than `LISTENER_STALE_MS` relative to `nowMs`.
+ */
+export function readListener(repoRoot, nowMs = Date.now()) {
+  const raw = readJsonFile(listenerPath(repoRoot), null);
+  if (!isPlainObject(raw)) return null;
+  const pid = toFiniteNumber(raw.pid);
+  if (pid === null) return null;
+  const lastSeenMs = typeof raw.lastSeenAt === 'string' ? Date.parse(raw.lastSeenAt) : NaN;
+  if (!Number.isFinite(lastSeenMs)) return null;
+  if (nowMs - lastSeenMs > LISTENER_STALE_MS) return null;
+  return {
+    pid,
+    agent: typeof raw.agent === 'string' && raw.agent !== '' ? raw.agent : 'ai-agent',
+    session: typeof raw.session === 'string' ? raw.session : null,
+    startedAt:
+      typeof raw.startedAt === 'string' && raw.startedAt !== '' ? raw.startedAt : raw.lastSeenAt,
+    lastSeenAt: raw.lastSeenAt,
+  };
+}
+
+/**
+ * Removes `.dev-review/listener.json`. When `pid` is given, a fresh file
+ * owned by a different pid is kept; an unreadable or stale file is always
+ * removed. Passing `null` forces removal.
+ */
+export function clearListener(repoRoot, pid = process.pid) {
+  const filePath = listenerPath(repoRoot);
+  if (!existsSync(filePath)) return;
+  if (pid !== null && pid !== undefined) {
+    const raw = readJsonFile(filePath, null);
+    if (isPlainObject(raw) && toFiniteNumber(raw.pid) !== pid) {
+      const lastSeenMs = typeof raw.lastSeenAt === 'string' ? Date.parse(raw.lastSeenAt) : NaN;
+      const stale = !Number.isFinite(lastSeenMs) || Date.now() - lastSeenMs > LISTENER_STALE_MS;
+      if (!stale) return;
+    }
+  }
+  try {
+    rmSync(filePath, { force: true });
+  } catch {
+    // Best effort: a leftover stale heartbeat is ignored by readers.
+  }
 }
 
 function emptyDraft(round) {

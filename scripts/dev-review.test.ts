@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -88,6 +88,14 @@ interface ScreenshotRecord {
   annotatedPath: string | null;
 }
 
+interface ListenerInfo {
+  pid: number;
+  agent: string;
+  session: string | null;
+  startedAt: string;
+  lastSeenAt: string;
+}
+
 interface DevReviewCore {
   getReviewDir(repoRoot: string): string;
   getGitInfo(repoRoot: string): GitInfo;
@@ -161,6 +169,13 @@ interface DevReviewCore {
     diffText: string;
   };
   resolveSafeAssetPath(repoRoot: string, relPath: string): string;
+  LISTENER_STALE_MS: number;
+  writeListenerHeartbeat(
+    repoRoot: string,
+    options?: { pid?: number; agent?: string; session?: string | null },
+  ): ListenerInfo;
+  readListener(repoRoot: string, nowMs?: number): ListenerInfo | null;
+  clearListener(repoRoot: string, pid?: number | null): void;
 }
 
 const core = coreModule as unknown as DevReviewCore;
@@ -1165,12 +1180,33 @@ describe('screenshot payload contract and round validation', () => {
     const repo = makeRepo('main');
     expect(() => core.submitFeedback(repo, { round: -1 })).toThrow(/positive integer/);
     expect(() => core.submitFeedback(repo, { round: 1.5 })).toThrow(/positive integer/);
-    expect(() => core.submitFeedback(repo, { round: 0 })).toThrow(/positive integer/);
     expect(() => core.approveRound(repo, { round: -2 })).toThrow(/positive integer/);
     expect(() => core.approveRound(repo, { round: 2.5 })).toThrow(/positive integer/);
     // Absent rounds still default, and an explicit positive round works.
     expect(core.submitFeedback(repo, { generalNote: 'ok' }).round).toBe(1);
     expect(core.approveRound(repo, { round: 1, note: 'ok' }).round).toBe(1);
+  });
+
+  it('submitFeedback with round 0 resolves to the fallback instead of throwing', () => {
+    const repo = makeRepo('main');
+    const feedback = core.submitFeedback(repo, { round: 0, generalNote: 'idle draft' });
+    expect(feedback.round).toBe(1);
+    expect(feedback.state.round).toBe(1);
+    expect(feedback.state.status).toBe('changes_requested');
+
+    // With an active round, round 0 resolves to that round, not a new one.
+    const active = makeRepo('main');
+    git(active, ['checkout', '-b', 'feat/round-zero']);
+    checkpointRound(active, 'round zero ui', 'ui v1\n');
+    expect(core.submitFeedback(active, { round: 0, generalNote: 'idle again' }).round).toBe(1);
+  });
+
+  it('approveRound with round 0 resolves to the fallback instead of throwing', () => {
+    const repo = makeRepo('main');
+    const approved = core.approveRound(repo, { round: 0, note: 'idle approve' });
+    expect(approved.round).toBe(1);
+    expect(approved.state.round).toBe(1);
+    expect(approved.state.status).toBe('approved');
   });
 });
 
@@ -1607,5 +1643,195 @@ describe('plugin viewport and snapshot routes', () => {
     } finally {
       harness.cleanup();
     }
+  });
+});
+
+describe('listener presence', () => {
+  const listenerPathOf = (repo: string) => join(repo, '.dev-review', 'listener.json');
+
+  it('readListener returns null when no heartbeat file exists', () => {
+    const repo = makeRepo('main');
+    expect(core.readListener(repo)).toBeNull();
+  });
+
+  it('writeListenerHeartbeat writes a fresh heartbeat with defaults and preserves startedAt', () => {
+    const repo = makeRepo('main');
+    const first = core.writeListenerHeartbeat(repo, { agent: 'agent-x', session: 'sess-1' });
+    expect(first.pid).toBe(process.pid);
+    expect(first.agent).toBe('agent-x');
+    expect(first.session).toBe('sess-1');
+    expect(typeof first.startedAt).toBe('string');
+    expect(first.lastSeenAt).toBe(first.startedAt);
+    expect(existsSync(listenerPathOf(repo))).toBe(true);
+
+    const read = core.readListener(repo);
+    expect(read).not.toBeNull();
+    expect(read?.pid).toBe(process.pid);
+    expect(read?.agent).toBe('agent-x');
+    expect(read?.session).toBe('sess-1');
+    expect(read?.startedAt).toBe(first.startedAt);
+
+    const second = core.writeListenerHeartbeat(repo, { agent: 'agent-x', session: 'sess-1' });
+    expect(second.startedAt).toBe(first.startedAt);
+
+    const defaulted = makeRepo('main');
+    const bare = core.writeListenerHeartbeat(defaulted);
+    expect(bare.agent).toBe('ai-agent');
+    expect(bare.session).toBeNull();
+    expect(bare.pid).toBe(process.pid);
+  });
+
+  it('readListener treats heartbeats older than LISTENER_STALE_MS as stale', () => {
+    const repo = makeRepo('main');
+    const written = core.writeListenerHeartbeat(repo, { agent: 'agent-x' });
+    const lastSeenMs = Date.parse(written.lastSeenAt);
+    expect(Number.isFinite(lastSeenMs)).toBe(true);
+    expect(core.LISTENER_STALE_MS).toBe(8000);
+    // Exactly at the boundary the heartbeat is still fresh; beyond it, stale.
+    expect(core.readListener(repo, lastSeenMs + core.LISTENER_STALE_MS)).not.toBeNull();
+    expect(core.readListener(repo, lastSeenMs + core.LISTENER_STALE_MS + 1)).toBeNull();
+
+    // A manually written stale or invalid file also reads as null.
+    const staleAt = new Date(Date.now() - core.LISTENER_STALE_MS - 1000).toISOString();
+    writeFileIn(
+      repo,
+      '.dev-review/listener.json',
+      JSON.stringify({
+        pid: 4242,
+        agent: 'old-agent',
+        session: null,
+        startedAt: staleAt,
+        lastSeenAt: staleAt,
+      }),
+    );
+    expect(core.readListener(repo)).toBeNull();
+    writeFileIn(repo, '.dev-review/listener.json', 'not json');
+    expect(core.readListener(repo)).toBeNull();
+  });
+
+  it('clearListener removes only its own (or a stale/unreadable) heartbeat', () => {
+    const repo = makeRepo('main');
+    core.writeListenerHeartbeat(repo, { pid: 1111, agent: 'agent-x' });
+    // A fresh heartbeat owned by another pid is kept.
+    core.clearListener(repo, 2222);
+    expect(existsSync(listenerPathOf(repo))).toBe(true);
+    // The owning pid clears it.
+    core.clearListener(repo, 1111);
+    expect(existsSync(listenerPathOf(repo))).toBe(false);
+    // Clearing a missing file is a no-op.
+    core.clearListener(repo, 1111);
+    expect(existsSync(listenerPathOf(repo))).toBe(false);
+
+    // A stale file is cleared even by a different pid.
+    const staleAt = new Date(Date.now() - core.LISTENER_STALE_MS - 1000).toISOString();
+    writeFileIn(
+      repo,
+      '.dev-review/listener.json',
+      JSON.stringify({
+        pid: 3333,
+        agent: 'old-agent',
+        session: null,
+        startedAt: staleAt,
+        lastSeenAt: staleAt,
+      }),
+    );
+    core.clearListener(repo, 4444);
+    expect(existsSync(listenerPathOf(repo))).toBe(false);
+
+    // An unreadable file is cleared too.
+    writeFileIn(repo, '.dev-review/listener.json', 'garbage');
+    core.clearListener(repo, 5555);
+    expect(existsSync(listenerPathOf(repo))).toBe(false);
+  });
+
+  it('GET /__dev-review/state includes the live listener', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const before = await harness.call('GET', '/state');
+      expect(before.status).toBe(200);
+      expect(before.json.listener).toBeNull();
+
+      core.writeListenerHeartbeat(repo, { pid: 6666, agent: 'live-agent', session: 'sess-9' });
+      const after = await harness.call('GET', '/state');
+      expect(after.status).toBe(200);
+      const listener = after.json.listener as ListenerInfo;
+      expect(listener.pid).toBe(6666);
+      expect(listener.agent).toBe('live-agent');
+      expect(listener.session).toBe('sess-9');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('CLI wait --next ignores the already-pending approval and waits for a new update', async () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/wait-next']);
+    checkpointRound(repo, 'wait next ui', 'ui v1\n');
+    core.approveRound(repo, { note: 'first approval' });
+
+    const child = spawn(
+      'node',
+      [
+        CLI_PATH,
+        'wait',
+        '--next',
+        '--timeout',
+        '20',
+        '--agent',
+        'wait-agent',
+        '--session',
+        'sess-w',
+      ],
+      {
+        cwd: repo,
+        env: { ...process.env, DEV_REVIEW_ROOT: repo },
+      },
+    );
+    let stdout = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8');
+    });
+    const exited = new Promise<number | null>((resolve) => {
+      child.on('exit', (code) => resolve(code));
+    });
+    try {
+      // The live heartbeat appears while wait --next is blocked.
+      const deadline = Date.now() + 10000;
+      let listener: ListenerInfo | null = null;
+      while (Date.now() < deadline) {
+        listener = core.readListener(repo);
+        if (listener !== null) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(listener?.agent).toBe('wait-agent');
+      expect(listener?.session).toBe('sess-w');
+      expect(child.exitCode).toBeNull();
+
+      // A NEW approval update unblocks wait --next.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      core.approveRound(repo, { note: 'second approval' });
+      const code = await Promise.race([
+        exited,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 10000)),
+      ]);
+      expect(code).toBe(0);
+      expect(stdout).toContain('approved');
+      // The heartbeat is cleared when wait returns.
+      expect(existsSync(listenerPathOf(repo))).toBe(false);
+    } finally {
+      if (child.exitCode === null && !child.killed) child.kill();
+    }
+  }, 30000);
+
+  it('CLI wait without --next returns immediately for a pending approval and clears the listener', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/wait-immediate']);
+    checkpointRound(repo, 'wait immediate ui', 'ui v1\n');
+    core.approveRound(repo, { note: 'already approved' });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('approved');
+    expect(existsSync(listenerPathOf(repo))).toBe(false);
   });
 });

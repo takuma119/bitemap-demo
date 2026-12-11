@@ -17,6 +17,7 @@ import type {
   GitInfo,
   PinCategory,
   ReviewDraft,
+  ReviewListenerInfo,
   ReviewPin,
   ReviewSelection,
   ReviewSelectionKind,
@@ -46,6 +47,7 @@ export interface ReviewDrawerProps {
   onRemoveAddition: (id: string) => void;
   onAfterRevert: () => void;
   onAgentPrompt: (prompt: string) => void;
+  listener?: ReviewListenerInfo | null;
 }
 
 interface FeedbackResponse {
@@ -77,6 +79,20 @@ interface DiffInfo {
 const PIN_CATEGORIES: PinCategory[] = ['change', 'remove', 'keep', 'note'];
 type BusyAction = 'feedback' | 'approve' | 'revert' | null;
 
+/** Server error message for a failed response, falling back to the status. */
+async function responseErrorMessage(response: Response): Promise<string> {
+  try {
+    const data: unknown = await response.json();
+    if (data !== null && typeof data === 'object' && 'error' in data) {
+      const parsed = data as { error?: unknown };
+      if (typeof parsed.error === 'string' && parsed.error !== '') return parsed.error;
+    }
+  } catch {
+    /* non-JSON error body: fall through to the status below */
+  }
+  return `Request failed (${response.status})`;
+}
+
 /** POSTs JSON to a dev-review endpoint and returns the parsed body. */
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await fetch(url, {
@@ -85,14 +101,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  if (!response.ok) throw new Error(await responseErrorMessage(response));
   return (await response.json()) as T;
 }
 
 /** GETs JSON from a dev-review endpoint and returns the parsed body. */
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  if (!response.ok) throw new Error(await responseErrorMessage(response));
   return (await response.json()) as T;
 }
 
@@ -148,11 +164,13 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onRemoveAddition,
     onAfterRevert,
     onAgentPrompt,
+    listener,
   } = props;
 
   const [busy, setBusy] = useState<BusyAction>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedbackPrompt, setFeedbackPrompt] = useState<string | null>(null);
+  const [feedbackDirect, setFeedbackDirect] = useState(false);
   const [approveSummary, setApproveSummary] = useState<string | null>(null);
   const [copied, setCopied] = useState<'prompt' | 'pr' | null>(null);
   const [expandedRound, setExpandedRound] = useState<number | null>(null);
@@ -186,6 +204,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     setBusy('feedback');
     setError(null);
     setCopied(null);
+    setFeedbackDirect(false);
     try {
       const additions = draft.additions ?? [];
       const routes = [
@@ -224,7 +243,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         });
       }
       const result = await postJson<FeedbackResponse>('/__dev-review/feedback', {
-        round: draft.round,
+        round: draft.round > 0 ? draft.round : undefined,
         generalNote: draft.generalNote,
         edits: draft.edits,
         deletes: draft.deletes ?? [],
@@ -233,6 +252,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         screenshots,
       });
       setFeedbackPrompt(result.agentPrompt);
+      setFeedbackDirect(listener !== null && listener !== undefined);
       onAgentPrompt(result.agentPrompt);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Sending feedback failed.');
@@ -247,7 +267,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     setCopied(null);
     try {
       const result = await postJson<ApproveResponse>('/__dev-review/approve', {
-        round: draft.round,
+        round: draft.round > 0 ? draft.round : undefined,
       });
       setApproveSummary(result.prSummary);
     } catch (caught) {
@@ -569,6 +589,17 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
           </div>
 
           <div className="bm-rev-drawer-foot">
+            {listener !== null && listener !== undefined ? (
+              <div className="bm-rev-listener-status" role="status">
+                <span className="bm-rev-listener-dot" aria-hidden="true" />
+                {`Connected to AI session (${listener.agent}) — Send Feedback delivers directly`}
+              </div>
+            ) : (
+              <p className="bm-rev-listener-hint bm-rev-hint">
+                Copy prompt to paste into your AI chat, or have your agent run pnpm review wait
+                --next
+              </p>
+            )}
             {error !== null ? (
               <div className="bm-rev-banner is-error" role="alert">
                 {error}
@@ -576,7 +607,11 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             ) : null}
             {feedbackPrompt !== null ? (
               <div className="bm-rev-banner is-success">
-                <span>Feedback sent (Round {draft.round}).</span>
+                <span>
+                  {feedbackDirect
+                    ? 'Sent directly to your AI session!'
+                    : `Feedback sent (Round ${draft.round}).`}
+                </span>
                 <button type="button" onClick={() => copyText(feedbackPrompt, 'prompt')}>
                   {copied === 'prompt' ? 'Copied ✓' : 'Copy Agent Prompt'}
                 </button>

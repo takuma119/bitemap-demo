@@ -30,6 +30,7 @@ import type {
   LayoutEdit,
   ReviewBackendState,
   ReviewDraft,
+  ReviewListenerInfo,
   ReviewMode,
   ReviewPin,
   ReviewSelection,
@@ -283,6 +284,7 @@ export function DevPhoneShell(): ReactElement {
   const [fileActive, setFileActive] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
+  const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
   const draftRef = useRef<ReviewDraft>(draft);
   const pastRef = useRef<ReviewDraft[]>([]);
   const futureRef = useRef<ReviewDraft[]>([]);
@@ -575,6 +577,7 @@ export function DevPhoneShell(): ReactElement {
     }
     if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
     if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
+    setListener(payload.listener ?? null);
     if (payload.draft === null || typeof payload.draft !== 'object') return;
     // Older backends omit `additions` (and maybe `deletes`): normalise so
     // every consumer can treat the draft arrays as always present.
@@ -626,6 +629,7 @@ export function DevPhoneShell(): ReactElement {
           rounds?: RoundRecord[];
           draft?: ReviewDraft;
           git?: GitInfo;
+          listener?: ReviewListenerInfo | null;
         };
         try {
           parsed = JSON.parse(event.data) as typeof parsed;
@@ -638,6 +642,7 @@ export function DevPhoneShell(): ReactElement {
             rounds: parsed.rounds ?? [],
             draft: parsed.draft ?? draftRef.current,
             git: parsed.git ?? DEFAULT_GIT_INFO,
+            listener: parsed.listener ?? null,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
@@ -1087,6 +1092,16 @@ export function DevPhoneShell(): ReactElement {
               Idle
             </span>
           )}
+          {listener !== null ? (
+            <span
+              className="bm-devphone-listener-pill dp-listener-pill"
+              role="status"
+              title={`AI session connected (${listener.agent})`}
+            >
+              <span className="bm-devphone-listener-dot dp-listener-dot" aria-hidden="true" />
+              AI Connected
+            </span>
+          ) : null}
           {fileActive ? (
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
@@ -1393,6 +1408,7 @@ export function DevPhoneShell(): ReactElement {
             onUpdateAddition={updateAddition}
             onRemoveAddition={removeAddition}
             onAfterRevert={reloadIframe}
+            listener={listener}
             onAgentPrompt={(prompt) => {
               setAgentPrompt(prompt);
               setPromptCopied(false);

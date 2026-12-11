@@ -149,12 +149,22 @@ export type ReviewSelectionKind = 'edit' | 'delete' | 'addition' | 'pin';
 /** The selected draft item, or null when nothing is selected. */
 export type ReviewSelection = { kind: ReviewSelectionKind; id: string } | null;
 
+/** An AI agent session actively listening via `pnpm review wait`. */
+export interface ReviewListenerInfo {
+  pid: number;
+  agent: string;
+  session: string | null;
+  startedAt: string;
+  lastSeenAt: string;
+}
+
 /** Response of `GET /__dev-review/state` and the SSE `state` event payload. */
 export interface ReviewBackendState {
   state: ReviewState;
   rounds: RoundRecord[];
   draft: ReviewDraft;
   git: GitInfo;
+  listener?: ReviewListenerInfo | null;
 }
 
 /** Default state when the backend is unreachable (isolated shell, restart). */
