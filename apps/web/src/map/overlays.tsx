@@ -27,7 +27,7 @@ import {
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { useSession } from '../app/useSession';
 import { useTRPCClient } from '../lib/trpc';
@@ -827,10 +827,17 @@ export function MapOverlays(): null {
   // Tapping a label selects it and opens the place screen; the `?id=` query is
   // the contract every place-opening screen uses.
   const navigate = useNavigate();
+  const location = useLocation();
+  const pathnameRef = useRef(location.pathname);
+  useEffect(() => {
+    pathnameRef.current = location.pathname;
+  }, [location.pathname]);
   const onSelect = useCallback(
     (id: string) => {
       selectPlace?.(id);
-      void navigate(`/map-place?id=${encodeURIComponent(id)}`);
+      void navigate(`/map-place?id=${encodeURIComponent(id)}`, {
+        replace: pathnameRef.current === '/map-place',
+      });
     },
     [selectPlace, navigate],
   );

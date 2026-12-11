@@ -12,7 +12,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
 import { cubicOut, prefersReducedMotion } from '../../map/cameras';
@@ -288,7 +287,6 @@ export function MapPlaceSheet({
 }: { onExpandedChange?: (expanded: boolean) => void } = {}) {
   const trpc = useTRPC();
   const navigate = useNavigate();
-  const goBack = useBack('/');
   const queryClient = useQueryClient();
   const location = useLocation();
   const engine = useMapEngine();
@@ -358,7 +356,7 @@ export function MapPlaceSheet({
 
   const close = () => {
     engine?.selectPlace(null);
-    goBack();
+    void navigate('/', { replace: true });
   };
 
   // Non-parity the sheet is anchored at full height permanently and rests
