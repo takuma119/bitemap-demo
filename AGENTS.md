@@ -92,8 +92,12 @@ label and say so in the PR.
 
 ## Code, testing and security rules
 
-- Always run `pnpm check` locally before pushing. Run `pnpm e2e` when changing UI flows,
-  routes, or screens.
+- **Run tests only on affected/changed files during local development:** use
+  `npx vitest run --changed` (or pass the specific test files / package filter, e.g.
+  `pnpm --filter @bitemap/web test`) instead of running the full 255-file monorepo `pnpm test`
+  suite on unrelated packages. Only run the full `pnpm check` once before pushing a PR (or rely
+  on the automated PR gate when appropriate), and run `pnpm e2e` when changing UI flows, routes,
+  or screens.
 - Never commit `.env` files, API keys, tokens, or real secrets. Use `.env.example` for
   placeholders. Nothing auto-loads a `.env` file: pass variables on the command line.
 - Database migrations: add Drizzle migrations via `pnpm db:generate`. Keep migrations
@@ -133,30 +137,43 @@ drive it with `pnpm review`. Follow it for every UI change.
 live preview URL (`http://127.0.0.1:5180`, or the active `WEB_PORT`), and say clearly whether
 you are actively editing or the round is ready for their review. Never edit UI silently.
 
+**UI-first rule (strict):** during UI design and revision rounds, work on **frontend / UI-UX
+only** (use mock or placeholder data as needed) and **do not implement backend/API/DB changes**
+(`apps/server/`). Only after the developer explicitly **Approves** the UI (not on revision
+rounds) should you implement the backend and wire everything up to work end-to-end.
+
 ### The portable agent protocol (`pnpm review`)
 
 1. **Before editing UI:** run `pnpm review start "<short summary>"` (add `--agent <name>` to
-   sign the round). This locks the preview's **Review & Edit** controls and shows a live
-   `Agent working…` status, so the developer can watch HMR updates arrive without colliding
+   sign the round). This locks the preview's **Review & Edit** controls, captures a `v0`
+   Baseline snapshot of the current screen on the first round of the session, and shows a live
+   `Agent working…` status so the developer can watch HMR updates arrive without colliding
    with your edits.
-2. **Edit UI live:** make the change following `design/v5-prototype/` and
-   `.claude/spec/design.md` — design tokens only, never raw hex in app components.
+2. **Edit UI live (frontend only):** make the UI/UX change following `design/v5-prototype/` and
+   `.claude/spec/design.md` — design tokens only, never raw hex in app components. Use mock or
+   placeholder state if backend support does not exist yet; do not touch `apps/server/` until
+   the UI is approved.
 3. **Hand off for review:** run `pnpm review ready "<short summary>"`. On a feature branch this
-   creates a checkpoint commit (excluding `.dev-review/`) and unlocks the developer's
-   **Review & Edit** button. `pnpm review ready` refuses to commit on `main`; pass `--no-commit`
-   only for a local-only status update that must not create a commit.
+   creates a checkpoint commit (excluding `.dev-review/`), auto-captures a version snapshot for
+   the side-by-side `Previous → Latest` comparison view and session version list, and unlocks
+   the developer's **Review & Edit** controls. `pnpm review ready` refuses to commit on `main`;
+   pass `--no-commit` only for a local-only status update that must not create a commit.
 4. **Wait for, then consume, feedback:** tell the developer the round is ready at
-   `http://127.0.0.1:5180`. Either block on `pnpm review wait` (returns when the developer
-   clicks **Send Feedback** or **Approve**) or read the round files with `pnpm review read`:
-   `.dev-review/rounds/round-N/feedback.md` and `feedback.json`, plus the captured
-   `before.png` and `annotated.png` screenshots.
-5. **Iterate cleanly:** apply the feedback in real React/CSS — layout move/resize deltas
-   (`dx, dy, dw, dh`), removals, and numbered pin comments (`Change` / `Remove` / `Keep` /
-   `Note`) — using BiteMap tokens, then loop back to step 1 (`pnpm review start` → edit →
-   `pnpm review ready`).
-6. **Approval and PR:** once the developer clicks **Approve** (the round status becomes
-   `approved` and `pr-summary.md` is generated), run `pnpm check` and `pnpm e2e`, then open the
-   PR per the branching and pull-request rules above. Never commit directly to `main`.
+   `http://127.0.0.1:5180`. They compare the previous version (left phone) against the latest
+   live version (right phone) and review directly on the right phone. Either block on
+   `pnpm review wait` (returns when the developer clicks **Send Feedback** or **Approve**) or
+   read the round files with `pnpm review read`: `.dev-review/rounds/round-N/feedback.md` and
+   `feedback.json`, plus the captured `before.png` and `annotated.png` screenshots.
+5. **Iterate cleanly (still frontend only):** apply the feedback in real React/CSS — layout
+   move/resize deltas (`dx, dy, dw, dh`), element removals, added basic-shape placeholders
+   (Box/Card, Pill/Button, Circle/Avatar, Text — design them properly using BiteMap tokens),
+   and numbered pin comments (`Change` / `Remove` / `Keep` / `Note`) — then loop back to step 1
+   (`pnpm review start` → edit → `pnpm review ready`).
+6. **Approval → backend wiring → PR:** once the developer clicks **Approve** (the round status
+   becomes `approved` and `pr-summary.md` is generated), implement any needed backend/API/DB
+   wiring (`apps/server/`, `packages/shared/`) so the approved UI works end-to-end, run
+   `pnpm check` and `pnpm e2e`, then open the PR per the branching and pull-request rules
+   above. Never commit directly to `main`.
 
 | Command                         | What it does                                                                |
 | ------------------------------- | --------------------------------------------------------------------------- |
@@ -194,8 +211,11 @@ memory) should follow these practices so agents finish in minutes instead of con
   - Good: `npx prettier --check <files> && npx eslint <files> && npx vitest run <test-files>`
   - Good: `pnpm --filter @bitemap/web typecheck && pnpm --filter @bitemap/web test`
   - Also tell the worker in its brief to run only scoped checks during its turn.
-- **Run the full monorepo `pnpm check` (and `pnpm e2e`) ONCE after landing** all parallel
-  workers onto the feature branch.
+- **After landing, verify only affected scopes first** (`npx prettier --check <files>`,
+  `npx eslint <files>`, `pnpm --filter <pkg> typecheck`, `npx vitest run --changed`, and
+  `pnpm build` for affected packages) so you don't waste ~10 minutes running unrelated
+  `@bitemap/server` tests when only frontend/scripts changed. Reserve full monorepo
+  `pnpm check` (and `pnpm e2e`) for final pre-PR verification when needed.
 - **Keep `pnpm e2e` single-stream and bounded:** run E2E after `pnpm check` passes, with at most
   3 Chromium browsers machine-wide (`--workers=1` if running in a worktree). After a full
   `pnpm e2e`, check `git status` and discard any regenerated `design/new-screens/place-*.png`

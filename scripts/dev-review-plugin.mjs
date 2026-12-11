@@ -9,8 +9,8 @@
  *     fallback), and a debounced `file-activity` pulse when app sources
  *     under `apps/web/src/` (outside `dev-phone/`) change;
  *   - exposes the REST surface under `/__dev-review/` (state, draft,
- *     unlock, feedback, approve, revert, diff, asset, screenshot) that the
- *     dev-phone UI drives;
+ *     unlock, feedback, approve, revert, diff, asset, screenshot, viewport,
+ *     snapshot) that the dev-phone UI drives;
  *   - can capture a route screenshot with Playwright Chromium on demand,
  *     degrading gracefully to `{ ok: false, fallback: true }` when
  *     Playwright is unavailable.
@@ -30,9 +30,12 @@ import {
   readDraft,
   readRounds,
   readState,
+  readViewport,
+  recordRoundSnapshot,
   resolveSafeAssetPath,
   revertToRound,
   saveDraft,
+  saveViewport,
   submitFeedback,
   unlockReview,
 } from './dev-review-core.mjs';
@@ -224,7 +227,7 @@ const ASSET_CONTENT_TYPES = {
  * (where `.dev-review/` lives); `webPort` is the Vite dev-server port used
  * for opt-in Playwright screenshots.
  */
-export function devReviewPlugin({ repoRoot, webPort } = {}) {
+export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) {
   const root = repoRoot ?? process.cwd();
   const port = webPort ?? 5180;
   const reviewDir = getReviewDir(root);
@@ -282,6 +285,54 @@ export function devReviewPlugin({ repoRoot, webPort } = {}) {
         }
       };
 
+      const capturingKeys = new Set();
+
+      const triggerAutoCapture = (roundNum, isBaseline) => {
+        const key = isBaseline ? 'baseline-0' : `round-${roundNum}`;
+        if (capturingKeys.has(key)) return;
+        capturingKeys.add(key);
+        void (async () => {
+          try {
+            const viewport = readViewport(root);
+            const dataUrl = await captureScreenshot(root, port, viewport.route, viewport.theme);
+            recordRoundSnapshot(root, {
+              round: roundNum,
+              route: viewport.route,
+              theme: viewport.theme,
+              dataUrl,
+              isBaseline,
+              summary: isBaseline ? 'Baseline (before AI changes)' : undefined,
+            });
+            broadcastStateIfChanged(true);
+          } catch (error) {
+            logWarn(
+              `auto-capture failed for round ${roundNum}: ${error?.message ?? String(error)}`,
+            );
+          } finally {
+            capturingKeys.delete(key);
+          }
+        })();
+      };
+
+      const maybeAutoCapture = () => {
+        if (!autoCapture) return;
+        try {
+          const state = readState(root);
+          const rounds = readRounds(root);
+          if (state.status === 'working' && !rounds.some((entry) => entry.round === 0)) {
+            triggerAutoCapture(0, true);
+          }
+          if (state.status === 'ready' && state.round >= 1) {
+            const record = rounds.find((entry) => entry.round === state.round);
+            if (record && Array.isArray(record.screenshots) && record.screenshots.length === 0) {
+              triggerAutoCapture(state.round, false);
+            }
+          }
+        } catch (error) {
+          logWarn(`auto-capture check failed: ${error?.message ?? String(error)}`);
+        }
+      };
+
       let lastSignature = stateFileSignature();
       const broadcastStateIfChanged = (force = false) => {
         const signature = stateFileSignature();
@@ -292,6 +343,7 @@ export function devReviewPlugin({ repoRoot, webPort } = {}) {
         } catch (error) {
           logWarn(`failed to broadcast review state: ${error?.message ?? String(error)}`);
         }
+        maybeAutoCapture();
       };
 
       let stateTimer = null;
@@ -505,6 +557,51 @@ export function devReviewPlugin({ repoRoot, webPort } = {}) {
             const result = revertToRound(root, body.round);
             broadcastStateIfChanged(true);
             sendJson(res, 200, { ok: true, ...result });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/viewport') {
+            const body = await readJsonBody(req);
+            const input =
+              body && typeof body === 'object' && body.viewport && typeof body.viewport === 'object'
+                ? body.viewport
+                : body;
+            const viewport = saveViewport(root, input ?? {});
+            sendJson(res, 200, { ok: true, viewport });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/snapshot') {
+            const body = await readJsonBody(req);
+            const viewport = readViewport(root);
+            const route =
+              typeof body?.route === 'string' && body.route !== '' ? body.route : viewport.route;
+            const theme =
+              body?.theme === 'dark' || body?.theme === 'light' ? body.theme : viewport.theme;
+            const isBaseline = body?.isBaseline === true;
+            const summary =
+              typeof body?.summary === 'string' && body.summary !== '' ? body.summary : undefined;
+            let dataUrl;
+            try {
+              dataUrl = await captureScreenshot(root, port, route, theme);
+            } catch (error) {
+              sendJson(res, 200, {
+                ok: false,
+                fallback: true,
+                reason: error?.message ?? String(error),
+              });
+              return;
+            }
+            const result = recordRoundSnapshot(root, {
+              round: body?.round,
+              route,
+              theme,
+              dataUrl,
+              isBaseline,
+              summary,
+            });
+            broadcastStateIfChanged(true);
+            sendJson(res, 200, { ok: true, round: result.round, screenshot: result.screenshot });
             return;
           }
 

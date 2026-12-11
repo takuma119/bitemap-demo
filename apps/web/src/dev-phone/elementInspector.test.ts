@@ -4,18 +4,20 @@
  * restoration, and grid snapping. jsdom has no layout, so rects are stubbed
  * where they matter.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  additionBadgeText,
   applyDeletePreview,
   applyEditPreview,
   clearAllPreviews,
   getViewportRect,
   inspectElement,
   promoteSemanticTarget,
+  renderAnnotatedCanvas,
   snapValue,
 } from './elementInspector';
-import type { DeleteMark, ElementIdentity, LayoutEdit } from './reviewTypes';
+import type { AddedShape, DeleteMark, ElementIdentity, LayoutEdit } from './reviewTypes';
 
 function el(html: string): HTMLElement {
   const host = document.createElement('div');
@@ -29,6 +31,7 @@ function identityFor(target: HTMLElement): ElementIdentity {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  vi.restoreAllMocks();
 });
 
 describe('inspectElement', () => {
@@ -216,7 +219,33 @@ describe('previews', () => {
     expect(node.style.transform).toBe('rotate(1deg)');
   });
 
-  it('applies a delete preview and restores it on clear', () => {
+  it('hides the element on delete preview and restores display on clear', () => {
+    const node = el('<div class="bm-card">card</div>');
+    node.style.display = 'flex';
+    document.body.append(node);
+    const del: DeleteMark = {
+      id: 'd1',
+      route: '/',
+      theme: 'light',
+      target: identityFor(node),
+      rect: { x: 10, y: 20, width: 200, height: 80 },
+    };
+    applyDeletePreview(document, del);
+    expect(node.style.display).toBe('none');
+    expect(node.style.getPropertyPriority('display')).toBe('important');
+    // Hiding is the whole preview: no dimming/greyscale/strikethrough.
+    expect(node.style.opacity).toBe('');
+    expect(node.style.filter).toBe('');
+    expect(node.style.textDecoration).toBe('');
+    expect(node.getAttribute('data-bm-rev-orig-display')).toBe('flex');
+
+    clearAllPreviews(document);
+    expect(node.style.display).toBe('flex');
+    expect(node.getAttribute('data-bm-rev-orig-display')).toBeNull();
+    expect(node.getAttribute('data-bm-rev-preview')).toBeNull();
+  });
+
+  it('restores an unset display on clear and keeps the stash on re-apply', () => {
     const node = el('<div class="bm-card">card</div>');
     document.body.append(node);
     const del: DeleteMark = {
@@ -227,13 +256,11 @@ describe('previews', () => {
       rect: { x: 10, y: 20, width: 200, height: 80 },
     };
     applyDeletePreview(document, del);
-    expect(node.style.opacity).toBe('0.32');
-    expect(node.style.filter).toBe('grayscale(1)');
-    expect(node.style.textDecoration).toBe('line-through');
+    applyDeletePreview(document, del);
+    expect(node.style.display).toBe('none');
+    expect(node.getAttribute('data-bm-rev-orig-display')).toBe('');
     clearAllPreviews(document);
-    expect(node.style.opacity).toBe('');
-    expect(node.style.filter).toBe('');
-    expect(node.style.textDecoration).toBe('');
+    expect(node.style.display).toBe('');
   });
 
   it('is a no-op for targets missing from the document', () => {
@@ -241,6 +268,130 @@ describe('previews', () => {
     const edit = editFor(node);
     expect(() => applyEditPreview(document, edit)).not.toThrow();
     expect(() => clearAllPreviews(document)).not.toThrow();
+  });
+});
+
+describe('renderAnnotatedCanvas additions', () => {
+  interface FakeCtx {
+    texts: string[];
+    fills: string[];
+    strokes: string[];
+    ellipses: number;
+    fillStyle: string;
+    strokeStyle: string;
+    ctx: CanvasRenderingContext2D;
+  }
+
+  /** Installs a recording 2d context (jsdom has no canvas rasteriser). */
+  function installFakeCanvas(): FakeCtx {
+    const fake: FakeCtx = {
+      texts: [],
+      fills: [],
+      strokes: [],
+      ellipses: 0,
+      fillStyle: '',
+      strokeStyle: '',
+      ctx: null as unknown as CanvasRenderingContext2D,
+    };
+    const ctx = {
+      save: () => undefined,
+      restore: () => undefined,
+      setLineDash: () => undefined,
+      fillRect: () => undefined,
+      strokeRect: () => undefined,
+      beginPath: () => undefined,
+      roundRect: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      closePath: () => undefined,
+      arc: () => undefined,
+      drawImage: () => undefined,
+      fill: () => fake.fills.push(fake.fillStyle),
+      stroke: () => fake.strokes.push(fake.strokeStyle),
+      ellipse: () => {
+        fake.ellipses += 1;
+      },
+      fillText: (text: string) => fake.texts.push(text),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      get fillStyle() {
+        return fake.fillStyle;
+      },
+      set fillStyle(value: string) {
+        fake.fillStyle = value;
+      },
+      get strokeStyle() {
+        return fake.strokeStyle;
+      },
+      set strokeStyle(value: string) {
+        fake.strokeStyle = value;
+      },
+    };
+    fake.ctx = ctx as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(fake.ctx);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,fake',
+    );
+    return fake;
+  }
+
+  function shape(overrides: Partial<AddedShape>): AddedShape {
+    return {
+      id: 'a1',
+      route: '/',
+      theme: 'light',
+      shape: 'box',
+      rect: { x: 20, y: 120, width: 160, height: 80 },
+      label: '',
+      ...overrides,
+    };
+  }
+
+  it('builds ADD badges with and without a label', () => {
+    expect(additionBadgeText(shape({ shape: 'box' }))).toBe('ADD BOX');
+    expect(additionBadgeText(shape({ shape: 'pill', label: ' immediate Filter ' }))).toBe(
+      'ADD PILL · immediate Filter',
+    );
+    expect(additionBadgeText(shape({ shape: 'circle' }))).toBe('ADD CIRCLE');
+    expect(additionBadgeText(shape({ shape: 'text' }))).toBe('ADD TEXT');
+  });
+
+  it('draws route-matching additions in teal and skips other routes', async () => {
+    const fake = installFakeCanvas();
+    const result = await renderAnnotatedCanvas(null, {
+      edits: [],
+      deletes: [],
+      pins: [],
+      additions: [
+        shape({ id: 'a1', shape: 'box' }),
+        shape({
+          id: 'a2',
+          shape: 'pill',
+          label: 'Filter',
+          rect: { x: 20, y: 240, width: 120, height: 36 },
+        }),
+        shape({ id: 'a3', shape: 'text', route: '/elsewhere' }),
+      ],
+      route: '/',
+    });
+    expect(result).toBe('data:image/png;base64,fake');
+    expect(fake.texts).toContain('ADD BOX');
+    expect(fake.texts).toContain('ADD PILL · Filter');
+    expect(fake.strokes).toContain('#0d9488');
+    expect(fake.fills).toContain('rgb(13 148 136 / 0.14)');
+    expect(fake.ellipses).toBe(0);
+  });
+
+  it('draws circles as ellipses', async () => {
+    const fake = installFakeCanvas();
+    await renderAnnotatedCanvas(null, {
+      edits: [],
+      deletes: [],
+      pins: [],
+      additions: [shape({ shape: 'circle', rect: { x: 10, y: 100, width: 48, height: 48 } })],
+      route: '/',
+    });
+    expect(fake.texts).toContain('ADD CIRCLE');
+    expect(fake.ellipses).toBe(1);
   });
 });
 

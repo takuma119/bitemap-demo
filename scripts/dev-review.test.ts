@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -10,10 +10,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import * as coreModule from './dev-review-core.mjs';
+import * as pluginModule from './dev-review-plugin.mjs';
 
 interface GitInfo {
   branch: string | null;
@@ -60,6 +63,22 @@ interface Draft {
   edits: unknown[];
   deletes: unknown[];
   pins: unknown[];
+  additions: unknown[];
+}
+
+interface AddedShape {
+  id: string;
+  route: string;
+  theme: 'light' | 'dark';
+  shape: 'box' | 'pill' | 'circle' | 'text';
+  rect: { x: number; y: number; width: number; height: number };
+  label?: string;
+}
+
+interface Viewport {
+  route: string;
+  theme: string;
+  updatedAt: string;
 }
 
 interface ScreenshotRecord {
@@ -76,6 +95,19 @@ interface DevReviewCore {
   readRounds(repoRoot: string): RoundRecord[];
   readDraft(repoRoot: string): Draft;
   saveDraft(repoRoot: string, draft: unknown): Draft;
+  readViewport(repoRoot: string): Viewport;
+  saveViewport(repoRoot: string, viewport: { route?: string; theme?: string }): Viewport;
+  recordRoundSnapshot(
+    repoRoot: string,
+    options: {
+      round?: number;
+      route?: string;
+      theme?: string;
+      dataUrl?: string;
+      isBaseline?: boolean;
+      summary?: string;
+    },
+  ): { round: number; screenshot: ScreenshotRecord & { route: string }; rounds: RoundRecord[] };
   startRound(
     repoRoot: string,
     options?: { summary?: string; agent?: string },
@@ -83,7 +115,7 @@ interface DevReviewCore {
   readyRound(
     repoRoot: string,
     options?: { summary?: string; agent?: string | null; noCommit?: boolean },
-  ): { state: ReviewState; round: RoundRecord; git: GitInfo };
+  ): { state: ReviewState; round: RoundRecord; git: GitInfo; warnings: string[] };
   unlockReview(repoRoot: string): { state: ReviewState };
   buildFeedbackMarkdown(feedback: Record<string, unknown>): string;
   buildAgentPrompt(input: {
@@ -106,7 +138,13 @@ interface DevReviewCore {
   approveRound(
     repoRoot: string,
     options?: { round?: number; note?: string },
-  ): { round: number; state: ReviewState; prSummaryPath: string; prSummary: string };
+  ): {
+    round: number;
+    state: ReviewState;
+    prSummaryPath: string;
+    prSummary: string;
+    message: string;
+  };
   revertToRound(
     repoRoot: string,
     targetRound: number,
@@ -126,6 +164,34 @@ interface DevReviewCore {
 }
 
 const core = coreModule as unknown as DevReviewCore;
+
+interface DevReviewPluginResult {
+  name: string;
+  apply: string;
+  configureServer(server: unknown): void;
+}
+
+const devReviewPlugin = (options: {
+  repoRoot: string;
+  webPort: number;
+  autoCapture?: boolean;
+}): DevReviewPluginResult =>
+  (
+    pluginModule as unknown as {
+      devReviewPlugin(options: {
+        repoRoot: string;
+        webPort: number;
+        autoCapture?: boolean;
+      }): DevReviewPluginResult;
+    }
+  ).devReviewPlugin(options);
+
+const CLI_PATH = join(dirname(fileURLToPath(import.meta.url)), 'dev-review.mjs');
+
+const UI_FIRST_REMINDER =
+  'UI/frontend only: do not implement backend (apps/server/) changes yet — use mock/placeholder data until the developer approves the UI.';
+const APPROVAL_MESSAGE =
+  'UI approved! You may now implement the backend/wiring (apps/server/, API/DB) so the approved UI works end-to-end, then run `pnpm check` and `pnpm e2e`.';
 
 // 1x1 transparent PNG.
 const PNG_BASE64 =
@@ -170,6 +236,103 @@ function checkpointRound(repo: string, summary: string, content: string): RoundR
   writeFileIn(repo, 'base.txt', content);
   core.startRound(repo, { summary });
   return core.readyRound(repo, { summary }).round;
+}
+
+class FakeResponse {
+  statusCode = 0;
+  headersSent = false;
+  chunks: string[] = [];
+
+  writeHead(status: number): void {
+    this.statusCode = status;
+    this.headersSent = true;
+  }
+
+  write(chunk: string): boolean {
+    this.chunks.push(chunk);
+    return true;
+  }
+
+  end(chunk?: string): void {
+    if (chunk !== undefined) this.chunks.push(chunk);
+    this.headersSent = true;
+  }
+
+  on(): void {
+    // Fake responses never emit close/error events.
+  }
+
+  text(): string {
+    return this.chunks.join('');
+  }
+}
+
+function createPluginHarness(repoRoot: string, webPort: number) {
+  let middleware: ((req: unknown, res: unknown) => Promise<void>) | undefined;
+  let closeHandler: (() => void) | undefined;
+  const server = {
+    config: {
+      logger: {
+        warn: () => {},
+        info: () => {},
+        error: () => {},
+      },
+    },
+    watcher: {
+      on: () => {},
+      off: () => {},
+    },
+    httpServer: {
+      on: (event: string, handler: () => void) => {
+        if (event === 'close') closeHandler = handler;
+      },
+    },
+    middlewares: {
+      use: (_path: string, handler: (req: unknown, res: unknown) => Promise<void>) => {
+        middleware = handler;
+      },
+    },
+  };
+  devReviewPlugin({ repoRoot, webPort, autoCapture: false }).configureServer(server);
+
+  async function call(method: string, path: string, body?: unknown) {
+    const req = new PassThrough() as PassThrough & {
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+    };
+    req.method = method;
+    req.url = path;
+    req.headers = { 'content-type': 'application/json', host: '127.0.0.1:5180' };
+    const res = new FakeResponse();
+    if (body !== undefined) {
+      req.end(JSON.stringify(body));
+    } else {
+      req.end();
+    }
+    if (!middleware) throw new Error('Plugin middleware was not registered.');
+    await middleware(req, res);
+    return {
+      status: res.statusCode,
+      json: JSON.parse(res.text()) as Record<string, unknown>,
+      text: res.text(),
+    };
+  }
+
+  return {
+    call,
+    cleanup: () => {
+      closeHandler?.();
+    },
+  };
+}
+
+function runCli(repo: string, args: string[]) {
+  return spawnSync('node', [CLI_PATH, ...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { ...process.env, DEV_REVIEW_ROOT: repo },
+  });
 }
 
 afterEach(() => {
@@ -1008,5 +1171,441 @@ describe('screenshot payload contract and round validation', () => {
     // Absent rounds still default, and an explicit positive round works.
     expect(core.submitFeedback(repo, { generalNote: 'ok' }).round).toBe(1);
     expect(core.approveRound(repo, { round: 1, note: 'ok' }).round).toBe(1);
+  });
+});
+
+describe('additions (basic shape placeholders)', () => {
+  const sampleAdditions: AddedShape[] = [
+    {
+      id: 'add-box-1',
+      route: '/map',
+      theme: 'light',
+      shape: 'box',
+      rect: { x: 16, y: 220, width: 160, height: 80 },
+      label: 'Filter chip',
+    },
+    {
+      id: 'add-pill-1',
+      route: '/map',
+      theme: 'dark',
+      shape: 'pill',
+      rect: { x: 16, y: 320, width: 120, height: 36 },
+    },
+    {
+      id: 'add-circle-1',
+      route: '/home',
+      theme: 'light',
+      shape: 'circle',
+      rect: { x: 340, y: 24, width: 44, height: 44 },
+      label: 'Avatar',
+    },
+    {
+      id: 'add-text-1',
+      route: '/home',
+      theme: 'light',
+      shape: 'text',
+      rect: { x: 16, y: 96, width: 200, height: 24 },
+      label: 'Coming soon heading',
+    },
+  ];
+
+  it('preserves additions in saveDraft/readDraft and defaults to []', () => {
+    const repo = makeRepo('main');
+    core.saveDraft(repo, {
+      round: 1,
+      edits: [],
+      deletes: [{ route: '/map', component: 'OldBanner' }],
+      pins: [],
+      additions: sampleAdditions,
+    });
+    const draft = core.readDraft(repo);
+    expect(draft.additions).toEqual(sampleAdditions);
+    // deletes stay tolerated for backward compatibility.
+    expect(draft.deletes).toHaveLength(1);
+
+    core.saveDraft(repo, { round: 1, generalNote: 'no additions here' });
+    expect(core.readDraft(repo).additions).toEqual([]);
+  });
+
+  it('stores additions in feedback.json, renders them, and counts them in the prompt', () => {
+    const repo = makeRepo('main');
+    const result = core.submitFeedback(repo, {
+      generalNote: 'please add these',
+      additions: sampleAdditions,
+    });
+    expect(result.agentPrompt).toContain('4 added shapes');
+    expect(result.agentPrompt).toContain(UI_FIRST_REMINDER);
+
+    const parsed = JSON.parse(readFileSync(join(repo, result.feedbackJsonPath), 'utf8')) as {
+      additions: AddedShape[];
+    };
+    expect(parsed.additions).toEqual(sampleAdditions);
+
+    const markdown = readFileSync(join(repo, result.feedbackMdPath), 'utf8');
+    expect(markdown).toContain('### Added components (basic shapes)');
+    expect(markdown).toContain('- **[BOX]** `x=16, y=220, w=160, h=80` — "Filter chip"');
+    expect(markdown).toContain('- **[PILL]** `x=16, y=320, w=120, h=36`');
+    expect(markdown).toContain('- **[CIRCLE]** `x=340, y=24, w=44, h=44` — "Avatar"');
+    expect(markdown).toContain('- **[TEXT]** `x=16, y=96, w=200, h=24` — "Coming soon heading"');
+    expect(markdown).toContain('## Route `/map`');
+    expect(markdown).toContain('## Route `/home`');
+
+    // The draft resets for the next round, additions included.
+    expect(core.readDraft(repo).additions).toEqual([]);
+  });
+
+  it('collects per-route additions in buildFeedbackMarkdown', () => {
+    const markdown = core.buildFeedbackMarkdown({
+      round: 5,
+      branch: 'feat/x',
+      commitSha: 'abc1234',
+      routes: [
+        {
+          route: '/home',
+          edits: [{ component: 'HeroCard', selector: '.bm-hero', dx: 1, dy: 2, dw: 0, dh: 0 }],
+          additions: [
+            {
+              id: 'a1',
+              route: '/home',
+              theme: 'light',
+              shape: 'box',
+              rect: { x: 8, y: 40, width: 90, height: 30 },
+              label: 'New card',
+            },
+          ],
+        },
+      ],
+    });
+    expect(markdown).toContain('### Layout moves & resizes');
+    expect(markdown).toContain('### Added components (basic shapes)');
+    expect(markdown).toContain('- **[BOX]** `x=8, y=40, w=90, h=30` — "New card"');
+  });
+
+  it('buildAgentPrompt counts additions only when positive', () => {
+    const base = {
+      round: 2,
+      feedbackMdPath: '.dev-review/rounds/round-2/feedback.md',
+      feedbackJsonPath: '.dev-review/rounds/round-2/feedback.json',
+    };
+    expect(core.buildAgentPrompt({ ...base, summaryCounts: { pins: 1, additions: 2 } })).toContain(
+      '2 added shapes',
+    );
+    expect(
+      core.buildAgentPrompt({ ...base, summaryCounts: { pins: 1, additions: 0 } }),
+    ).not.toContain('added shapes');
+    expect(core.buildAgentPrompt({ ...base, summaryCounts: { pins: 1 } })).not.toContain(
+      'added shapes',
+    );
+  });
+});
+
+describe('UI-first workflow policy', () => {
+  it('always includes the frontend-only reminder in buildAgentPrompt', () => {
+    const prompt = core.buildAgentPrompt({
+      round: 3,
+      feedbackMdPath: '.dev-review/rounds/round-3/feedback.md',
+      feedbackJsonPath: '.dev-review/rounds/round-3/feedback.json',
+      summaryCounts: { edits: 1 },
+    });
+    expect(prompt).toContain(UI_FIRST_REMINDER);
+    expect(prompt).not.toContain('\n');
+  });
+
+  it('approveRound returns and records the backend-phase message', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/approve-msg']);
+    checkpointRound(repo, 'ship ui', 'ui v1\n');
+    const approved = core.approveRound(repo, { note: 'looks good' });
+    expect(approved.message).toBe(APPROVAL_MESSAGE);
+    expect(approved.prSummary).toContain(APPROVAL_MESSAGE);
+    expect(readFileSync(join(repo, approved.prSummaryPath), 'utf8')).toContain(APPROVAL_MESSAGE);
+  });
+
+  it('readyRound soft-warns on committed backend files before approval', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/backend-early']);
+    core.startRound(repo, { summary: 'early backend' });
+    writeFileIn(repo, 'apps/server/src/early.ts', 'export const early = true;\n');
+    writeFileIn(repo, 'apps/web/src/ui.tsx', 'export const ui = true;\n');
+    const result = core.readyRound(repo, { summary: 'early backend' });
+    expect(result.round.filesChanged).toContain('apps/server/src/early.ts');
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain(
+      'Warning: backend files under apps/server/ were modified before UI approval',
+    );
+    expect(result.warnings[0]).toContain('apps/server/src/early.ts');
+  });
+
+  it('readyRound does not warn about backend files after approval', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/backend-after-approve']);
+    checkpointRound(repo, 'ui only', 'ui v1\n');
+    core.approveRound(repo, { note: 'approved' });
+    core.startRound(repo, { summary: 'backend wiring' });
+    writeFileIn(repo, 'apps/server/src/wiring.ts', 'export const wiring = true;\n');
+    const result = core.readyRound(repo, { summary: 'backend wiring' });
+    expect(result.round.filesChanged).toContain('apps/server/src/wiring.ts');
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('readyRound --no-commit warns from git status on uncommitted backend files', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, 'apps/server/src/uncommitted.ts', 'export const x = 1;\n');
+    const result = core.readyRound(repo, { summary: 'local only', noCommit: true });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('apps/server/src/uncommitted.ts');
+  });
+
+  it('CLI ready prints the backend warning to stderr', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, 'apps/server/src/cli-early.ts', 'export const x = 1;\n');
+    const run = runCli(repo, ['ready', 'backend early', '--no-commit']);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toContain(
+      'Warning: backend files under apps/server/ were modified before UI approval',
+    );
+    expect(run.stderr).toContain('apps/server/src/cli-early.ts');
+  });
+
+  it('CLI wait prints the approval message once approved', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/cli-wait']);
+    checkpointRound(repo, 'wait ui', 'ui v1\n');
+    core.approveRound(repo, { note: 'go' });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('approved');
+    expect(run.stdout).toContain(APPROVAL_MESSAGE);
+  });
+});
+
+describe('viewport and round snapshots', () => {
+  it('defaults viewport to / light and round-trips a saved viewport', () => {
+    const repo = makeRepo('main');
+    const initial = core.readViewport(repo);
+    expect(initial.route).toBe('/');
+    expect(initial.theme).toBe('light');
+
+    const saved = core.saveViewport(repo, { route: '/map', theme: 'dark' });
+    expect(saved.route).toBe('/map');
+    expect(saved.theme).toBe('dark');
+    expect(typeof saved.updatedAt).toBe('string');
+    expect(existsSync(join(repo, '.dev-review', 'viewport.json'))).toBe(true);
+
+    const reread = core.readViewport(repo);
+    expect(reread.route).toBe('/map');
+    expect(reread.theme).toBe('dark');
+
+    // A partial save keeps the previously saved field.
+    core.saveViewport(repo, { route: '/home' });
+    expect(core.readViewport(repo).route).toBe('/home');
+    expect(core.readViewport(repo).theme).toBe('dark');
+  });
+
+  it('recordRoundSnapshot creates the round 0 baseline record and PNG', () => {
+    const repo = makeRepo('main');
+    const result = core.recordRoundSnapshot(repo, {
+      isBaseline: true,
+      route: '/',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(result.round).toBe(0);
+    expect(result.screenshot.route).toBe('/');
+    expect(result.screenshot.theme).toBe('light');
+    expect(result.screenshot.beforePath).toBe('.dev-review/rounds/round-0/snapshot-home-light.png');
+    expect(result.screenshot.annotatedPath).toBeNull();
+
+    const pngPath = join(repo, '.dev-review', 'rounds', 'round-0', 'snapshot-home-light.png');
+    expect(existsSync(pngPath)).toBe(true);
+    expect(readFileSync(pngPath).equals(Buffer.from(PNG_BASE64, 'base64'))).toBe(true);
+
+    const rounds = core.readRounds(repo);
+    expect(rounds).toHaveLength(1);
+    expect(rounds[0]?.round).toBe(0);
+    expect(rounds[0]?.status).toBe('baseline');
+    expect(rounds[0]?.summary).toBe('Baseline (before AI changes)');
+    expect(rounds[0]?.commitSha).toBe(headSha(repo));
+    expect(rounds[0]?.screenshots).toHaveLength(1);
+    expect(result.rounds).toEqual(rounds);
+
+    // The baseline does not consume the first AI round number.
+    core.startRound(repo, { summary: 'first pass' });
+    expect(core.readState(repo).round).toBe(1);
+  });
+
+  it('recordRoundSnapshot with round 0 creates the baseline and honours a custom summary', () => {
+    const repo = makeRepo('main');
+    const result = core.recordRoundSnapshot(repo, {
+      round: 0,
+      route: '/map',
+      theme: 'dark',
+      dataUrl: PNG_DATA_URL,
+      summary: 'Custom baseline',
+    });
+    expect(result.round).toBe(0);
+    expect(result.screenshot.beforePath).toBe('.dev-review/rounds/round-0/snapshot-map-dark.png');
+    expect(core.readRounds(repo)[0]?.summary).toBe('Custom baseline');
+  });
+
+  it('upserts same route+theme snapshots and appends new themes', () => {
+    const repo = makeRepo('main');
+    core.recordRoundSnapshot(repo, {
+      isBaseline: true,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    core.recordRoundSnapshot(repo, {
+      round: 0,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(core.readRounds(repo)[0]?.screenshots).toHaveLength(1);
+
+    core.recordRoundSnapshot(repo, {
+      round: 0,
+      route: '/map',
+      theme: 'dark',
+      dataUrl: PNG_DATA_URL,
+    });
+    const shots = core.readRounds(repo)[0]?.screenshots ?? [];
+    expect(shots).toHaveLength(2);
+    expect(shots.map((shot) => shot.theme).sort()).toEqual(['dark', 'light']);
+  });
+
+  it('recordRoundSnapshot updates round N and creates a minimal record when missing', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/snapshots']);
+    const record = checkpointRound(repo, 'snap ui', 'snap v1\n');
+    expect(record.screenshots).toEqual([]);
+
+    const updated = core.recordRoundSnapshot(repo, {
+      round: 1,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(updated.round).toBe(1);
+    expect(updated.screenshot.beforePath).toBe('.dev-review/rounds/round-1/snapshot-map-light.png');
+    const round1 = core.readRounds(repo).find((entry) => entry.round === 1);
+    expect(round1?.screenshots).toHaveLength(1);
+    expect(round1?.status).toBe('ready');
+
+    const created = core.recordRoundSnapshot(repo, {
+      round: 7,
+      route: '/home',
+      theme: 'dark',
+      dataUrl: PNG_DATA_URL,
+    });
+    expect(created.round).toBe(7);
+    const round7 = core.readRounds(repo).find((entry) => entry.round === 7);
+    expect(round7?.status).toBe('ready');
+    expect(round7?.screenshots).toHaveLength(1);
+  });
+
+  it('recordRoundSnapshot rejects invalid PNG data URLs with a 400-style error', () => {
+    const repo = makeRepo('main');
+    const notPng = `data:image/png;base64,${Buffer.from('nope').toString('base64')}`;
+    expect(() =>
+      core.recordRoundSnapshot(repo, { round: 1, route: '/', theme: 'light', dataUrl: notPng }),
+    ).toThrow(/Invalid PNG data URL/);
+    expect(() =>
+      core.recordRoundSnapshot(repo, { round: 1, route: '/', theme: 'light', dataUrl: 'junk' }),
+    ).toThrow(/Invalid PNG data URL/);
+  });
+
+  it('submitFeedback preserves snapshot screenshots when submitting none', () => {
+    const repo = makeRepo('main');
+    core.recordRoundSnapshot(repo, {
+      round: 1,
+      route: '/map',
+      theme: 'light',
+      dataUrl: PNG_DATA_URL,
+    });
+    const result = core.submitFeedback(repo, {
+      round: 1,
+      generalNote: 'no new screenshots',
+      pins: [{ type: 'Note', note: 'hi', x: 1, y: 2 }],
+    });
+    expect(result.screenshots).toHaveLength(0);
+    const record = core.readRounds(repo).find((entry) => entry.round === 1);
+    expect(record?.screenshots).toHaveLength(1);
+    expect(record?.screenshots[0]?.beforePath).toBe(
+      '.dev-review/rounds/round-1/snapshot-map-light.png',
+    );
+  });
+});
+
+describe('plugin viewport and snapshot routes', () => {
+  it('POST /__dev-review/viewport saves and returns the viewport', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const response = await harness.call('POST', '/viewport', {
+        route: '/map',
+        theme: 'dark',
+      });
+      expect(response.status).toBe(200);
+      expect(response.json.ok).toBe(true);
+      const viewport = response.json.viewport as Viewport;
+      expect(viewport.route).toBe('/map');
+      expect(viewport.theme).toBe('dark');
+      expect(core.readViewport(repo).route).toBe('/map');
+      expect(core.readViewport(repo).theme).toBe('dark');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /__dev-review/viewport with an empty body keeps the defaults', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const response = await harness.call('POST', '/viewport', {});
+      expect(response.status).toBe(200);
+      expect(response.json.ok).toBe(true);
+      const viewport = response.json.viewport as Viewport;
+      expect(viewport.route).toBe('/');
+      expect(viewport.theme).toBe('light');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  it('POST /__dev-review/snapshot falls back gracefully when capture fails', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const response = await harness.call('POST', '/snapshot', {
+        round: 1,
+        route: '/map',
+        theme: 'dark',
+      });
+      expect(response.status).toBe(200);
+      expect(response.json.ok).toBe(false);
+      expect(response.json.fallback).toBe(true);
+      expect(typeof response.json.reason).toBe('string');
+      expect(String(response.json.reason).length).toBeGreaterThan(0);
+    } finally {
+      harness.cleanup();
+    }
+  }, 30000);
+
+  it('autoCapture:false keeps draft broadcasts from creating a baseline', async () => {
+    const repo = makeRepo('main');
+    core.startRound(repo, { summary: 'working' });
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const response = await harness.call('POST', '/draft', {
+        draft: { round: 1, generalNote: 'hi', additions: [] },
+      });
+      expect(response.status).toBe(200);
+      expect(response.json.ok).toBe(true);
+      expect(core.readRounds(repo).some((entry) => entry.round === 0)).toBe(false);
+    } finally {
+      harness.cleanup();
+    }
   });
 });

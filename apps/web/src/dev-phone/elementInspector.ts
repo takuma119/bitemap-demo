@@ -6,7 +6,15 @@
  * non-destructive move/resize/delete previews, and composite annotated
  * screenshots for feedback. Pure DOM utilities, no React.
  */
-import type { DeleteMark, ElementIdentity, LayoutEdit, Rect, ReviewPin } from './reviewTypes';
+import type {
+  AddedShape,
+  BasicShapeKind,
+  DeleteMark,
+  ElementIdentity,
+  LayoutEdit,
+  Rect,
+  ReviewPin,
+} from './reviewTypes';
 
 const FIBER_KEY_PREFIX = '__reactFiber$';
 const MAX_FIBER_LEVELS = 8;
@@ -23,6 +31,7 @@ const PREVIEW_PROPS: { css: string; attr: string }[] = [
   { css: 'opacity', attr: 'data-bm-rev-orig-opacity' },
   { css: 'filter', attr: 'data-bm-rev-orig-filter' },
   { css: 'text-decoration', attr: 'data-bm-rev-orig-text-decoration' },
+  { css: 'display', attr: 'data-bm-rev-orig-display' },
 ];
 
 const PIN_COLORS: Record<ReviewPin['category'], string> = {
@@ -30,6 +39,15 @@ const PIN_COLORS: Record<ReviewPin['category'], string> = {
   remove: '#dc2626',
   keep: '#16a34a',
   note: '#2563eb',
+};
+
+const ADDITION_STROKE = '#0d9488';
+const ADDITION_FILL = 'rgb(13 148 136 / 0.14)';
+const ADDITION_SHAPE_LABELS: Record<BasicShapeKind, string> = {
+  box: 'BOX',
+  pill: 'PILL',
+  circle: 'CIRCLE',
+  text: 'TEXT',
 };
 
 /** Rounds to one decimal (and normalises `-0` to `0`). */
@@ -331,20 +349,20 @@ export function applyEditPreview(doc: Document, edit: LayoutEdit): void {
 }
 
 /**
- * Applies a delete preview (dimmed, greyscale, struck through, red dashed
- * outline) to the mark's target in `doc`. Originals are stashed the same
- * way as `applyEditPreview`. No-op when the target is not in the document.
+ * Applies a delete preview: hides the mark's target completely
+ * (`display: none !important`) so the removed component is gone from the
+ * preview UI. The original inline `display` is stashed in
+ * `data-bm-rev-orig-display`, so `clearAllPreviews` restores it exactly
+ * when the removal is undone or review mode exits. No-op when the target
+ * is not in the document.
  */
 export function applyDeletePreview(doc: Document, del: DeleteMark): void {
   const el = findElementByIdentity(doc, del.target);
   if (el === null) return;
   const style = (el as HTMLElement).style;
   if (style === undefined || style === null) return;
-  markPreview(el, ['opacity', 'filter', 'text-decoration', 'outline']);
-  style.setProperty('opacity', '0.32');
-  style.setProperty('filter', 'grayscale(1)');
-  style.setProperty('text-decoration', 'line-through');
-  style.setProperty('outline', '1.5px dashed #dc2626');
+  markPreview(el, ['display']);
+  style.setProperty('display', 'none', 'important');
 }
 
 /**
@@ -364,8 +382,11 @@ export function clearAllPreviews(doc: Document): void {
       const orig = el.getAttribute(attr);
       if (orig === null) continue;
       if (style !== undefined && style !== null) {
-        if (orig === '') style.removeProperty(css);
-        else style.setProperty(css, orig);
+        // Remove first: a preview may have set the property `!important`
+        // (delete sets `display: none !important`), which a plain
+        // `setProperty` without priority cannot override.
+        style.removeProperty(css);
+        if (orig !== '') style.setProperty(css, orig);
       }
       el.removeAttribute(attr);
     }
@@ -414,10 +435,67 @@ function drawBadge(ctx: CanvasRenderingContext2D, rect: Rect, text: string, bg: 
   ctx.restore();
 }
 
+/** Badge text for an added shape, e.g. `ADD PILL · Filter`. */
+export function additionBadgeText(shape: AddedShape): string {
+  const base = `ADD ${ADDITION_SHAPE_LABELS[shape.shape]}`;
+  const label = shape.label.trim();
+  return label === '' ? base : `${base} · ${label}`;
+}
+
+/** Draws one added basic shape (dashed teal wireframe) plus its badge. */
+function drawAdditionShape(ctx: CanvasRenderingContext2D, shape: AddedShape): void {
+  const { x, y, width, height } = shape.rect;
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = ADDITION_STROKE;
+  ctx.fillStyle = ADDITION_FILL;
+  ctx.beginPath();
+  if (shape.shape === 'circle') {
+    ctx.ellipse(
+      x + width / 2,
+      y + height / 2,
+      Math.max(0, width / 2),
+      Math.max(0, height / 2),
+      0,
+      0,
+      Math.PI * 2,
+    );
+  } else if (shape.shape === 'pill') {
+    ctx.roundRect(x, y, width, height, Math.min(height / 2, 999));
+  } else if (shape.shape === 'box') {
+    ctx.roundRect(x, y, width, height, 12);
+  } else {
+    ctx.roundRect(x, y, width, height, 6);
+  }
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  if (shape.shape === 'text') {
+    ctx.save();
+    ctx.fillStyle = ADDITION_STROKE;
+    const barGap = 6;
+    const barHeight = 5;
+    const maxBars = Math.max(1, Math.floor((height - 8 + barGap) / (barHeight + barGap)));
+    for (let i = 0; i < maxBars; i += 1) {
+      const barWidth = (width - 24) * (i === maxBars - 1 && maxBars > 1 ? 0.55 : 1);
+      ctx.fillRect(x + 12, y + 8 + i * (barHeight + barGap), Math.max(8, barWidth), barHeight);
+    }
+    ctx.restore();
+  }
+  drawBadge(ctx, shape.rect, additionBadgeText(shape), ADDITION_STROKE);
+}
+
 /** Zero-dependency fallback backdrop: labelled wireframe of the route. */
 function drawWireframeBackdrop(
   ctx: CanvasRenderingContext2D,
-  overlays: { edits: LayoutEdit[]; deletes: DeleteMark[]; pins: ReviewPin[]; route: string },
+  overlays: {
+    edits: LayoutEdit[];
+    deletes: DeleteMark[];
+    pins: ReviewPin[];
+    additions?: AddedShape[];
+    route: string;
+  },
 ): void {
   ctx.fillStyle = '#f7f3ec';
   ctx.fillRect(0, 0, 402, 874);
@@ -457,7 +535,13 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement | null> {
  */
 export async function renderAnnotatedCanvas(
   beforeDataUrl: string | null,
-  overlays: { edits: LayoutEdit[]; deletes: DeleteMark[]; pins: ReviewPin[]; route: string },
+  overlays: {
+    edits: LayoutEdit[];
+    deletes: DeleteMark[];
+    pins: ReviewPin[];
+    additions?: AddedShape[];
+    route: string;
+  },
 ): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = 402;
@@ -513,6 +597,11 @@ export async function renderAnnotatedCanvas(
     ctx.stroke();
     ctx.restore();
     drawBadge(ctx, del.rect, 'REMOVE', '#dc2626');
+  }
+
+  for (const addition of overlays.additions ?? []) {
+    if (addition.route !== overlays.route) continue;
+    drawAdditionShape(ctx, addition);
   }
 
   for (const pin of overlays.pins) {

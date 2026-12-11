@@ -55,15 +55,29 @@ Click **Review & Edit** on the preview, then pick a mode:
 - **Use (`U`)** — navigate the app normally, exactly as a user would.
 - **Edit (`E`)** — hover and select components (`↑` / `↓` walk to the parent / child),
   drag to move or resize them with the 8 handles (`Shift` snaps to an 8 px grid), or mark
-  an element for removal with `Del` / `Backspace`. Undo / Redo covers every change.
+  an element for removal with `Del` / `Backspace` (Remove / Restore in the mini-bar or the
+  review panel brings it back). Undo / Redo covers every change.
+- **Add (`A`)** — draw basic shape placeholders (Box/Card, Pill/Button, Circle/Avatar, Text)
+  where new components should go, so the agent designs them later. Draw a rect, optionally label
+  it, and it is submitted as an added shape with its exact position and size.
 - **Pin (`P`)** — drop numbered comment pins (`Change`, `Remove`, `Keep`, `Note`) tied to
   the exact React component and route, so the agent knows precisely what you mean.
 
+The preview also has a side-by-side **Compare view (`Previous → Latest`)** and a **Session
+Version List** (`v0 Baseline`, `v1`, `v2`, …). Snapshots are captured automatically — a `v0`
+baseline when the agent starts working and a snapshot for each ready round — and can be taken
+manually at any time, so any two versions can be compared side by side.
+
+The loop is **UI-first**: agents iterate on the frontend and UI/UX only, using mock or
+placeholder data, and only implement backend wiring (`apps/server/`, API/DB) after you click
+**Approve** — `pnpm review ready` soft-warns when backend files change before approval.
 **Send Feedback** captures before and annotated screenshots plus structured feedback
-(component, deltas, pins) for the agent — including a 1-click **Copy Agent Prompt** — and
-starts the next round. **Approve** instead when the UI is ready: the agent then runs the full
-checks and opens the PR. Open **History** at any time to inspect earlier rounds, compare
-their screenshots and diffs, or non-destructively revert to an earlier round.
+(component, deltas, pins, added shapes) for the agent — including a 1-click **Copy Agent
+Prompt** — and starts the next round. **Approve** instead when the UI is ready: the agent may
+then implement the backend so the approved UI works end-to-end, runs the full checks
+(`pnpm check` and `pnpm e2e`), and opens the PR. Open **History** at any time to inspect
+earlier rounds, compare their screenshots and diffs, or non-destructively revert to an
+earlier round.
 
 The loop is dev-only: rounds live in the gitignored `.dev-review/` directory and never ship
 in the production build. Agents follow the same protocol — see

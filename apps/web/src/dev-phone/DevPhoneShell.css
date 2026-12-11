@@ -1369,3 +1369,425 @@
   font-size: 11.5px;
   opacity: 0.7;
 }
+
+/* --- Review loop v2: added basic shapes --- */
+.bm-rev-overlay[data-mode='add'] .bm-rev-capture {
+  cursor: crosshair;
+}
+
+.bm-devphone-shape-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.bm-devphone-shape-picker .bm-devphone-btn[aria-pressed='true'] {
+  border-color: transparent;
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.bm-rev-added-shape {
+  position: absolute;
+  z-index: 2;
+  border: 1.5px dashed #0d9488;
+  background: rgb(13 148 136 / 0.14);
+  pointer-events: none;
+}
+
+.bm-rev-added-shape.is-box {
+  border-radius: 12px;
+}
+
+.bm-rev-added-shape.is-pill {
+  border-radius: 999px;
+}
+
+.bm-rev-added-shape.is-circle {
+  border-radius: 50%;
+}
+
+.bm-rev-added-shape.is-text {
+  border-radius: 6px;
+}
+
+.bm-rev-added-badge {
+  position: absolute;
+  top: -11px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.bm-rev-added-label {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  left: 6px;
+  overflow: hidden;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-rev-added-shape.is-text .bm-rev-added-label {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+.bm-rev-added-text-bars {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transform: translateY(-50%);
+}
+
+.bm-rev-added-text-bars span {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: rgb(13 148 136 / 0.55);
+}
+
+.bm-rev-added-text-bars span:last-child {
+  width: 55%;
+}
+
+.bm-rev-add-draw-preview {
+  position: absolute;
+  z-index: 3;
+  border: 1.5px dashed #0d9488;
+  background: rgb(13 148 136 / 0.2);
+  pointer-events: none;
+}
+
+.bm-rev-add-draw-preview.is-box {
+  border-radius: 12px;
+}
+
+.bm-rev-add-draw-preview.is-pill {
+  border-radius: 999px;
+}
+
+.bm-rev-add-draw-preview.is-circle {
+  border-radius: 50%;
+}
+
+.bm-rev-add-draw-preview.is-text {
+  border-radius: 6px;
+}
+
+.bm-rev-addition-selection {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px solid #0d9488;
+  pointer-events: none;
+}
+
+.bm-rev-addition-selection .bm-rev-handle {
+  border-color: #0d9488;
+}
+
+.bm-rev-addition-popover {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 256px;
+  padding: 7px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.24);
+}
+
+.bm-rev-addition-popover input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bm-dp-hover);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.bm-rev-addition-popover button {
+  flex: none;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #dc2626;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bm-rev-addition-popover input:focus-visible,
+.bm-rev-addition-popover button:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+/* --- Review loop v2: drawer additions --- */
+.bm-rev-item.is-addition {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.bm-rev-item.is-addition.is-selected {
+  border-color: #0d9488;
+}
+
+.bm-rev-shape-badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.bm-rev-addition-label-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+/* --- Review loop v2: dual-phone compare + versions --- */
+.bm-devphone-compare {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+}
+
+.bm-devphone-compare-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.bm-devphone-compare-caption {
+  max-width: 428px;
+  padding: 4px 12px;
+  overflow: hidden;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-devphone-compare-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 50%;
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+  font-size: 22px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+.bm-devphone-compare-shot {
+  display: block;
+  width: 402px;
+  height: 874px;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.bm-devphone-compare-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.bm-devphone-compare-fallback {
+  position: absolute;
+  z-index: 4;
+  bottom: 14px;
+  left: 50%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.62);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.bm-devphone-versions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 208px;
+  min-height: 0;
+  border-right: 1px solid var(--bm-dp-pill-border);
+  background: var(--bm-dp-pill);
+  color: var(--bm-dp-fg);
+}
+
+.bm-devphone-versions.is-collapsed {
+  width: 40px;
+}
+
+.bm-devphone-versions-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid var(--bm-dp-pill-border);
+}
+
+.bm-devphone-versions.is-collapsed .bm-devphone-versions-head {
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.bm-devphone-versions-title {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bm-devphone-versions-toggle {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bm-devphone-versions.is-collapsed .bm-devphone-versions-toggle {
+  margin-left: 0;
+}
+
+.bm-devphone-versions-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 10px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.bm-devphone-version {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bm-devphone-version:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-devphone-version.is-active {
+  border-color: #2f6fed;
+  background: var(--bm-dp-hover);
+  box-shadow: inset 0 0 0 1px #2f6fed;
+}
+
+.bm-devphone-version:focus-visible,
+.bm-devphone-versions-toggle:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+.bm-devphone-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bm-devphone-version-name {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bm-devphone-version-status {
+  padding: 1px 7px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bm-devphone-version-summary {
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-devphone-version-meta {
+  font-size: 11px;
+  opacity: 0.7;
+}

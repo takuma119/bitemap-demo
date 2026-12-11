@@ -8,7 +8,7 @@
 
 export type ReviewStatus = 'idle' | 'working' | 'ready' | 'changes_requested' | 'approved';
 
-export type ReviewMode = 'use' | 'edit' | 'pin';
+export type ReviewMode = 'use' | 'edit' | 'add' | 'pin';
 
 export type PinCategory = 'change' | 'remove' | 'keep' | 'note';
 
@@ -67,6 +67,19 @@ export interface ReviewPin {
   target: ElementIdentity | null;
 }
 
+/** Basic wireframe shapes drawable in `add` review mode. */
+export type BasicShapeKind = 'box' | 'pill' | 'circle' | 'text';
+
+/** A basic shape placed on the phone overlay for the AI to design later. */
+export interface AddedShape {
+  id: string;
+  route: string;
+  theme: ReviewTheme;
+  shape: BasicShapeKind;
+  rect: Rect;
+  label: string;
+}
+
 export interface ReviewDraft {
   round: number;
   updatedAt: string;
@@ -74,6 +87,7 @@ export interface ReviewDraft {
   edits: LayoutEdit[];
   deletes: DeleteMark[];
   pins: ReviewPin[];
+  additions: AddedShape[];
 }
 
 export interface ReviewState {
@@ -120,7 +134,7 @@ export interface RoundRecord {
   parentSha: string | null;
   diffStat: string;
   filesChanged: string[];
-  status: 'ready' | 'changes_requested' | 'approved' | 'reverted';
+  status: 'baseline' | 'ready' | 'changes_requested' | 'approved' | 'reverted';
   feedbackJsonPath: string | null;
   feedbackMdPath: string | null;
   prSummaryPath: string | null;
@@ -130,7 +144,7 @@ export interface RoundRecord {
 }
 
 /** Which draft item is selected in the overlay/drawer (shared selection). */
-export type ReviewSelectionKind = 'edit' | 'delete' | 'pin';
+export type ReviewSelectionKind = 'edit' | 'delete' | 'addition' | 'pin';
 
 /** The selected draft item, or null when nothing is selected. */
 export type ReviewSelection = { kind: ReviewSelectionKind; id: string } | null;
@@ -173,5 +187,6 @@ export function emptyReviewDraft(round: number): ReviewDraft {
     edits: [],
     deletes: [],
     pins: [],
+    additions: [],
   };
 }

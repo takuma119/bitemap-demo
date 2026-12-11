@@ -105,6 +105,9 @@ async function cmdWait(root, flags) {
           record?.prSummaryPath ?? `.dev-review/rounds/round-${state.round}/pr-summary.md`;
         console.log(`Round ${state.round} approved.`);
         console.log(`PR summary: ${prPath}`);
+        console.log(
+          'UI approved! You may now implement the backend/wiring (apps/server/, API/DB) so the approved UI works end-to-end, then run `pnpm check` and `pnpm e2e`.',
+        );
       } else {
         const feedbackPath =
           record?.feedbackMdPath ?? `.dev-review/rounds/round-${state.round}/feedback.md`;
@@ -256,6 +259,11 @@ async function main(argv) {
       );
       if (result.round.filesChanged.length > 0) {
         console.log(`Files changed: ${result.round.filesChanged.join(', ')}`);
+      }
+      if (Array.isArray(result.warnings)) {
+        for (const warning of result.warnings) {
+          console.warn(warning);
+        }
       }
       console.log('Open the dev phone to review, then `pnpm review wait` for feedback.');
       return 0;

@@ -1,6 +1,6 @@
 /**
  * Right-hand review studio drawer (360px, dev-only). Review tab: counts,
- * route-grouped edits/removals/pins with inline pin editing, the round
+ * route-grouped moves/removals/added-shapes/pins with inline editing, the round
  * note, and sticky Approve / Send Feedback actions (screenshots are
  * captured and composited via `renderAnnotatedCanvas`). History tab:
  * rounds newest-first with lazy diff loading, before/annotated thumbnails,
@@ -12,6 +12,7 @@ import type { ReactElement } from 'react';
 
 import { renderAnnotatedCanvas } from './elementInspector';
 import type {
+  AddedShape,
   ElementIdentity,
   GitInfo,
   PinCategory,
@@ -41,6 +42,8 @@ export interface ReviewDrawerProps {
   onRemovePin: (id: string) => void;
   onRemoveEdit: (id: string) => void;
   onRemoveDelete: (id: string) => void;
+  onUpdateAddition: (shape: AddedShape) => void;
+  onRemoveAddition: (id: string) => void;
   onAfterRevert: () => void;
   onAgentPrompt: (prompt: string) => void;
 }
@@ -141,6 +144,8 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onRemovePin,
     onRemoveEdit,
     onRemoveDelete,
+    onUpdateAddition,
+    onRemoveAddition,
     onAfterRevert,
     onAgentPrompt,
   } = props;
@@ -182,10 +187,12 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     setError(null);
     setCopied(null);
     try {
+      const additions = draft.additions ?? [];
       const routes = [
         ...new Set([
           ...draft.edits.map((edit) => edit.route),
-          ...draft.deletes.map((del) => del.route),
+          ...(draft.deletes ?? []).map((del) => del.route),
+          ...additions.map((addition) => addition.route),
           ...draft.pins.map((pin) => pin.route),
         ]),
       ];
@@ -204,8 +211,9 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         }
         const annotated = await renderAnnotatedCanvas(before, {
           edits: draft.edits,
-          deletes: draft.deletes,
+          deletes: draft.deletes ?? [],
           pins: draft.pins,
+          additions,
           route,
         });
         screenshots.push({
@@ -219,7 +227,8 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         round: draft.round,
         generalNote: draft.generalNote,
         edits: draft.edits,
-        deletes: draft.deletes,
+        deletes: draft.deletes ?? [],
+        additions,
         pins: draft.pins,
         screenshots,
       });
@@ -283,14 +292,17 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
       .finally(() => setBusy(null));
   };
 
+  const additions = draft.additions ?? [];
   const routes = [
     ...new Set([
       ...draft.edits.map((edit) => edit.route),
-      ...draft.deletes.map((del) => del.route),
+      ...(draft.deletes ?? []).map((del) => del.route),
+      ...additions.map((addition) => addition.route),
       ...draft.pins.map((pin) => pin.route),
     ]),
   ];
-  const hasItems = draft.edits.length + draft.deletes.length + draft.pins.length > 0;
+  const hasItems =
+    draft.edits.length + (draft.deletes ?? []).length + additions.length + draft.pins.length > 0;
   const sortedRounds = [...rounds].sort((a, b) => b.round - a.round);
   const revertBlockedReason = !git.isClean
     ? 'Working tree has uncommitted changes.'
@@ -337,14 +349,17 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             <div className="bm-rev-counts" role="status">
               <span>{draft.edits.length} moves/resizes</span>
               <span aria-hidden="true">·</span>
-              <span>{draft.deletes.length} removals</span>
+              <span>{(draft.deletes ?? []).length} removals</span>
+              <span aria-hidden="true">·</span>
+              <span>{additions.length} added shapes</span>
               <span aria-hidden="true">·</span>
               <span>{draft.pins.length} pins</span>
             </div>
 
             {!hasItems ? (
               <p className="bm-rev-empty">
-                No edits, removals or pins yet. Press <strong>E</strong> to move or resize elements,{' '}
+                No moves/resizes, removals, added shapes or pins yet. Press <strong>E</strong> to
+                move, resize or remove elements, <strong>A</strong> to add a basic shape,{' '}
                 <strong>P</strong> to drop a pin.
               </p>
             ) : (
@@ -386,7 +401,10 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         </button>
                       </div>
                     ))}
-                  {draft.deletes
+                  {(draft.deletes ?? []).filter((del) => del.route === route).length > 0 ? (
+                    <h4 className="bm-rev-route-title">Marked for removal</h4>
+                  ) : null}
+                  {(draft.deletes ?? [])
                     .filter((del) => del.route === route)
                     .map((del) => (
                       <div
@@ -409,13 +427,63 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
                         <button
                           type="button"
                           className="bm-rev-item-remove"
-                          aria-label={`Restore removed ${targetLabel(del.target)}`}
+                          aria-label={`Undo removal of ${targetLabel(del.target)}`}
                           onClick={() => {
                             onRemoveDelete(del.id);
                             if (isSelected('delete', del.id)) onSelect(null);
                           }}
                         >
-                          ↩
+                          Undo
+                        </button>
+                      </div>
+                    ))}
+                  {additions
+                    .filter((addition) => addition.route === route)
+                    .map((addition) => (
+                      <div
+                        key={addition.id}
+                        className={`bm-rev-item is-addition${isSelected('addition', addition.id) ? ' is-selected' : ''}`}
+                      >
+                        <span className="bm-rev-shape-badge">
+                          ADD {addition.shape.toUpperCase()}
+                        </span>
+                        <button
+                          type="button"
+                          className="bm-rev-item-main"
+                          onClick={() => focusItem('addition', addition.id, route)}
+                        >
+                          <span className="bm-rev-item-name">
+                            {addition.label.trim() !== ''
+                              ? addition.label
+                              : `Added ${addition.shape}`}
+                          </span>
+                          <span className="bm-rev-item-meta">
+                            {`${Math.round(addition.rect.x)}, ${Math.round(addition.rect.y)} · ${Math.round(addition.rect.width)}×${Math.round(addition.rect.height)}`}
+                          </span>
+                        </button>
+                        <input
+                          key={addition.id}
+                          type="text"
+                          className="bm-rev-addition-label-input"
+                          defaultValue={addition.label}
+                          placeholder="What should the AI design here?"
+                          aria-label={`Purpose for added ${addition.shape}`}
+                          onBlur={(event) => {
+                            if (event.target.value !== addition.label) {
+                              onUpdateAddition({ ...addition, label: event.target.value });
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="bm-rev-item-remove"
+                          aria-label={`Delete added ${addition.shape}`}
+                          onClick={() => {
+                            onRemoveAddition(addition.id);
+                            if (isSelected('addition', addition.id)) onSelect(null);
+                          }}
+                        >
+                          ✕
                         </button>
                       </div>
                     ))}

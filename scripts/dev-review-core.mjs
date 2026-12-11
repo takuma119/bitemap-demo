@@ -29,6 +29,7 @@ import path from 'node:path';
 
 const REVIEW_DIR_NAME = '.dev-review';
 const VALID_STATUSES = ['idle', 'working', 'ready', 'changes_requested', 'approved'];
+const VALID_ROUND_STATUSES = ['baseline', 'ready', 'changes_requested', 'approved', 'reverted'];
 const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.json', '.md']);
 const MAX_DIFF_LINES = 200;
 
@@ -260,7 +261,7 @@ function normalizeRound(raw) {
     filesChanged: Array.isArray(raw.filesChanged)
       ? raw.filesChanged.filter((f) => typeof f === 'string')
       : [],
-    status: VALID_STATUSES.includes(raw.status) ? raw.status : 'ready',
+    status: VALID_ROUND_STATUSES.includes(raw.status) ? raw.status : 'ready',
     feedbackJsonPath: typeof raw.feedbackJsonPath === 'string' ? raw.feedbackJsonPath : null,
     feedbackMdPath: typeof raw.feedbackMdPath === 'string' ? raw.feedbackMdPath : null,
     prSummaryPath: typeof raw.prSummaryPath === 'string' ? raw.prSummaryPath : null,
@@ -298,6 +299,7 @@ function normalizeDraft(raw, fallbackRound = 0) {
     edits: Array.isArray(source.edits) ? source.edits : [],
     deletes: Array.isArray(source.deletes) ? source.deletes : [],
     pins: Array.isArray(source.pins) ? source.pins : [],
+    additions: Array.isArray(source.additions) ? source.additions : [],
   };
 }
 
@@ -316,6 +318,41 @@ export function saveDraft(repoRoot, draft) {
   return normalized;
 }
 
+function normalizeViewport(raw) {
+  const source = isPlainObject(raw) ? raw : {};
+  return {
+    route: typeof source.route === 'string' && source.route !== '' ? source.route : '/',
+    theme: source.theme === 'dark' ? 'dark' : 'light',
+    updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : nowIso(),
+  };
+}
+
+/**
+ * Reads `.dev-review/viewport.json` (the route/theme currently shown in
+ * the dev phone), defaulting to `{ route: '/', theme: 'light' }`.
+ */
+export function readViewport(repoRoot) {
+  const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'viewport.json'), null);
+  return normalizeViewport(raw);
+}
+
+/**
+ * Persists the currently shown route/theme and returns the saved viewport.
+ * Missing fields keep the previously saved value (or the defaults).
+ */
+export function saveViewport(repoRoot, viewport = {}) {
+  ensureReviewDir(repoRoot);
+  const source = isPlainObject(viewport) ? viewport : {};
+  const previous = readViewport(repoRoot);
+  const next = normalizeViewport({
+    route: typeof source.route === 'string' && source.route !== '' ? source.route : previous.route,
+    theme: source.theme === 'dark' || source.theme === 'light' ? source.theme : previous.theme,
+    updatedAt: nowIso(),
+  });
+  writeJsonAtomic(path.join(getReviewDir(repoRoot), 'viewport.json'), next);
+  return next;
+}
+
 function emptyDraft(round) {
   return {
     round,
@@ -324,6 +361,7 @@ function emptyDraft(round) {
     edits: [],
     deletes: [],
     pins: [],
+    additions: [],
   };
 }
 
@@ -458,7 +496,25 @@ export function readyRound(repoRoot, { summary = '', agent = null, noCommit = fa
   ensureReviewDir(repoRoot);
   writeRounds(repoRoot, nextRounds);
   writeState(repoRoot, nextState);
-  return { state: nextState, round: record, git: gitInfo };
+
+  let changedForWarning = filesChanged;
+  if (noCommit) {
+    const porcelain = gitOut(repoRoot, ['status', '--porcelain', '--untracked-files=all']) ?? '';
+    changedForWarning = porcelain
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => (line.slice(3).split(' -> ').pop() ?? '').trim())
+      .filter((file) => file !== '' && file !== '.dev-review' && !file.startsWith('.dev-review/'));
+  }
+  const backendFiles = changedForWarning.filter((file) => file.startsWith('apps/server/'));
+  const warnings =
+    state.approvedRound === null && backendFiles.length > 0
+      ? [
+          `Warning: backend files under apps/server/ were modified before UI approval (${backendFiles.join(', ')}). Keep UI review rounds frontend-only until the developer approves the UI.`,
+        ]
+      : [];
+
+  return { state: nextState, round: record, git: gitInfo, warnings };
 }
 
 /** Manually unlocks a working round without a checkpoint (dev-phone escape hatch). */
@@ -582,6 +638,7 @@ export function buildFeedbackMarkdown(feedback) {
   const deletes = [];
   const pins = [];
   const screenshots = [];
+  const additions = [];
 
   const collect = (items, kind) => {
     if (!Array.isArray(items)) return;
@@ -603,12 +660,14 @@ export function buildFeedbackMarkdown(feedback) {
       collect(tag(routeEntry.deletes), deletes);
       collect(tag(routeEntry.pins), pins);
       collect(tag(routeEntry.screenshots), screenshots);
+      collect(tag(routeEntry.additions), additions);
     }
   }
   collect(source.edits, edits);
   collect(source.deletes, deletes);
   collect(source.pins, pins);
   collect(source.screenshots, screenshots);
+  collect(source.additions, additions);
 
   const routeOf = (item) =>
     isPlainObject(item) && typeof item.route === 'string' && item.route !== ''
@@ -619,7 +678,7 @@ export function buildFeedbackMarkdown(feedback) {
   const byRoute = new Map();
   const bucketFor = (route) => {
     if (!byRoute.has(route)) {
-      byRoute.set(route, { edits: [], deletes: [], pins: [], screenshots: [] });
+      byRoute.set(route, { edits: [], deletes: [], pins: [], screenshots: [], additions: [] });
       routeOrder.push(route);
     }
     return byRoute.get(route);
@@ -628,6 +687,7 @@ export function buildFeedbackMarkdown(feedback) {
   for (const deletion of deletes) bucketFor(routeOf(deletion)).deletes.push(deletion);
   for (const pin of pins) bucketFor(routeOf(pin)).pins.push(pin);
   for (const shot of screenshots) bucketFor(routeOf(shot)).screenshots.push(shot);
+  for (const addition of additions) bucketFor(routeOf(addition)).additions.push(addition);
 
   const lines = [];
   lines.push(`# UI review feedback — round ${round}`);
@@ -723,6 +783,23 @@ export function buildFeedbackMarkdown(feedback) {
       }
     }
 
+    if (bucket.additions.length > 0) {
+      lines.push('');
+      lines.push('### Added components (basic shapes)');
+      lines.push('');
+      for (const addition of bucket.additions) {
+        const item = isPlainObject(addition) ? addition : {};
+        const rawShape = firstString(item.shape, item.kind, item.type) || 'box';
+        const shapeLabel = rawShape.toUpperCase();
+        const rectText = formatRect(item.rect);
+        const label = firstString(item.label, item.note, item.text);
+        let line = `- **[${shapeLabel}]**`;
+        if (rectText) line += ` \`${rectText}\``;
+        if (label) line += ` — "${label}"`;
+        lines.push(line);
+      }
+    }
+
     const shotLines = [];
     for (const shot of bucket.screenshots) {
       for (const shotPath of screenshotPathsOf(shot)) {
@@ -750,13 +827,16 @@ export function buildAgentPrompt({ round, feedbackMdPath, feedbackJsonPath, summ
   if (typeof counts.edits === 'number') parts.push(`${counts.edits} layout moves`);
   if (typeof counts.deletes === 'number') parts.push(`${counts.deletes} removals`);
   if (typeof counts.pins === 'number') parts.push(`${counts.pins} comment pins`);
+  if (typeof counts.additions === 'number' && counts.additions > 0)
+    parts.push(`${counts.additions} added shapes`);
   if (typeof counts.screenshots === 'number') parts.push(`${counts.screenshots} screenshots`);
   const countsText = parts.length > 0 ? ` (${parts.join(', ')})` : '';
   return (
     `Please address the UI review feedback for round ${round}${countsText}: ` +
     `read \`${feedbackMdPath}\` (machine-readable copy: \`${feedbackJsonPath}\`) ` +
     `and the screenshots under \`.dev-review/rounds/round-${round}/\`, make the requested changes, ` +
-    `then run \`pnpm review ready "<summary of your changes>"\` to checkpoint the round for re-review.`
+    `then run \`pnpm review ready "<summary of your changes>"\` to checkpoint the round for re-review. ` +
+    `UI/frontend only: do not implement backend (apps/server/) changes yet — use mock/placeholder data until the developer approves the UI.`
   );
 }
 
@@ -859,6 +939,7 @@ export function submitFeedback(repoRoot, payload = {}) {
   const edits = Array.isArray(source.edits) ? source.edits : [];
   const deletes = Array.isArray(source.deletes) ? source.deletes : [];
   const pins = Array.isArray(source.pins) ? source.pins : [];
+  const additions = Array.isArray(source.additions) ? source.additions : [];
   const feedback = {
     round: roundNum,
     branch: gitInfo.branch,
@@ -868,6 +949,7 @@ export function submitFeedback(repoRoot, payload = {}) {
     edits,
     deletes,
     pins,
+    additions,
     screenshots: savedScreenshots,
   };
 
@@ -877,6 +959,23 @@ export function submitFeedback(repoRoot, payload = {}) {
   writeTextAtomic(path.join(dirPath, 'feedback.md'), buildFeedbackMarkdown(feedback));
 
   const existing = rounds.find((record) => record.round === roundNum);
+  const existingScreenshots = Array.isArray(existing?.screenshots) ? existing.screenshots : [];
+  const mergedScreenshots =
+    savedScreenshots.length === 0
+      ? [...existingScreenshots]
+      : [
+          ...existingScreenshots,
+          ...savedScreenshots.filter(
+            (shot) =>
+              !existingScreenshots.some(
+                (entry) =>
+                  entry.route === shot.route &&
+                  entry.theme === shot.theme &&
+                  entry.beforePath === shot.beforePath &&
+                  entry.annotatedPath === shot.annotatedPath,
+              ),
+          ),
+        ];
   let record;
   if (existing) {
     record = {
@@ -884,7 +983,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       status: 'changes_requested',
       feedbackJsonPath,
       feedbackMdPath,
-      screenshots: savedScreenshots,
+      screenshots: mergedScreenshots,
     };
   } else {
     const previous = [...rounds].sort((a, b) => b.round - a.round)[0];
@@ -904,7 +1003,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       prSummaryPath: null,
       approvedAt: null,
       revertedFromRound: null,
-      screenshots: savedScreenshots,
+      screenshots: mergedScreenshots,
     };
   }
   const nextRounds = [...rounds.filter((entry) => entry.round !== roundNum), record].sort(
@@ -933,6 +1032,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       edits: edits.length,
       deletes: deletes.length,
       pins: pins.length,
+      additions: additions.length,
       screenshots: savedScreenshots.length,
     },
   });
@@ -945,6 +1045,121 @@ export function submitFeedback(repoRoot, payload = {}) {
     screenshots: savedScreenshots,
     agentPrompt,
   };
+}
+
+/**
+ * Saves one PNG snapshot for a round (or the `v0` baseline) and upserts
+ * it into that round's `screenshots` in `rounds.json`. The file lands at
+ * `rounds/round-<n>/snapshot-<slug>-<theme>.png` so routes/themes never
+ * collide; re-saving the same route+theme overwrites it and replaces
+ * the earlier snapshot entry. Throws a 400-style Error on a bad PNG.
+ */
+export function recordRoundSnapshot(
+  repoRoot,
+  { round, route, theme, dataUrl, isBaseline = false, summary } = {},
+) {
+  const bytes = decodePngDataUrl(dataUrl);
+  if (!bytes) {
+    const error = new Error('Invalid PNG data URL.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const state = readState(repoRoot);
+  const rounds = readRounds(repoRoot);
+  const gitInfo = getGitInfo(repoRoot);
+  const viewport = readViewport(repoRoot);
+  const resolvedRoute = typeof route === 'string' && route !== '' ? route : viewport.route;
+  const resolvedTheme =
+    theme === 'dark' || theme === 'light' ? theme : viewport.theme === 'dark' ? 'dark' : 'light';
+
+  let roundNum;
+  if (isBaseline === true || round === 0) {
+    roundNum = 0;
+  } else {
+    roundNum = resolveRoundNumber(round, state.round > 0 ? state.round : 0);
+  }
+
+  ensureReviewDir(repoRoot);
+  const dirPath = roundDir(repoRoot, roundNum);
+  mkdirSync(dirPath, { recursive: true });
+  const slug = slugifyRoute(resolvedRoute);
+  const filePath = path.join(dirPath, `snapshot-${slug}-${resolvedTheme}.png`);
+  writeFileSync(filePath, bytes);
+  const relPath = toRepoPosixPath(repoRoot, filePath);
+  const shotRecord = {
+    route: resolvedRoute,
+    theme: resolvedTheme,
+    beforePath: relPath,
+    annotatedPath: null,
+  };
+
+  const upsert = (existingShots) => {
+    const shots = Array.isArray(existingShots) ? [...existingShots] : [];
+    const index = shots.findIndex(
+      (entry) =>
+        entry.route === resolvedRoute &&
+        entry.theme === resolvedTheme &&
+        (entry.annotatedPath === null || entry.annotatedPath === undefined),
+    );
+    if (index >= 0) {
+      shots[index] = shotRecord;
+    } else {
+      shots.push(shotRecord);
+    }
+    return shots;
+  };
+
+  const existing = rounds.find((record) => record.round === roundNum);
+  let record;
+  if (roundNum === 0) {
+    record = existing
+      ? { ...existing, screenshots: upsert(existing.screenshots) }
+      : {
+          round: 0,
+          createdAt: nowIso(),
+          agent: state.agent,
+          summary: summary || 'Baseline (before AI changes)',
+          branch: gitInfo.branch,
+          commitSha: gitInfo.headSha,
+          parentSha: null,
+          diffStat: '',
+          filesChanged: [],
+          status: 'baseline',
+          feedbackJsonPath: null,
+          feedbackMdPath: null,
+          prSummaryPath: null,
+          approvedAt: null,
+          revertedFromRound: null,
+          screenshots: [shotRecord],
+        };
+  } else if (existing) {
+    record = { ...existing, screenshots: upsert(existing.screenshots) };
+  } else {
+    record = {
+      round: roundNum,
+      createdAt: nowIso(),
+      agent: state.agent,
+      summary: summary || state.summary || '',
+      branch: gitInfo.branch,
+      commitSha: gitInfo.headSha,
+      parentSha: null,
+      diffStat: '',
+      filesChanged: [],
+      status: state.status === 'approved' ? 'approved' : 'ready',
+      feedbackJsonPath: null,
+      feedbackMdPath: null,
+      prSummaryPath: null,
+      approvedAt: null,
+      revertedFromRound: null,
+      screenshots: [shotRecord],
+    };
+  }
+
+  const nextRounds = [...rounds.filter((entry) => entry.round !== roundNum), record].sort(
+    (a, b) => a.round - b.round,
+  );
+  writeRounds(repoRoot, nextRounds);
+  return { round: roundNum, screenshot: shotRecord, rounds: nextRounds };
 }
 
 /**
@@ -985,7 +1200,7 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
     (a, b) => a.round - b.round,
   );
 
-  const completed = nextRounds.filter((entry) => entry.round <= target);
+  const completed = nextRounds.filter((entry) => entry.round >= 1 && entry.round <= target);
   const filesChanged = [];
   for (const entry of completed) {
     for (const file of entry.filesChanged) {
@@ -994,6 +1209,8 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
   }
   const approvedCommitSha = record.commitSha || gitInfo.headSha || 'unknown';
   const branch = record.branch || gitInfo.branch || 'unknown';
+  const message =
+    'UI approved! You may now implement the backend/wiring (apps/server/, API/DB) so the approved UI works end-to-end, then run `pnpm check` and `pnpm e2e`.';
 
   const lines = [
     `# Review round ${target} approved`,
@@ -1012,6 +1229,10 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
     '## Developer note',
     '',
     note || '_(none)_',
+    '',
+    '## Next steps (backend)',
+    '',
+    message,
     '',
   ];
   const prSummary = lines.join('\n');
@@ -1041,7 +1262,7 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
   writeState(repoRoot, nextState);
   writeJsonAtomic(path.join(getReviewDir(repoRoot), 'draft.json'), emptyDraft(target + 1));
 
-  return { round: target, state: nextState, prSummaryPath, prSummary };
+  return { round: target, state: nextState, prSummaryPath, prSummary, message };
 }
 
 /** Removes now-empty parent directories after a file deletion (best effort). */

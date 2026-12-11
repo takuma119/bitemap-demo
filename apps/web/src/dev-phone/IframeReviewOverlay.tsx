@@ -4,14 +4,18 @@
  * it is click-through except for pin badges; in `edit` mode it captures the
  * pointer, identifies the element under it via `elementsFromPoint` (logical
  * coords = client offset divided by the current Fit/100% scale), and offers
- * drag move/resize with an 8px Shift snap; in `pin` mode a click drops a
- * numbered category pin with an inline popover. Current-route edits/deletes
- * are previewed in the iframe DOM and cleaned up on exit/unmount.
+ * drag-move/resize with the 8 handles (8px Shift snap) plus Remove/Restore
+ * for existing DOM elements; in `add`
+ * mode a drag stamps a basic wireframe shape that can be moved, resized,
+ * labelled and deleted; in `pin` mode a click drops a numbered category pin
+ * with an inline popover. Current-route edits/deletes are previewed in the
+ * iframe DOM and cleaned up on exit/unmount.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react';
 
 import {
+  additionBadgeText,
   applyDeletePreview,
   applyEditPreview,
   clearAllPreviews,
@@ -22,6 +26,8 @@ import {
   snapValue,
 } from './elementInspector';
 import type {
+  AddedShape,
+  BasicShapeKind,
   DeleteMark,
   ElementIdentity,
   LayoutEdit,
@@ -44,6 +50,9 @@ export interface IframeReviewOverlayProps {
   theme: ReviewTheme;
   edits: LayoutEdit[];
   deletes: DeleteMark[];
+  additions: AddedShape[];
+  /** Shape stamped by `add` mode drags/clicks (the subbar picker). */
+  additionShapeKind: BasicShapeKind;
   pins: ReviewPin[];
   selected: ReviewSelection;
   onSelect: (selection: ReviewSelection) => void;
@@ -52,6 +61,9 @@ export interface IframeReviewOverlayProps {
   onRemoveEdit: (id: string) => void;
   onAddDelete: (del: DeleteMark) => void;
   onRemoveDelete: (id: string) => void;
+  onAddAddition: (shape: AddedShape) => void;
+  onUpdateAddition: (shape: AddedShape) => void;
+  onRemoveAddition: (id: string) => void;
   onAddPin: (pin: ReviewPin) => void;
   onUpdatePin: (pin: ReviewPin) => void;
   onRemovePin: (id: string) => void;
@@ -105,6 +117,41 @@ interface DragState extends Deltas {
   moved: boolean;
   cleanup: () => void;
 }
+
+interface AdditionSelectionState {
+  id: string;
+  shape: BasicShapeKind;
+  rect: Rect;
+  label: string;
+}
+
+interface AdditionDragState {
+  id: string;
+  kind: 'move' | 'resize';
+  handle: HandleDir | null;
+  startX: number;
+  startY: number;
+  startRect: Rect;
+  moved: boolean;
+  cleanup: () => void;
+}
+
+interface DrawState {
+  startX: number;
+  startY: number;
+  shape: BasicShapeKind;
+  cleanup: () => void;
+}
+
+/** Default stamp size for a click (no drag) per shape kind. */
+const DEFAULT_SHAPE_SIZES: Record<BasicShapeKind, { width: number; height: number }> = {
+  box: { width: 160, height: 80 },
+  pill: { width: 120, height: 36 },
+  circle: { width: 48, height: 48 },
+  text: { width: 160, height: 24 },
+};
+const MIN_SHAPE_SIZE = 8;
+const DRAW_STAMP_THRESHOLD = 8;
 
 let idCounter = 0;
 
@@ -166,6 +213,48 @@ function buildEdit(args: {
   };
 }
 
+/** Clamps a rect inside the 402×874 screen (keeping its size). */
+function clampRectInside(rect: Rect): Rect {
+  const width = Math.min(rect.width, SCREEN_W);
+  const height = Math.min(rect.height, SCREEN_H);
+  return {
+    x: round1(Math.min(Math.max(0, rect.x), SCREEN_W - width)),
+    y: round1(Math.min(Math.max(0, rect.y), SCREEN_H - height)),
+    width: round1(width),
+    height: round1(height),
+  };
+}
+
+/** Rect spanned by two logical points, clamped inside the screen. */
+function rectFromPoints(ax: number, ay: number, bx: number, by: number): Rect {
+  return clampRectInside({
+    x: Math.min(ax, bx),
+    y: Math.min(ay, by),
+    width: Math.abs(bx - ax),
+    height: Math.abs(by - ay),
+  });
+}
+
+/** Default-size rect centred on a point, clamped inside the screen. */
+function stampRectAt(shape: BasicShapeKind, point: { x: number; y: number }): Rect {
+  const size = DEFAULT_SHAPE_SIZES[shape];
+  return clampRectInside({
+    x: point.x - size.width / 2,
+    y: point.y - size.height / 2,
+    width: size.width,
+    height: size.height,
+  });
+}
+
+function pointInRect(point: { x: number; y: number }, rect: Rect, pad = 0): boolean {
+  return (
+    point.x >= rect.x - pad &&
+    point.x <= rect.x + rect.width + pad &&
+    point.y >= rect.y - pad &&
+    point.y <= rect.y + rect.height + pad
+  );
+}
+
 /** Hover label: `<ComponentName> .bm-card · 340×96`. */
 function hoverLabel(identity: ElementIdentity, rect: Rect): string {
   const name = identity.componentName ?? identity.tagName;
@@ -185,6 +274,8 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     theme,
     edits,
     deletes,
+    additions,
+    additionShapeKind,
     pins,
     selected,
     onSelect,
@@ -193,6 +284,9 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     onRemoveEdit,
     onAddDelete,
     onRemoveDelete,
+    onAddAddition,
+    onUpdateAddition,
+    onRemoveAddition,
     onAddPin,
     onUpdatePin,
     onRemovePin,
@@ -203,8 +297,16 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const selectionRef = useRef<SelectionState | null>(null);
+  const additionDragRef = useRef<AdditionDragState | null>(null);
+  const drawRef = useRef<DrawState | null>(null);
+  const additionSelRef = useRef<AdditionSelectionState | null>(null);
+  const additionsRef = useRef<AddedShape[]>(additions);
+  const prevDeletesRef = useRef<DeleteMark[]>(deletes);
 
   const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [additionSel, setAdditionSel] = useState<AdditionSelectionState | null>(null);
+  const [additionLabel, setAdditionLabel] = useState('');
+  const [drawingRect, setDrawingRect] = useState<Rect | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
   const [popoverPinId, setPopoverPinId] = useState<string | null>(null);
   const [popoverComment, setPopoverComment] = useState('');
@@ -217,6 +319,8 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
 
   useEffect(() => {
     selectionRef.current = selection;
+    additionSelRef.current = additionSel;
+    additionsRef.current = additions;
   });
 
   /** Same-origin iframe document, or null while cross-origin/navigating. */
@@ -289,6 +393,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
               dh: 0,
             };
       setSelection(next);
+      setAdditionSel(null);
       if (existing !== undefined) onSelect({ kind: 'edit', id: existing.id });
       else onSelect(null);
       return next;
@@ -296,7 +401,35 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     [getDoc, edits, routePath, onSelect],
   );
 
-  /** Toggles the delete mark for the current selection. */
+  /** Clears every local selection (element + added shape) and the shared one. */
+  const clearSelections = useCallback((): void => {
+    setSelection(null);
+    setAdditionSel(null);
+    setHover(null);
+    onSelect(null);
+  }, [onSelect]);
+
+  /**
+   * Removes the selection's edit AND clears the selection box (local state
+   * plus the shared selection), so Reset never leaves a ghost box behind.
+   */
+  const resetSelectionEdit = useCallback((): void => {
+    const sel = selectionRef.current;
+    if (sel !== null && sel.editId !== null) onRemoveEdit(sel.editId);
+    clearSelections();
+  }, [clearSelections, onRemoveEdit]);
+
+  /**
+   * Toggles the delete mark for the current element selection (mini-bar
+   * Remove/Restore and Delete/Backspace). Removing hides the element
+   * completely in the iframe, so it records `sel.base` (the true original
+   * position on the clean `before` screenshot, where the annotated REMOVE
+   * box is drawn) and immediately clears every selection state — there is
+   * no box left to show on a hidden element. Restoring drops the mark and
+   * clears the selection too. The preview effect re-applies previews from
+   * `deletes`, so dropping the mark restores the element's inline styles
+   * via `clearAllPreviews`/`applyDeletePreview` too.
+   */
   const toggleDeleteForSelection = useCallback((): void => {
     const sel = selectionRef.current;
     if (sel === null) return;
@@ -305,7 +438,10 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     );
     if (existing !== undefined) {
       onRemoveDelete(existing.id);
-      if (selected?.kind === 'delete' && selected.id === existing.id) onSelect(null);
+      setSelection(null);
+      setAdditionSel(null);
+      setHover(null);
+      onSelect(null);
       return;
     }
     const id = newId('delete');
@@ -314,20 +450,219 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       route: routePath,
       theme,
       target: sel.identity,
-      rect: effectiveRect(sel),
+      rect: sel.base,
     };
     onAddDelete(del);
-    onSelect({ kind: 'delete', id });
-  }, [deletes, routePath, theme, selected, onAddDelete, onRemoveDelete, onSelect]);
+    setSelection(null);
+    setAdditionSel(null);
+    setHover(null);
+    onSelect(null);
+  }, [deletes, routePath, theme, onAddDelete, onRemoveDelete, onSelect]);
 
-  /** Removes the selection's edit (mini-bar Reset / drawer parity). */
-  const resetSelectionEdit = useCallback((): void => {
-    const sel = selectionRef.current;
+  /** Selects a placed addition (add/edit modes) and seeds its label input. */
+  const selectAddition = useCallback(
+    (shape: AddedShape): AdditionSelectionState => {
+      const next: AdditionSelectionState = {
+        id: shape.id,
+        shape: shape.shape,
+        rect: shape.rect,
+        label: shape.label,
+      };
+      setAdditionSel(next);
+      setSelection(null);
+      setAdditionLabel(shape.label);
+      onSelect({ kind: 'addition', id: shape.id });
+      return next;
+    },
+    [onSelect],
+  );
+
+  /** Deletes the selected added shape and clears the selection. */
+  const deleteSelectedAddition = useCallback((): void => {
+    const sel = additionSelRef.current;
     if (sel === null) return;
-    if (sel.editId !== null) onRemoveEdit(sel.editId);
-    setSelection({ ...sel, editId: null, dx: 0, dy: 0, dw: 0, dh: 0 });
-    if (selected?.kind === 'edit') onSelect(null);
-  }, [selected, onRemoveEdit, onSelect]);
+    onRemoveAddition(sel.id);
+    setAdditionSel(null);
+    onSelect(null);
+  }, [onRemoveAddition, onSelect]);
+
+  /** Commits the addition popover label when it changed. */
+  const commitAdditionLabel = useCallback((): void => {
+    const sel = additionSelRef.current;
+    if (sel === null) return;
+    const latest = additionsRef.current.find((a) => a.id === sel.id);
+    if (latest === undefined || latest.label === additionLabel) return;
+    onUpdateAddition({ ...latest, label: additionLabel });
+  }, [additionLabel, onUpdateAddition]);
+
+  /** Commits edited addition rects against the latest draft shape. */
+  const commitAdditionRect = useCallback(
+    (id: string, rect: Rect): void => {
+      const latest = additionsRef.current.find((a) => a.id === id);
+      if (latest === undefined) return;
+      onUpdateAddition({ ...latest, rect });
+    },
+    [onUpdateAddition],
+  );
+
+  /** Starts a move/resize drag on the selected addition; commits on pointer-up. */
+  const startAdditionDrag = useCallback(
+    (
+      kind: 'move' | 'resize',
+      handle: HandleDir | null,
+      startPoint: { x: number; y: number },
+      sel: AdditionSelectionState,
+    ): void => {
+      const drag: AdditionDragState = {
+        id: sel.id,
+        kind,
+        handle,
+        startX: startPoint.x,
+        startY: startPoint.y,
+        startRect: sel.rect,
+        moved: false,
+        cleanup: () => undefined,
+      };
+      const onMove = (event: PointerEvent): void => {
+        const point = toLogical(event.clientX, event.clientY);
+        if (point === null) return;
+        let ddx = point.x - drag.startX;
+        let ddy = point.y - drag.startY;
+        if (event.shiftKey) {
+          ddx = snapValue(ddx);
+          ddy = snapValue(ddy);
+        }
+        const start = drag.startRect;
+        let rect: Rect = start;
+        if (drag.kind === 'move') {
+          rect = {
+            ...start,
+            x: start.x + ddx,
+            y: start.y + ddy,
+          };
+        } else if (drag.handle !== null) {
+          let { x, y, width, height } = start;
+          if (drag.handle.includes('e')) width += ddx;
+          if (drag.handle.includes('w')) {
+            width -= ddx;
+            x += ddx;
+          }
+          if (drag.handle.includes('s')) height += ddy;
+          if (drag.handle.includes('n')) {
+            height -= ddy;
+            y += ddy;
+          }
+          if (width < MIN_SHAPE_SIZE) {
+            if (drag.handle.includes('w')) x -= MIN_SHAPE_SIZE - width;
+            width = MIN_SHAPE_SIZE;
+          }
+          if (height < MIN_SHAPE_SIZE) {
+            if (drag.handle.includes('n')) y -= MIN_SHAPE_SIZE - height;
+            height = MIN_SHAPE_SIZE;
+          }
+          rect = { x, y, width, height };
+        }
+        rect = clampRectInside({
+          x: round1(rect.x),
+          y: round1(rect.y),
+          width: round1(rect.width),
+          height: round1(rect.height),
+        });
+        if (
+          rect.x !== drag.startRect.x ||
+          rect.y !== drag.startRect.y ||
+          rect.width !== drag.startRect.width ||
+          rect.height !== drag.startRect.height
+        ) {
+          const current = additionSelRef.current;
+          drag.moved =
+            current === null ||
+            rect.x !== current.rect.x ||
+            rect.y !== current.rect.y ||
+            rect.width !== current.rect.width ||
+            rect.height !== current.rect.height;
+        }
+        setAdditionSel((prev) => (prev !== null && prev.id === drag.id ? { ...prev, rect } : prev));
+      };
+      const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        additionDragRef.current = null;
+        if (!drag.moved) return;
+        const current = additionSelRef.current;
+        if (current === null || current.id !== drag.id) return;
+        commitAdditionRect(current.id, current.rect);
+      };
+      drag.cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      additionDragRef.current = drag;
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [toLogical, commitAdditionRect],
+  );
+
+  /** Draws a new shape in `add` mode: drag previews, click stamps a default. */
+  const startShapeDraw = useCallback(
+    (startPoint: { x: number; y: number }): void => {
+      const draw: DrawState = {
+        startX: startPoint.x,
+        startY: startPoint.y,
+        shape: additionShapeKind,
+        cleanup: () => undefined,
+      };
+      const onMove = (event: PointerEvent): void => {
+        const point = toLogical(event.clientX, event.clientY);
+        if (point === null) return;
+        const endX = event.shiftKey ? snapValue(point.x) : point.x;
+        const endY = event.shiftKey ? snapValue(point.y) : point.y;
+        const startX = event.shiftKey ? snapValue(draw.startX) : draw.startX;
+        const startY = event.shiftKey ? snapValue(draw.startY) : draw.startY;
+        setDrawingRect(rectFromPoints(startX, startY, endX, endY));
+      };
+      const onUp = (event: PointerEvent): void => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        drawRef.current = null;
+        const point = toLogical(event.clientX, event.clientY);
+        const endX =
+          event.shiftKey && point !== null ? snapValue(point.x) : (point?.x ?? draw.startX);
+        const endY =
+          event.shiftKey && point !== null ? snapValue(point.y) : (point?.y ?? draw.startY);
+        const startX = event.shiftKey ? snapValue(draw.startX) : draw.startX;
+        const startY = event.shiftKey ? snapValue(draw.startY) : draw.startY;
+        const dragged = rectFromPoints(startX, startY, endX, endY);
+        const isClick =
+          Math.abs(endX - startX) < DRAW_STAMP_THRESHOLD &&
+          Math.abs(endY - startY) < DRAW_STAMP_THRESHOLD;
+        const rect = isClick
+          ? stampRectAt(draw.shape, { x: draw.startX, y: draw.startY })
+          : dragged;
+        setDrawingRect(null);
+        const shape: AddedShape = {
+          id: newId('add'),
+          route: routePath,
+          theme,
+          shape: draw.shape,
+          rect,
+          label: '',
+        };
+        onAddAddition(shape);
+        selectAddition(shape);
+      };
+      draw.cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      drawRef.current = draw;
+      setDrawingRect(rectFromPoints(startPoint.x, startPoint.y, startPoint.x, startPoint.y));
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [toLogical, additionShapeKind, routePath, theme, onAddAddition, selectAddition],
+  );
 
   /** Starts a move/resize drag; commits exactly once on pointer-up. */
   const startDrag = useCallback(
@@ -386,6 +721,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
             dy += ddy;
           }
         }
+        // Keep the resized element at least 8px in each dimension.
         dw = Math.max(8 - drag.base.width, dw);
         dh = Math.max(8 - drag.base.height, dh);
         const next: Deltas = { dx: round1(dx), dy: round1(dy), dw: round1(dw), dh: round1(dh) };
@@ -480,19 +816,37 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     [getDoc, elementAt, pins, routePath, theme, onAddPin, onSelect],
   );
 
-  /** Capture-layer hover (edit/pin): outline the promoted target. */
+  /** Topmost placed addition at a logical point on this route, if any. */
+  const additionAt = useCallback(
+    (point: { x: number; y: number }): AddedShape | null => {
+      const routeAdditions = additions.filter((a) => a.route === routePath);
+      for (let i = routeAdditions.length - 1; i >= 0; i -= 1) {
+        const candidate = routeAdditions[i];
+        if (candidate !== undefined && pointInRect(point, candidate.rect)) return candidate;
+      }
+      return null;
+    },
+    [additions, routePath],
+  );
+
+  /** Capture-layer hover (edit): outline the promoted target. */
   const onCapturePointerMove = (event: ReactPointerEvent): void => {
-    if (dragRef.current !== null) return;
+    if (dragRef.current !== null || additionDragRef.current !== null || drawRef.current !== null) {
+      return;
+    }
     const point = toLogical(event.clientX, event.clientY);
     if (point === null) return;
-    if (selection !== null && mode === 'edit') {
+    if (mode !== 'edit') {
+      setHover(null);
+      return;
+    }
+    if (additionAt(point) !== null) {
+      setHover(null);
+      return;
+    }
+    if (selection !== null) {
       const eff = effectiveRect(selection);
-      if (
-        point.x >= eff.x - 2 &&
-        point.x <= eff.x + eff.width + 2 &&
-        point.y >= eff.y - 2 &&
-        point.y <= eff.y + eff.height + 2
-      ) {
+      if (pointInRect(point, eff, 2)) {
         setHover(null);
         return;
       }
@@ -507,7 +861,11 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     setHover({ identity: inspectElement(promoted), rect: getViewportRect(promoted) });
   };
 
-  /** Capture-layer press: pin drop (pin mode) or select + move-drag (edit). */
+  /**
+   * Capture-layer press: pin drop (pin), shape select/move or draw (add),
+   * shape select/move or element select/move-drag (edit). Clicking empty
+   * background in edit mode deselects cleanly.
+   */
   const onCapturePointerDown = (event: ReactPointerEvent): void => {
     if (event.button !== 0) return;
     const point = toLogical(event.clientX, event.clientY);
@@ -516,25 +874,50 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       dropPinAt(point);
       return;
     }
-    if (mode !== 'edit') return;
+    if (mode !== 'edit' && mode !== 'add') return;
+    const hitShape = additionAt(point);
+    if (hitShape !== null) {
+      const sel =
+        additionSel !== null && additionSel.id === hitShape.id
+          ? additionSel
+          : selectAddition(hitShape);
+      startAdditionDrag('move', null, point, sel);
+      return;
+    }
+    if (mode === 'add') {
+      startShapeDraw(point);
+      return;
+    }
     let sel = selection;
     const eff = sel !== null ? effectiveRect(sel) : null;
-    const inside =
-      eff !== null &&
-      point.x >= eff.x - 2 &&
-      point.x <= eff.x + eff.width + 2 &&
-      point.y >= eff.y - 2 &&
-      point.y <= eff.y + eff.height + 2;
+    const inside = eff !== null && pointInRect(point, eff, 2);
     if (!inside) {
+      // Deleted elements are hidden (`display: none`), so there is no
+      // outline to click: restore them from the drawer list or Undo.
       const hit = elementAt(point.x, point.y);
-      if (hit === null) return;
+      const doc = getDoc();
+      if (hit === null || doc === null || hit === doc.body || hit === doc.documentElement) {
+        clearSelections();
+        return;
+      }
       sel = selectElement(hit, true);
     }
     if (sel === null) return;
     startDrag('move', null, point, sel);
   };
 
-  /** Resize-handle press: starts a resize drag with that handle direction. */
+  /** Addition resize-handle press: starts a resize drag with that handle. */
+  const onAdditionHandlePointerDown =
+    (handle: HandleDir) =>
+    (event: ReactPointerEvent): void => {
+      event.stopPropagation();
+      if (event.button !== 0 || additionSel === null) return;
+      const point = toLogical(event.clientX, event.clientY);
+      if (point === null) return;
+      startAdditionDrag('resize', handle, point, additionSel);
+    };
+
+  /** Existing-element resize-handle press: starts a resize drag. */
   const onHandlePointerDown =
     (handle: HandleDir) =>
     (event: ReactPointerEvent): void => {
@@ -608,6 +991,8 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
   if (prevRoutePath !== routePath) {
     setPrevRoutePath(routePath);
     setSelection(null);
+    setAdditionSel(null);
+    setDrawingRect(null);
     setHover(null);
     setPopoverPinId(null);
   }
@@ -620,6 +1005,31 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
   const selectedKey = selected !== null ? `${selected.kind}:${selected.id}` : '';
   if (selectedKey !== prevSelectedKey) {
     setPrevSelectedKey(selectedKey);
+    // Stuck-box fix: when the shared selection clears (drawer remove,
+    // Reset All, ...), drop the matching local selection too — unless the
+    // overlay just replaced it with a fresh unsaved element selection.
+    if (selected === null && prevSelectedKey !== '') {
+      const separator = prevSelectedKey.indexOf(':');
+      const prevKind = prevSelectedKey.slice(0, separator);
+      const prevId = prevSelectedKey.slice(separator + 1);
+      if (prevKind === 'edit' && selection !== null && selection.editId === prevId) {
+        setSelection(null);
+      }
+      if (prevKind === 'delete' && selection !== null) {
+        // Stuck-box fix: a cleared delete selection (Restore in the mini-bar
+        // or drawer, Reset All) must drop the local box. When the mark still
+        // exists, only clear if the box is still on that mark's element (a
+        // fresh selection elsewhere must survive); when the mark is gone,
+        // the box was showing the restored element, so always clear it.
+        const prevDel = deletes.find((del) => del.id === prevId);
+        if (prevDel === undefined || prevDel.target.selector === selection.identity.selector) {
+          setSelection(null);
+        }
+      }
+      if (prevKind === 'addition' && additionSel !== null && additionSel.id === prevId) {
+        setAdditionSel(null);
+      }
+    }
     if (selected?.kind === 'pin' && mode === 'pin') setPopoverPinId(selected.id);
   }
   if (popoverPinId !== prevPopoverId) {
@@ -627,50 +1037,51 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     setPopoverComment(popoverPin?.comment ?? '');
   }
 
-  // Drawer-driven selection for edits/deletes resolves against the iframe
-  // DOM, which settles after paint/route render: resolve in rAF with one
-  // delayed retry (mirrors the preview effect's second pass).
+  // Drawer-driven selection for edits resolves against the iframe DOM,
+  // which settles after paint/route render: resolve in rAF with one
+  // delayed retry (mirrors the preview effect's second pass). Deletes
+  // never resolve to a local box: the element is hidden, and restores
+  // happen from the drawer list or Undo.
   useEffect(() => {
-    if (selected === null || selected.kind === 'pin') return undefined;
+    if (selected === null || selected.kind === 'pin' || selected.kind === 'delete') {
+      return undefined;
+    }
     let cancelled = false;
     let found = false;
     const resolveSelection = (): void => {
       if (cancelled || found) return;
-      const doc = getDoc();
-      if (doc === null) return;
-      if (selected.kind === 'edit') {
-        const edit = edits.find((e) => e.id === selected.id);
-        if (edit === undefined || edit.route !== routePath) return;
-        const targetEl = findElementByIdentity(doc, edit.target);
-        if (targetEl === null) return;
+      if (selected.kind === 'addition') {
+        const addition = additions.find((a) => a.id === selected.id);
+        if (addition === undefined || addition.route !== routePath) return;
         found = true;
-        setSelection({
-          el: targetEl,
-          identity: edit.target,
-          base: edit.before,
-          editId: edit.id,
-          dx: edit.dx,
-          dy: edit.dy,
-          dw: edit.dw,
-          dh: edit.dh,
+        setAdditionSel({
+          id: addition.id,
+          shape: addition.shape,
+          rect: addition.rect,
+          label: addition.label,
         });
+        setAdditionLabel(addition.label);
+        setSelection(null);
         return;
       }
-      const del = deletes.find((d) => d.id === selected.id);
-      if (del === undefined || del.route !== routePath) return;
-      const targetEl = findElementByIdentity(doc, del.target);
+      const doc = getDoc();
+      if (doc === null) return;
+      const edit = edits.find((e) => e.id === selected.id);
+      if (edit === undefined || edit.route !== routePath) return;
+      const targetEl = findElementByIdentity(doc, edit.target);
       if (targetEl === null) return;
       found = true;
       setSelection({
         el: targetEl,
-        identity: del.target,
-        base: del.rect,
-        editId: null,
-        dx: 0,
-        dy: 0,
-        dw: 0,
-        dh: 0,
+        identity: edit.target,
+        base: edit.before,
+        editId: edit.id,
+        dx: edit.dx,
+        dy: edit.dy,
+        dw: edit.dw,
+        dh: edit.dh,
       });
+      setAdditionSel(null);
     };
     const raf = window.requestAnimationFrame(resolveSelection);
     const retry = window.setTimeout(resolveSelection, 120);
@@ -679,7 +1090,22 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       window.cancelAnimationFrame(raf);
       window.clearTimeout(retry);
     };
-  }, [selected, edits, deletes, routePath, docNonce, getDoc]);
+  }, [selected, edits, additions, routePath, docNonce, getDoc]);
+
+  // Stuck-box fix (drawer path): when a delete mark disappears without the
+  // shared selection pointing at it (e.g. Restore clicked in the drawer for
+  // an unselected mark), drop a local selection box still showing that
+  // element. The preview effect restores its inline styles from `deletes`.
+  useEffect(() => {
+    const prev = prevDeletesRef.current;
+    prevDeletesRef.current = deletes;
+    const removed = prev.filter((del) => !deletes.some((next) => next.id === del.id));
+    if (removed.length === 0) return;
+    const sel = selectionRef.current;
+    if (sel !== null && removed.some((del) => del.target.selector === sel.identity.selector)) {
+      setSelection(null);
+    }
+  }, [deletes]);
 
   // Keyboard shortcuts (window-level while active; ignored while typing).
   useEffect(() => {
@@ -712,9 +1138,15 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (key === 'u' || key === 'U') onModeChange('use');
       else if (key === 'e' || key === 'E') onModeChange('edit');
+      else if (key === 'a' || key === 'A') onModeChange('add');
       else if (key === 'p' || key === 'P') onModeChange('pin');
       else if (key === 'Delete' || key === 'Backspace') {
-        if (selectionRef.current !== null) {
+        // Added shapes delete outright; existing elements toggle their
+        // delete mark (Remove / Restore) instead.
+        if (additionSelRef.current !== null) {
+          event.preventDefault();
+          deleteSelectedAddition();
+        } else if (selectionRef.current !== null) {
           event.preventDefault();
           toggleDeleteForSelection();
         }
@@ -729,12 +1161,12 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           selectRelative('child');
         }
       } else if (key === 'Escape') {
-        if (popoverPinId !== null) setPopoverPinId(null);
-        else {
-          setSelection(null);
-          setHover(null);
-          onSelect(null);
-        }
+        if (drawRef.current !== null) {
+          drawRef.current.cleanup();
+          drawRef.current = null;
+          setDrawingRect(null);
+        } else if (popoverPinId !== null) setPopoverPinId(null);
+        else clearSelections();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -746,7 +1178,9 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     onUndo,
     onRedo,
     onSelect,
+    deleteSelectedAddition,
     toggleDeleteForSelection,
+    clearSelections,
     selectRelative,
   ]);
 
@@ -755,6 +1189,10 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     return () => {
       dragRef.current?.cleanup();
       dragRef.current = null;
+      additionDragRef.current?.cleanup();
+      additionDragRef.current = null;
+      drawRef.current?.cleanup();
+      drawRef.current = null;
       const doc = getDoc();
       if (doc !== null) clearAllPreviews(doc);
     };
@@ -763,7 +1201,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
   if (!reviewActive) return null;
 
   const routeEdits = edits.filter((edit) => edit.route === routePath);
-  const routeDeletes = deletes.filter((del) => del.route === routePath);
+  const routeAdditions = additions.filter((a) => a.route === routePath);
   const routePins = pins.filter((pin) => pin.route === routePath);
   const selEff = selection !== null ? effectiveRect(selection) : null;
   const selDeleted =
@@ -784,6 +1222,14 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
         : Math.max(8, selEff.y - 44)
       : 8;
   const actionsLeft = selEff !== null ? Math.min(Math.max(8, selEff.x), SCREEN_W - 268) : 8;
+  const additionPopLeft =
+    additionSel !== null ? Math.min(Math.max(8, additionSel.rect.x), SCREEN_W - 264) : 8;
+  const additionPopTop =
+    additionSel !== null
+      ? additionSel.rect.y + additionSel.rect.height + 44 <= SCREEN_H
+        ? additionSel.rect.y + additionSel.rect.height + 8
+        : Math.max(8, additionSel.rect.y - 88)
+      : 8;
   const popLeft =
     popoverPin !== null ? Math.min(Math.max(8, popoverPin.x - 110), SCREEN_W - 264) : 8;
   const popTop = popoverPin !== null ? Math.min(Math.max(8, popoverPin.y + 18), SCREEN_H - 196) : 8;
@@ -807,18 +1253,51 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           }}
         />
       ))}
-      {routeDeletes.map((del) => (
+      {routeAdditions.map((addition) => {
+        const liveRect =
+          additionSel !== null && additionSel.id === addition.id ? additionSel.rect : addition.rect;
+        const liveLabel =
+          additionSel !== null && additionSel.id === addition.id ? additionLabel : addition.label;
+        return (
+          <div
+            key={addition.id}
+            className={`bm-rev-added-shape is-${addition.shape}`}
+            data-addition-id={addition.id}
+            data-bm-rev-addition={addition.shape}
+            style={{
+              left: liveRect.x,
+              top: liveRect.y,
+              width: liveRect.width,
+              height: liveRect.height,
+            }}
+          >
+            <span className="bm-rev-added-badge">
+              {additionBadgeText({ ...addition, label: liveLabel })}
+            </span>
+            {addition.shape === 'text' ? (
+              <span className="bm-rev-added-text-bars" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            ) : null}
+            {liveLabel.trim() !== '' ? (
+              <span className="bm-rev-added-label">{liveLabel}</span>
+            ) : null}
+          </div>
+        );
+      })}
+      {drawingRect !== null ? (
         <div
-          key={del.id}
-          className="bm-rev-outline-delete"
+          className={`bm-rev-add-draw-preview is-${additionShapeKind}`}
           style={{
-            left: del.rect.x,
-            top: del.rect.y,
-            width: del.rect.width,
-            height: del.rect.height,
+            left: drawingRect.x,
+            top: drawingRect.y,
+            width: drawingRect.width,
+            height: drawingRect.height,
           }}
         />
-      ))}
+      ) : null}
 
       {mode !== 'use' ? (
         <div
@@ -876,6 +1355,52 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
         </>
       ) : null}
 
+      {additionSel !== null && (mode === 'edit' || mode === 'add') ? (
+        <>
+          <div
+            className="bm-rev-addition-selection"
+            style={{
+              left: additionSel.rect.x,
+              top: additionSel.rect.y,
+              width: additionSel.rect.width,
+              height: additionSel.rect.height,
+            }}
+          >
+            {HANDLES.map((handle) => (
+              <span
+                key={handle}
+                className={`bm-rev-handle is-${handle}`}
+                data-bm-rev-handle={handle}
+                onPointerDown={onAdditionHandlePointerDown(handle)}
+              />
+            ))}
+          </div>
+          <div
+            className="bm-rev-addition-popover"
+            style={{ left: additionPopLeft, top: additionPopTop }}
+          >
+            <input
+              type="text"
+              value={additionLabel}
+              placeholder="What should the AI design here?"
+              aria-label="Added shape purpose"
+              onChange={(event) => setAdditionLabel(event.target.value)}
+              onBlur={commitAdditionLabel}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitAdditionLabel();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            <button type="button" className="is-danger" onClick={deleteSelectedAddition}>
+              Delete
+            </button>
+          </div>
+        </>
+      ) : null}
+
       {routePins.map((pin) => (
         <button
           key={pin.id}
@@ -885,6 +1410,8 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           style={{ left: pin.x, top: pin.y }}
           aria-label={`Pin ${pin.number}: ${pin.category}`}
           onClick={() => {
+            setSelection(null);
+            setAdditionSel(null);
             onSelect({ kind: 'pin', id: pin.id });
             if (mode === 'pin') setPopoverPinId(pin.id);
           }}
