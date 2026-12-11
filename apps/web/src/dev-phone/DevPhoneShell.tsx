@@ -363,6 +363,8 @@ export function DevPhoneShell(): ReactElement {
   const [routeSynced, setRouteSynced] = useState(true);
   /** Rounds already asked to lazily build an interactive preview. */
   const requestedBuildRef = useRef<Set<number>>(new Set());
+  /** Last `ready` round seen, so a new ready round clears manual left picks. */
+  const prevReadyRoundRef = useRef<number>(0);
   /** Reactive mirror of `requestedBuildRef` for the building UI state. */
   const [requestedBuildRounds, setRequestedBuildRounds] = useState<ReadonlySet<number>>(
     () => new Set<number>(),
@@ -392,12 +394,16 @@ export function DevPhoneShell(): ReactElement {
     return [...filtered].sort((a, b) => a.round - b.round);
   }, [rounds, gitInfo.branch]);
 
+  const manualForRoute = manualLeftByRoute[routePath] ?? null;
+  const manualLeftExists =
+    manualForRoute !== null && sessionVersions.some((r) => r.round === manualForRoute);
   const pageVersions = sessionVersions.filter(
     (r) =>
       roundTouchesRoute(r, routePath) ||
       hasRouteShot(r, routePath) ||
       (capturing !== null && capturing.round === r.round && capturing.route === routePath) ||
-      (buildingPreview !== null && buildingPreview.round === r.round),
+      (buildingPreview !== null && buildingPreview.round === r.round) ||
+      (manualLeftExists && r.round === manualForRoute),
   );
   const visibleVersions = versionScope === 'page' ? pageVersions : sessionVersions;
   const compareActive = comparePref ?? (sessionVersions.length > 0 || capturing !== null);
@@ -407,7 +413,6 @@ export function DevPhoneShell(): ReactElement {
       : pageVersions.length === 1
         ? (pageVersions[0]?.round ?? null)
         : null;
-  const manualForRoute = manualLeftByRoute[routePath] ?? null;
   const leftRound =
     manualForRoute !== null && sessionVersions.some((r) => r.round === manualForRoute)
       ? manualForRoute
@@ -428,13 +433,17 @@ export function DevPhoneShell(): ReactElement {
    * changes reach the left phone by `postMessage` (no iframe reload).
    */
   const leftPreviewSrc = useMemo(
-    (): string | null =>
-      leftVersion !== null && leftVersion.hasPreviewBuild === true
-        ? `/__dev-review/preview/v${leftVersion.round}${routePath}?dev_phone=1&theme=${theme}`
-        : null,
+    (): string | null => {
+      if (leftVersion === null || leftVersion.hasPreviewBuild !== true) return null;
+      const sha = leftVersion.commitSha;
+      if (typeof sha === 'string' && /^[a-f0-9]{7,40}$/i.test(sha)) {
+        return `/__dev-review/preview/sha/${sha}${routePath}?dev_phone=1&theme=${theme}`;
+      }
+      return `/__dev-review/preview/v${leftVersion.round}${routePath}?dev_phone=1&theme=${theme}`;
+    },
     // Memoized per round on purpose: route/theme sync via postMessage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [leftVersion?.round, leftVersion?.hasPreviewBuild],
+    [leftVersion?.round, leftVersion?.commitSha, leftVersion?.hasPreviewBuild],
   );
 
   const scale =
@@ -862,6 +871,16 @@ export function DevPhoneShell(): ReactElement {
     }
   }, [theme]);
 
+  // New ready round: drop manual left picks so the left phone, Versions
+  // highlight, and left caption advance to the just-previous version.
+  useEffect(() => {
+    if (reviewState.status !== 'ready') return;
+    if (reviewState.round > prevReadyRoundRef.current) {
+      setManualLeftByRoute({});
+    }
+    prevReadyRoundRef.current = reviewState.round;
+  }, [reviewState.status, reviewState.round]);
+
   // Agent lock: while working, review exits cleanly (draft preserved).
   // Render-phase adjustment (React's documented prop→state sync pattern).
   const agentLocked = reviewState.locked || reviewState.status === 'working';
@@ -1201,7 +1220,7 @@ export function DevPhoneShell(): ReactElement {
       {leftIsInteractive && leftVersion !== null ? (
         <>
           <iframe
-            key={leftVersion.round}
+            key={leftVersion.commitSha ?? leftVersion.round}
             ref={leftIframeRef}
             className="bm-devphone-iframe"
             src={leftPreviewSrc ?? undefined}

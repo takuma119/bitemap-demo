@@ -8,7 +8,7 @@
  * `<repoRoot>/.dev-review/`. All logic lives in `dev-review-core.mjs`.
  * Execution is guarded to direct `node scripts/dev-review.mjs` runs.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -95,8 +95,34 @@ function parseArgs(argv) {
   return { positional, flags };
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Resolves as soon as anything under the review dir changes (feedback and
+ * approvals rewrite `state.json` there), or after `ms` at the latest. The
+ * timer fallback covers a missing review dir and filesystems where watch
+ * events are unreliable, so the wait loop still polls.
+ */
+async function waitForNextTick(root, ms) {
+  let watcher;
+  let timer;
+  try {
+    await new Promise((resolve) => {
+      const done = () => resolve(undefined);
+      try {
+        watcher = watch(getReviewDir(root), done);
+        watcher.on('error', done);
+      } catch {
+        // Review dir not created yet: the timer below still wakes the loop.
+      }
+      timer = setTimeout(done, ms);
+    });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    try {
+      watcher?.close();
+    } catch {
+      // Best effort: a watcher that already errored may throw on close.
+    }
+  }
 }
 
 function shortSha(sha) {
@@ -177,7 +203,7 @@ async function cmdWait(root, flags) {
         );
         return 2;
       }
-      await sleep(500);
+      await waitForNextTick(root, 250);
     }
   } finally {
     clearInterval(heartbeatTimer);

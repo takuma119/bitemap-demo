@@ -36,12 +36,14 @@ import { gzipSync } from 'node:zlib';
 import {
   approveRound,
   ensureCommitVersion,
+  getCommitPreviewDistDir,
   getGitInfo,
   getPreviewDistDir,
   getReviewDir,
   getRoundDiff,
   hasPreviewBuild,
   injectPreviewBootstrap,
+  isValidCommitSha,
   prunePreviewBuilds,
   readDraft,
   readListener,
@@ -312,6 +314,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
       const previewQueued = new Set();
       const previewFailedAt = new Map();
       let buildingPreviewNow = null;
+      let buildingPreviewKey = null;
       let activePreviewChild = null;
       const visitedRoutes = [];
       let serverClosed = false;
@@ -351,7 +354,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         state: readState(root),
         rounds: readRounds(root).map((record) => ({
           ...record,
-          hasPreviewBuild: hasPreviewBuild(root, record.round),
+          hasPreviewBuild: hasPreviewBuild(root, record.round, record.commitSha),
         })),
         draft: readDraft(root),
         git: getGitInfo(root),
@@ -491,16 +494,21 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
 
       /**
        * Builds the interactive preview bundle for one round into
-       * `getPreviewDistDir(root, roundNum)` under the
-       * `/__dev-review/preview/v<N>/` base path. Builds the working tree
+       * `getCommitPreviewDistDir(root, sha)` under the
+       * `/__dev-review/preview/sha/<sha>/` base path when a valid commit
+       * SHA is known (else `getPreviewDistDir(root, roundNum)` under
+       * `/__dev-review/preview/v<N>/`). Builds the working tree
        * directly when the round's commit is current HEAD; otherwise a
        * temporary detached worktree of that commit is built with the main
        * tree's `node_modules` symlinked in (never `pnpm install`).
        */
       const buildPreviewForRound = async (roundNum, commitSha) => {
-        const outDir = getPreviewDistDir(root, roundNum);
+        const sha = isValidCommitSha(commitSha) ? commitSha : null;
+        const outDir = sha ? getCommitPreviewDistDir(root, sha) : getPreviewDistDir(root, roundNum);
         const headSha = getGitInfo(root).headSha;
-        const baseArg = `/__dev-review/preview/v${roundNum}/`;
+        const baseArg = sha
+          ? `/__dev-review/preview/sha/${sha}/`
+          : `/__dev-review/preview/v${roundNum}/`;
         const localViteBin = path.join(root, 'apps', 'web', 'node_modules', '.bin', 'vite');
         const hasLocalVite = existsSync(localViteBin);
         const viteCommand = hasLocalVite ? localViteBin : 'npx';
@@ -513,7 +521,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           outDir,
           '--emptyOutDir',
         ];
-        if (commitSha === null || commitSha === undefined || commitSha === headSha) {
+        if (sha === null || sha === headSha) {
           await spawnPreviewBuild(viteCommand, buildArgs, path.join(root, 'apps', 'web'));
           return;
         }
@@ -564,20 +572,23 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         if (serverClosed || buildingPreviewNow) return;
         const job = previewQueue.shift();
         if (!job) return;
+        const jobKey = job.key ?? `round:${job.round}`;
         buildingPreviewNow = { round: job.round };
+        buildingPreviewKey = jobKey;
         broadcastStateIfChanged(true);
         void (async () => {
           try {
             await buildPreviewForRound(job.round, job.commitSha);
-            prunePreviewBuilds(root, 10);
+            prunePreviewBuilds(root, 50);
           } catch (error) {
-            previewFailedAt.set(job.round, Date.now());
+            previewFailedAt.set(jobKey, Date.now());
             logWarn(
               `preview build failed for round ${job.round}: ${error?.message ?? String(error)}`,
             );
           } finally {
             buildingPreviewNow = null;
-            previewQueued.delete(job.round);
+            buildingPreviewKey = null;
+            previewQueued.delete(jobKey);
             broadcastStateIfChanged(true);
             pumpPreviewQueue();
           }
@@ -585,23 +596,32 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
       };
 
       /**
-       * Queues a preview build for `roundNum`, deduplicated by round and
-       * subject to a 30s cooldown after a failure (unless `force`, used by
-       * the manual endpoint). Returns whether the job was queued.
+       * Queues a preview build for `roundNum`, deduplicated by commit SHA
+       * (falling back to the round when no valid SHA is known) and subject
+       * to a 30s cooldown after a failure (unless `force`, used by the
+       * manual endpoint). A valid SHA whose commit-keyed bundle already
+       * exists on disk skips the build entirely. Returns whether the job
+       * was queued.
        */
       const enqueuePreviewBuild = (roundNum, commitSha, { force = false } = {}) => {
         if (serverClosed) return false;
         if (!Number.isInteger(roundNum) || roundNum < 0) return false;
-        if (previewQueued.has(roundNum)) return false;
-        if (buildingPreviewNow?.round === roundNum) return false;
+        const sha = isValidCommitSha(commitSha) ? commitSha : null;
+        if (sha && hasPreviewBuild(root, roundNum, sha)) {
+          broadcastStateIfChanged(true);
+          return false;
+        }
+        const key = sha ? `sha:${sha.toLowerCase()}` : `round:${roundNum}`;
+        if (previewQueued.has(key)) return false;
+        if (buildingPreviewKey === key) return false;
         if (!force) {
-          const failedTime = previewFailedAt.get(roundNum);
+          const failedTime = previewFailedAt.get(key);
           if (failedTime !== undefined && Date.now() - failedTime < PREVIEW_FAILURE_COOLDOWN_MS) {
             return false;
           }
         }
-        previewQueued.add(roundNum);
-        previewQueue.push({ round: roundNum, commitSha: commitSha ?? null });
+        previewQueued.add(key);
+        previewQueue.push({ round: roundNum, commitSha: commitSha ?? null, key });
         pumpPreviewQueue();
         return true;
       };
@@ -642,7 +662,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               commitSha: target.commitSha ?? gitInfo.headSha,
             });
           }
-          if (target && !hasPreviewBuild(root, target.round)) {
+          if (target && !hasPreviewBuild(root, target.round, target.commitSha ?? gitInfo.headSha)) {
             enqueuePreviewBuild(target.round, target.commitSha ?? gitInfo.headSha);
           }
           if (ensured.created && target) {
@@ -735,6 +755,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         previewQueue.length = 0;
         previewQueued.clear();
         buildingPreviewNow = null;
+        buildingPreviewKey = null;
         if (activePreviewChild) {
           try {
             activePreviewChild.kill();
@@ -791,7 +812,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           }
         }
         const result = submitFeedback(root, body ?? {});
-        if (autoCapture && !hasPreviewBuild(root, result.round)) {
+        if (autoCapture && !hasPreviewBuild(root, result.round, getGitInfo(root).headSha)) {
           enqueuePreviewBuild(result.round, getGitInfo(root).headSha);
         }
         broadcastStateIfChanged(true);
@@ -865,7 +886,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               state: readState(root),
               rounds: readRounds(root).map((record) => ({
                 ...record,
-                hasPreviewBuild: hasPreviewBuild(root, record.round),
+                hasPreviewBuild: hasPreviewBuild(root, record.round, record.commitSha),
               })),
               draft: readDraft(root),
               git: getGitInfo(root),
@@ -950,7 +971,10 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
                       commitSha: ensured.record.commitSha,
                     });
                   }
-                  if (ensured.record && !hasPreviewBuild(root, ensured.round)) {
+                  if (
+                    ensured.record &&
+                    !hasPreviewBuild(root, ensured.round, ensured.record.commitSha)
+                  ) {
                     enqueuePreviewBuild(ensured.round, ensured.record.commitSha);
                   }
                 }
@@ -970,7 +994,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               sendJson(res, 404, { ok: false, error: `Round ${String(roundNum)} not found.` });
               return;
             }
-            if (hasPreviewBuild(root, roundNum)) {
+            if (hasPreviewBuild(root, roundNum, record.commitSha)) {
               sendJson(res, 200, { ok: true, ready: true, round: roundNum });
               return;
             }
@@ -1098,15 +1122,61 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           }
 
           if (method === 'GET') {
+            const shaMatch = /^\/preview\/sha\/([^/]+)(\/.*)?$/.exec(subPath);
             const previewMatch = /^\/preview\/v(\d+)(\/.*)?$/.exec(subPath);
-            if (previewMatch) {
-              const roundNum = Number(previewMatch[1]);
-              const distDir = getPreviewDistDir(root, roundNum);
+            if (shaMatch || previewMatch) {
+              let distDir;
+              let bootstrapArg;
+              let remainder;
+              if (shaMatch) {
+                const sha = shaMatch[1];
+                if (!isValidCommitSha(sha)) {
+                  sendJson(res, 404, { ok: false, error: 'Preview build not available.' });
+                  return;
+                }
+                distDir = getCommitPreviewDistDir(root, sha);
+                bootstrapArg = `/__dev-review/preview/sha/${sha}`;
+                remainder = shaMatch[2] ?? '/';
+              } else {
+                const roundNum = Number(previewMatch[1]);
+                distDir = getPreviewDistDir(root, roundNum);
+                bootstrapArg = roundNum;
+                remainder = previewMatch[2] ?? '/';
+              }
               if (!existsSync(path.join(distDir, 'index.html'))) {
+                if (shaMatch) {
+                  const sha = shaMatch[1];
+                  const match = readRounds(root).find(
+                    (entry) =>
+                      entry.commitSha === sha &&
+                      existsSync(path.join(getPreviewDistDir(root, entry.round), 'index.html')),
+                  );
+                  if (match) {
+                    res.writeHead(302, {
+                      Location: `/__dev-review/preview/v${match.round}${shaMatch[2] ?? ''}${url.search}`,
+                    });
+                    res.end();
+                    return;
+                  }
+                }
+                if (!shaMatch) {
+                  const roundNum = Number(previewMatch[1]);
+                  const record = readRounds(root).find((entry) => entry.round === roundNum);
+                  const sha = record?.commitSha;
+                  if (
+                    isValidCommitSha(sha) &&
+                    existsSync(path.join(getCommitPreviewDistDir(root, sha), 'index.html'))
+                  ) {
+                    res.writeHead(302, {
+                      Location: `/__dev-review/preview/sha/${sha}${previewMatch[2] ?? ''}${url.search}`,
+                    });
+                    res.end();
+                    return;
+                  }
+                }
                 sendJson(res, 404, { ok: false, error: 'Preview build not available.' });
                 return;
               }
-              const remainder = previewMatch[2] ?? '/';
               let relPath = remainder.replace(/^\//, '');
               try {
                 relPath = decodeURIComponent(relPath);
@@ -1176,7 +1246,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
                 }
               }
               const html = readFileSync(path.join(resolvedDist, 'index.html'), 'utf8');
-              const bootstrapped = injectPreviewBootstrap(html, roundNum);
+              const bootstrapped = injectPreviewBootstrap(html, bootstrapArg);
               res.writeHead(200, {
                 'Content-Type': 'text/html; charset=utf-8',
                 'Cache-Control': 'no-store',

@@ -502,18 +502,20 @@ function HomeTopCardInner({
       </div>
       <div className="bm-home-top-row2">
         <MapFilterFab filters={filters} />
-        <div className="bm-home-top-pills">
-          <button
-            type="button"
-            className="bm-home-people-pill"
-            aria-pressed={showGhosts}
-            onClick={onToggleGhosts}
-          >
-            <Icon name="users" className="ic-s" />
-            附近 {people} 人
-          </button>
-          {signedIn && showMeals ? <MapMealsPopover /> : null}
-        </div>
+        <button
+          type="button"
+          className="bm-home-people-pill"
+          aria-pressed={showGhosts}
+          onClick={onToggleGhosts}
+        >
+          <Icon name="users" className="ic-s" />
+          附近 {people} 人
+        </button>
+        {signedIn && showMeals ? (
+          <div className="bm-home-top-pills">
+            <MapMealsPopover />
+          </div>
+        ) : null}
       </div>
     </div>
   );

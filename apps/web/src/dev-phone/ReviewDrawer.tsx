@@ -64,13 +64,6 @@ interface ApproveResponse {
   prSummary: string;
 }
 
-interface ScreenshotResponse {
-  ok: boolean;
-  dataUrl?: string;
-  fallback?: boolean;
-  reason?: string;
-}
-
 interface DiffInfo {
   round: number;
   commitSha: string | null;
@@ -128,6 +121,67 @@ function assetUrl(path: string): string {
     .map((part) => encodeURIComponent(part))
     .join('/');
   return `/__dev-review/asset?path=${encoded}`;
+}
+
+/**
+ * Finds a cached `before` screenshot path for `route` in earlier rounds,
+ * newest first. When `branch` is set only rounds from that branch match.
+ * An exact theme match wins; otherwise the newest shot for the route (any
+ * theme) is used. Returns null when no cached shot exists.
+ */
+export function findCachedShotPath(
+  rounds: RoundRecord[],
+  branch: string | null | undefined,
+  route: string,
+  theme: ReviewTheme,
+): string | null {
+  const candidates = [...rounds]
+    .filter((round) => !branch || round.branch === branch)
+    .sort((a, b) => b.round - a.round);
+  const matches = candidates.flatMap((round) =>
+    (round.screenshots ?? []).filter((shot) => shot.route === route && shot.beforePath),
+  );
+  const found = matches.find((shot) => shot.theme === theme) ?? matches[0];
+  return found?.beforePath ?? null;
+}
+
+/**
+ * Fetches a stored screenshot asset and converts it to a PNG data URL.
+ * Returns null on any error or when the load takes over 1500ms, so sending
+ * feedback never blocks on a slow asset fetch.
+ */
+export async function fetchAssetAsDataUrl(assetPath: string): Promise<string | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, 1500);
+  });
+  const load = (async (): Promise<string | null> => {
+    const response = await fetch(assetUrl(assetPath), {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.onabort = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  })();
+  try {
+    return await Promise.race([load, timeout]);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /** Short commit SHA for display (7 chars), or an em dash when absent. */
@@ -270,34 +324,30 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
         ]),
       ];
       const touchedRoutes = routes.length > 0 ? routes : [currentRoute];
-      const screenshots: ScreenshotInput[] = [];
-      for (const route of touchedRoutes) {
-        let before: string | null = null;
-        try {
-          const shot = await postJson<ScreenshotResponse>('/__dev-review/screenshot', {
+      // Reuse the auto-captured screenshot for each route instead of asking
+      // the server for a fresh Playwright capture, which kept Send Feedback
+      // busy for seconds. The cached asset loads in milliseconds.
+      const screenshots: ScreenshotInput[] = await Promise.all(
+        touchedRoutes.map(async (route) => {
+          const cachedPath = findCachedShotPath(rounds, git.branch, route, theme);
+          const before = cachedPath !== null ? await fetchAssetAsDataUrl(cachedPath) : null;
+          const annotated = await renderAnnotatedCanvas(before, {
+            edits: draft.edits,
+            deletes: draft.deletes ?? [],
+            pins: draft.pins,
+            additions,
+            route,
+          });
+          return {
             route,
             theme,
-          });
-          if (shot.ok && shot.dataUrl !== undefined) before = shot.dataUrl;
-        } catch {
-          before = null;
-        }
-        const annotated = await renderAnnotatedCanvas(before, {
-          edits: draft.edits,
-          deletes: draft.deletes ?? [],
-          pins: draft.pins,
-          additions,
-          route,
-        });
-        screenshots.push({
-          route,
-          theme,
-          beforeDataUrl: before ?? annotated,
-          annotatedDataUrl: annotated,
-        });
-      }
+            beforeDataUrl: before ?? annotated,
+            annotatedDataUrl: annotated,
+          };
+        }),
+      );
       const result = await postJson<FeedbackResponse>('/__dev-review/feedback', {
-        round: draft.round > 0 ? draft.round : undefined,
+        round: undefined,
         generalNote: draft.generalNote,
         edits: draft.edits,
         deletes: draft.deletes ?? [],

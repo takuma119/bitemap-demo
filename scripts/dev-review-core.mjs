@@ -23,6 +23,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -84,13 +85,40 @@ function ensureReviewDir(repoRoot) {
   mkdirSync(roundsRoot(repoRoot), { recursive: true });
 }
 
+/** A git commit SHA (short or full) safe to use as a path segment. */
+const COMMIT_SHA_RE = /^[a-f0-9]{7,40}$/i;
+
+/** Whether `value` is a hex commit SHA usable as a preview-cache key. */
+export function isValidCommitSha(value) {
+  return typeof value === 'string' && COMMIT_SHA_RE.test(value);
+}
+
 /** Absolute path of the pre-built interactive preview bundle for a round. */
 export function getPreviewDistDir(repoRoot, roundNum) {
   return path.join(getReviewDir(repoRoot), 'rounds', `round-${roundNum}`, 'dist');
 }
 
-/** Whether a usable preview bundle (`dist/index.html`) exists for a round. */
-export function hasPreviewBuild(repoRoot, roundNum) {
+/**
+ * Absolute path of the commit-keyed preview bundle cache
+ * (`.dev-review/previews/<sha>/dist`). Invalid SHAs collapse to an
+ * `invalid` segment so the result always stays under `previews/`.
+ */
+export function getCommitPreviewDistDir(repoRoot, commitSha) {
+  const segment = isValidCommitSha(commitSha) ? commitSha : 'invalid';
+  return path.join(getReviewDir(repoRoot), 'previews', segment, 'dist');
+}
+
+/**
+ * Whether a usable preview bundle exists for a round: the commit-keyed
+ * cache first (when `commitSha` is valid), then the per-round build.
+ */
+export function hasPreviewBuild(repoRoot, roundNum, commitSha = null) {
+  if (
+    isValidCommitSha(commitSha) &&
+    existsSync(path.join(getCommitPreviewDistDir(repoRoot, commitSha), 'index.html'))
+  ) {
+    return true;
+  }
   return existsSync(path.join(getPreviewDistDir(repoRoot, roundNum), 'index.html'));
 }
 
@@ -98,15 +126,17 @@ export function hasPreviewBuild(repoRoot, roundNum) {
  * Prunes old preview bundles so at most `maxKeep` survive: `round-0` is
  * always preserved (when it has a build), plus the newest `maxKeep - 1`
  * rounds whose `dist/index.html` exists. Every other round's `dist/` is
- * deleted. Returns the pruned round numbers in ascending order.
+ * deleted. The commit-keyed cache under `previews/` is pruned the same
+ * way, keeping the `maxKeep` most recently modified preview directories.
+ * Returns the pruned round numbers in ascending order.
  */
-export function prunePreviewBuilds(repoRoot, maxKeep = 10) {
+export function prunePreviewBuilds(repoRoot, maxKeep = 50) {
   const roundsDir = roundsRoot(repoRoot);
   let entries;
   try {
     entries = readdirSync(roundsDir, { withFileTypes: true });
   } catch {
-    return [];
+    entries = [];
   }
   const distRounds = [];
   const builtRounds = [];
@@ -132,20 +162,60 @@ export function prunePreviewBuilds(repoRoot, maxKeep = 10) {
       // Best effort: a locked bundle is retried on the next prune pass.
     }
   }
+
+  // Commit-keyed cache: keep the `maxKeep` most recently modified previews.
+  const previewsDir = path.join(getReviewDir(repoRoot), 'previews');
+  let previewEntries;
+  try {
+    previewEntries = readdirSync(previewsDir, { withFileTypes: true });
+  } catch {
+    previewEntries = [];
+  }
+  const previews = [];
+  for (const entry of previewEntries) {
+    if (!entry.isDirectory()) continue;
+    const previewDir = path.join(previewsDir, entry.name);
+    let mtimeMs = 0;
+    for (const candidate of [previewDir, path.join(previewDir, 'dist')]) {
+      try {
+        mtimeMs = Math.max(mtimeMs, statSync(candidate).mtimeMs);
+      } catch {
+        // Missing candidate: the other stat (if any) still gives a time.
+      }
+    }
+    previews.push({ name: entry.name, dir: previewDir, mtimeMs });
+  }
+  const keepPreviews = new Set(
+    previews
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(0, Math.max(0, maxKeep))
+      .map((entry) => entry.name),
+  );
+  for (const preview of previews) {
+    if (keepPreviews.has(preview.name)) continue;
+    try {
+      rmSync(preview.dir, { recursive: true, force: true });
+    } catch {
+      // Best effort: a locked bundle is retried on the next prune pass.
+    }
+  }
   return pruned.sort((a, b) => a - b);
 }
 
 /**
  * Injects a synchronous bootstrap script right after `<head>` (or at the
  * start of the document when there is none) so a pre-built preview served
- * under `/__dev-review/preview/v<N>/` behaves like the live app on any
- * historical commit: the preview prefix is stripped from the pathname
- * (so `createBrowserRouter` needs no `basename`), the dev-phone frame is
- * signalled, the initial theme is applied, service workers are disabled,
- * and the parent frame can drive theme/navigation via `postMessage`.
+ * under `/__dev-review/preview/v<N>/` (round number) or
+ * `/__dev-review/preview/sha/<sha>/` (full prefix string) behaves like the
+ * live app on any historical commit: the preview prefix is stripped from
+ * the pathname (so `createBrowserRouter` needs no `basename`), the
+ * dev-phone frame is signalled, the initial theme is applied, service
+ * workers are disabled, and the parent frame can drive
+ * theme/navigation via `postMessage`.
  */
-export function injectPreviewBootstrap(html, roundNum) {
-  const prefix = `/__dev-review/preview/v${roundNum}`;
+export function injectPreviewBootstrap(html, prefixOrRound) {
+  const prefix =
+    typeof prefixOrRound === 'string' ? prefixOrRound : `/__dev-review/preview/v${prefixOrRound}`;
   const bootstrap = [
     '<script>',
     '(function () {',

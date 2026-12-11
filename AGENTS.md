@@ -142,6 +142,16 @@ only** (use mock or placeholder data as needed) and **do not implement backend/A
 (`apps/server/`). Only after the developer explicitly **Approves** the UI (not on revision
 rounds) should you implement the backend and wire everything up to work end-to-end.
 
+**ZERO CHECKS DURING UI ROUNDS (STRICT — NEVER VIOLATE):** during UI design and revision
+rounds (before the developer explicitly clicks **Approve**), **NEVER run `eslint`, `tsc` /
+`typecheck`, `vitest` / `test`, `pnpm check`, `pnpm build`, or `pnpm e2e`** — not inside your
+turn, not in worker briefs, and **NEVER in `worker -v` verify flags**. Vite HMR already
+surfaces compile errors live in the browser; running linters/typecheckers/tests on every UI
+tweak wastes 2–3 minutes per round and destroys iteration speed. Edit the UI, land it
+immediately, and run `pnpm review ready`. Reserve **all** technical verification (`prettier`,
+`eslint`, `typecheck`, `vitest`, `build`, `e2e`) strictly for **after** the developer clicks
+**Approve**.
+
 ### The portable agent protocol (`pnpm review`)
 
 1. **Before editing UI:** run `pnpm review start "<short summary>"` (add `--agent <name>` to

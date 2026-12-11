@@ -203,7 +203,6 @@ function PodiumBlock({ rank, cat, micro }: { rank: number; cat: string; micro: s
 /** First-viewport podium stage: editorial head, podium grid, scroll cue. */
 function PodiumStage({
   people,
-  eyebrow,
   title,
   lead,
   compact,
@@ -213,7 +212,6 @@ function PodiumStage({
   children,
 }: {
   people: boolean;
-  eyebrow: string;
   title: string;
   lead: string;
   compact: boolean;
@@ -225,16 +223,46 @@ function PodiumStage({
   return (
     <section className={`bm-podium-stage${people ? ' people-stage' : ''}`}>
       <header className="bm-podium-head">
-        <span className="bm-podium-eyebrow">✦ {eyebrow}</span>
         <h2 className="bm-podium-title">{title}</h2>
         <p className="bm-podium-lead">{lead}</p>
       </header>
       <div className={`bm-podium-grid${compact ? ' compact' : ''}`}>{children}</div>
       {restCount > 0 ? (
         <button type="button" className="bm-podium-scroll-cue" onClick={onScrollToRest}>
-          {`往下看第 4–${totalCount} 名`}
-          <span className="bm-podium-scroll-arrow" aria-hidden="true">
-            ↓
+          <span className="bm-podium-scroll-pill">
+            <span className="bm-podium-scroll-label">{`往下滑看第 4–${totalCount} 名`}</span>
+            <span className="bm-podium-scroll-chevrons" aria-hidden="true">
+              <svg
+                className="bm-scroll-chev bm-scroll-chev-1"
+                width="12"
+                height="7"
+                viewBox="0 0 12 7"
+                fill="none"
+              >
+                <path
+                  d="M1.5 1.5L6 5.5L10.5 1.5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <svg
+                className="bm-scroll-chev bm-scroll-chev-2"
+                width="12"
+                height="7"
+                viewBox="0 0 12 7"
+                fill="none"
+              >
+                <path
+                  d="M1.5 1.5L6 5.5L10.5 1.5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
           </span>
         </button>
       ) : null}
@@ -501,7 +529,6 @@ export function RankScreen() {
                   <PodiumStage
                     key={`${board}-${filter}`}
                     people={false}
-                    eyebrow="本週人氣榜"
                     title="本週最受歡迎 TOP 3"
                     lead={
                       placesQuery.data.mode === 'revisit'
@@ -572,7 +599,6 @@ export function RankScreen() {
                 <PodiumStage
                   key={`${board}-${filter}`}
                   people
-                  eyebrow="本月食力榜"
                   title="本月吃遍最多店 TOP 3"
                   lead="看看誰是本月最會吃的好友"
                   compact={splitPodiumAndRest(friendsQuery.data.items).podium.length < 3}

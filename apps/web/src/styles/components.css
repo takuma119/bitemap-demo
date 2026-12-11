@@ -5342,7 +5342,7 @@ button.pl-photo {
 .bm-home-top-row2 {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   min-width: 0;
   pointer-events: none;
@@ -5401,6 +5401,7 @@ button.pl-photo {
   align-items: center;
   gap: 6px;
   flex: none;
+  margin-left: auto;
 }
 .bm-home-people-pill {
   height: 30px;
@@ -7898,16 +7899,13 @@ button.bm-rank-row:hover {
   overflow: visible;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-height: max(390px, calc(100% - 118px));
+  justify-content: flex-start;
+  min-height: calc(100% - 36px);
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
   padding: 10px 2px 6px;
-}
-.bm-podium-stage.people-stage {
-  min-height: max(390px, calc(100% - 96px));
 }
 .bm-podium-stage::before {
   content: '';
@@ -7943,6 +7941,8 @@ button.bm-rank-row:hover {
   z-index: 2;
 }
 .bm-podium-eyebrow {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -7954,11 +7954,70 @@ button.bm-rank-row:hover {
   padding: 5px 11px;
   border-radius: 999px;
 }
+.bm-podium-eyebrow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.5) 50%, transparent 70%);
+  background-size: 240% 100%;
+  pointer-events: none;
+  animation: bm-podium-pill-sheen 3.2s ease-in-out infinite;
+}
 .bm-podium-title {
-  margin: 8px 0 0;
+  display: inline-block;
+  margin: 0;
   font: 800 20px/1.25 var(--f-disp);
   letter-spacing: -0.02em;
-  color: var(--c-ink);
+  background: linear-gradient(
+    110deg,
+    var(--c-ink) 0%,
+    var(--c-ink) 34%,
+    #b87a14 44%,
+    #f5c84c 50%,
+    #fff6d6 53%,
+    #b87a14 58%,
+    var(--c-ink) 68%,
+    var(--c-ink) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 6px rgb(245 200 76 / 0.25));
+  animation: bm-podium-shine 3.2s ease-in-out infinite;
+}
+:root.dark .bm-podium-title {
+  background: linear-gradient(
+    110deg,
+    var(--c-ink) 0%,
+    var(--c-ink) 34%,
+    #e5b74a 44%,
+    #fff8dc 50%,
+    #f5d276 56%,
+    var(--c-ink) 68%,
+    var(--c-ink) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 10px rgb(245 210 118 / 0.28));
+}
+@keyframes bm-podium-shine {
+  0% {
+    background-position: 120% 50%;
+  }
+  100% {
+    background-position: -120% 50%;
+  }
+}
+@keyframes bm-podium-pill-sheen {
+  0% {
+    background-position: 120% 50%;
+  }
+  100% {
+    background-position: -120% 50%;
+  }
 }
 .bm-podium-lead {
   margin: 4px 0 0;
@@ -8038,8 +8097,8 @@ button.bm-rank-row:hover {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, 1fr);
   align-items: end;
   gap: 3px;
-  margin-top: auto;
-  padding-top: 30px;
+  margin-top: 52px;
+  padding-top: 18px;
   position: relative;
   z-index: 2;
 }
@@ -8293,16 +8352,16 @@ button.bm-podium-slot:active {
   pointer-events: none;
 }
 .bm-podium-slot.slot-1 .bm-podium-block {
-  height: 132px;
+  height: 176px;
   background: linear-gradient(180deg, #f8df94 0%, #eec25c 48%, #dda12b 100%);
 }
 .bm-podium-slot.slot-2 .bm-podium-block {
-  height: 98px;
+  height: 118px;
   background: linear-gradient(180deg, #f5f7f8 0%, #d6dcdf 55%, #b4bfc4 100%);
 }
 .bm-podium-slot.slot-3 .bm-podium-block {
   height: 76px;
-  padding-top: 10px;
+  padding: 8px 6px 6px;
   background: linear-gradient(180deg, #f4c793 0%, #dfa15f 55%, #bf7d3d 100%);
 }
 :root.dark .bm-podium-block {
@@ -8407,43 +8466,73 @@ button.bm-podium-slot:active {
 }
 .bm-podium-scroll-cue {
   width: 100%;
-  margin-top: 14px;
-  padding: 6px 10px;
+  margin-top: auto;
+  padding: 12px 10px 6px;
   background: transparent;
   border: 0;
   box-shadow: none;
-  color: var(--c-ink-2);
-  font: 600 12.5px/1 var(--f-ui);
   display: flex;
-  align-items: center;
   justify-content: center;
-  gap: 5px;
-  opacity: 0.85;
   cursor: pointer;
-  transition:
-    opacity 160ms ease,
-    color 160ms ease,
-    transform 120ms ease;
-}
-.bm-podium-scroll-cue:hover {
-  opacity: 1;
-  color: var(--c-ink);
+  transition: transform 120ms ease;
 }
 .bm-podium-scroll-cue:active {
   transform: scale(0.985);
 }
-.bm-podium-scroll-arrow {
-  color: var(--c-coral-hi);
-  font-weight: 900;
-  display: inline-block;
-  animation: bmBounceDown 1.8s ease-in-out infinite;
+.bm-podium-scroll-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 8px 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c-card) 92%, transparent);
+  border: 1px solid var(--c-line);
+  box-shadow: 0 4px 14px rgb(21 43 50 / 0.08);
+  color: var(--c-ink-2);
+  font: 700 12.5px/1 var(--f-ui);
+  animation: bmScrollCueFloat 2.4s ease-in-out infinite;
 }
-@keyframes bmBounceDown {
+:root.dark .bm-podium-scroll-pill {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.32);
+}
+.bm-podium-scroll-label {
+  white-space: nowrap;
+}
+.bm-podium-scroll-chevrons {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  color: var(--c-coral-hi);
+}
+.bm-scroll-chev {
+  display: block;
+  margin-top: -1px;
+  animation: bmChevronCascade 1.5s ease-in-out infinite;
+}
+.bm-scroll-chev-2 {
+  animation-delay: 0.22s;
+}
+@keyframes bmScrollCueFloat {
   0%,
   100% {
     transform: translateY(0);
   }
   50% {
+    transform: translateY(4px);
+  }
+}
+@keyframes bmChevronCascade {
+  0% {
+    opacity: 0.22;
+    transform: translateY(-2px);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(1.5px);
+  }
+  100% {
+    opacity: 0.22;
     transform: translateY(3px);
   }
 }
@@ -8472,7 +8561,10 @@ button.bm-podium-slot:active {
   .bm-podium-halo,
   .bm-podium-sparkle,
   .bm-podium-slot.slot-1 .bm-podium-block::after,
-  .bm-podium-scroll-arrow {
+  .bm-podium-scroll-pill,
+  .bm-scroll-chev,
+  .bm-podium-title,
+  .bm-podium-eyebrow::after {
     animation: none !important;
   }
 }
@@ -8482,6 +8574,9 @@ button.bm-podium-slot:active {
 :root[data-parity] .bm-podium-halo,
 :root[data-parity] .bm-podium-sparkle,
 :root[data-parity] .bm-podium-slot.slot-1 .bm-podium-block::after,
-:root[data-parity] .bm-podium-scroll-arrow {
+:root[data-parity] .bm-podium-scroll-pill,
+:root[data-parity] .bm-scroll-chev,
+:root[data-parity] .bm-podium-title,
+:root[data-parity] .bm-podium-eyebrow::after {
   animation: none !important;
 }
