@@ -302,6 +302,7 @@ export const mealListItemSchema = z.object({
     .nullable(),
   lastActivityAt: z.number().int(),
   isMock: z.boolean(),
+  openToNearby: z.boolean().optional(),
 });
 
 export type MealListItem = z.infer<typeof mealListItemSchema>;
@@ -372,6 +373,7 @@ export type MealTableHost = z.infer<typeof mealTableHostSchema>;
 
 export const mealTableSummarySchema = z.object({
   id,
+  title: z.string(),
   meetAt: z.number().int(),
   meetLabel: z.string(),
   placeName: z.string().nullable(),
@@ -385,7 +387,17 @@ export const mealTableSummarySchema = z.object({
   myStatus: z.enum(['none', 'requested']),
   placeId: id.nullable().optional(),
   candidatePlaceIds: z.array(id).optional(),
-  seats: z.array(z.object({ species, colour })).optional(),
+  cuisines: z.array(cuisineKey).optional(),
+  seats: z
+    .array(
+      z.object({
+        species,
+        colour,
+        hat: z.string().nullable().optional(),
+        acc: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export type MealTableSummary = z.infer<typeof mealTableSummarySchema>;

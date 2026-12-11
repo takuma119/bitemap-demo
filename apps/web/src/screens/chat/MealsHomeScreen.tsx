@@ -1,13 +1,18 @@
 /** 約飯 (`screens.md` §3): invites, 可加入 and the meal lists. */
 import {
+  ACC_KEYS,
   CUISINES,
-  formatHHMM,
+  HAT_KEYS,
   taipeiMinute,
+  type AccKey,
+  type CuisineKey,
+  type HatKey,
   type MealInviteItem,
   type MealListItem,
+  type MealTableSummary,
 } from '@bitemap/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
@@ -15,10 +20,122 @@ import { useTRPC } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { Button, Creature, Icon, Page, Row, Tag, Tip, foodIconUrl } from '../../ui';
-import { useMyIntent } from '../map/useMyIntent';
-import { clearMealDraft, readMealDraft, summarizeMealDraft } from '../meals/mealDraft';
-import { confirmInApp } from '../../ui/confirmInApp';
 import { chatClock } from './time';
+
+type MealSlot = 'breakfast' | 'brunch' | 'lunch' | 'afternoon_tea' | 'dinner';
+
+const MEAL_SLOT_META: Record<
+  MealSlot,
+  { foodKey: string; tint: string; label: string; defaultTitle: string }
+> = {
+  breakfast: {
+    foodKey: 'breakfast',
+    tint: 'var(--t-breakfast)',
+    label: '早餐',
+    defaultTitle: '早餐飯局',
+  },
+  brunch: {
+    foodKey: 'coffee',
+    tint: 'var(--t-coffee)',
+    label: '早午餐',
+    defaultTitle: '早午餐飯局',
+  },
+  lunch: {
+    foodKey: 'bento',
+    tint: 'var(--t-bento)',
+    label: '午餐',
+    defaultTitle: '午餐飯局',
+  },
+  afternoon_tea: {
+    foodKey: 'dessert',
+    tint: 'var(--t-dessert)',
+    label: '下午茶',
+    defaultTitle: '下午茶飯局',
+  },
+  dinner: {
+    foodKey: 'ramen',
+    tint: 'var(--t-ramen)',
+    label: '晚餐',
+    defaultTitle: '晚餐飯局',
+  },
+};
+
+function inferMealSlot(meetAt: number, title?: string): MealSlot {
+  if (title) {
+    if (title.includes('早午餐')) return 'brunch';
+    if (title.includes('早餐')) return 'breakfast';
+    if (title.includes('午餐')) return 'lunch';
+    if (title.includes('下午茶')) return 'afternoon_tea';
+    if (title.includes('晚餐')) return 'dinner';
+  }
+  const min = taipeiMinute(meetAt);
+  if (min >= 5 * 60 && min < 10 * 60) return 'breakfast';
+  if (min >= 10 * 60 && min < 11 * 60 + 30) return 'brunch';
+  if (min >= 11 * 60 + 30 && min < 14 * 60 + 30) return 'lunch';
+  if (min >= 14 * 60 + 30 && min < 17 * 60) return 'afternoon_tea';
+  return 'dinner';
+}
+
+function getTableTitle(table: MealTableSummary): string | undefined {
+  const trimmed = table.title.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Map-consistent cuisine match: a table with known place cuisines matches on
+ * those; a table without places falls back to its title, then to the
+ * breakfast slot inferred from its meet time.
+ */
+function tableMatchesCuisines(table: MealTableSummary, selected: readonly CuisineKey[]): boolean {
+  if (selected.length === 0) return true;
+  const cuisines = table.cuisines ?? [];
+  if (cuisines.length > 0) return cuisines.some((key) => selected.includes(key));
+  const title = getTableTitle(table) ?? '';
+  const mentionsCuisine = selected.some((key) => {
+    const zh = CUISINES.find((cuisine) => cuisine.key === key)?.zh;
+    return zh !== undefined && title.includes(zh);
+  });
+  if (mentionsCuisine) return true;
+  return (
+    selected.includes('breakfast') &&
+    inferMealSlot(table.meetAt, title.length > 0 ? title : undefined) === 'breakfast'
+  );
+}
+
+/**
+ * Cuisine match for my own meals: the list item only carries its title and
+ * place name, so match those against the selected cuisines' labels, with
+ * the same breakfast-slot fallback as nearby tables.
+ */
+function myMealMatchesCuisines(item: MealListItem, selected: readonly CuisineKey[]): boolean {
+  if (selected.length === 0) return true;
+  const placeName = item.placeName ?? '';
+  const mentionsCuisine = selected.some((key) => {
+    const zh = CUISINES.find((cuisine) => cuisine.key === key)?.zh;
+    return zh !== undefined && (item.title.includes(zh) || placeName.includes(zh));
+  });
+  if (mentionsCuisine) return true;
+  return selected.includes('breakfast') && inferMealSlot(item.meetAt, item.title) === 'breakfast';
+}
+
+function asHatKey(value: string | null | undefined): HatKey | null {
+  return typeof value === 'string' && (HAT_KEYS as readonly string[]).includes(value)
+    ? (value as HatKey)
+    : null;
+}
+
+function asAccKey(value: string | null | undefined): AccKey | null {
+  return typeof value === 'string' && (ACC_KEYS as readonly string[]).includes(value)
+    ? (value as AccKey)
+    : null;
+}
+
+interface TableSeatAvatar {
+  species: MealTableSummary['host']['species'];
+  colour: MealTableSummary['host']['colour'];
+  hat?: string | null;
+  acc?: string | null;
+}
 
 function foodZh(key: string): string {
   if (key === 'any') return '都可以';
@@ -28,8 +145,8 @@ function foodZh(key: string): string {
 function mealDateTime(at: number): string {
   return new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei',
-    month: 'numeric',
-    day: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -40,24 +157,32 @@ interface MealsHomeState {
   toast?: string;
 }
 
-/**
- * The meal tile: the users icon while deciding, a food tile once decided.
- * `conversations.list` carries no place cuisine yet, so the decided tile uses
- * the generic food glyph on the leaf surface (decided = leaf, as in v5).
- */
-function MealTile({ deciding }: { deciding: boolean }) {
-  return deciding ? (
-    <span className="tile bm-meal-tile" data-state="deciding">
-      <Icon name="users" />
-    </span>
-  ) : (
-    <span className="tile bm-meal-tile" data-state="decided">
-      <img className="fi" src={foodIconUrl('noodles')} alt="" draggable={false} />
+function MealSlotTile({ slot }: { slot: MealSlot }) {
+  const meta = MEAL_SLOT_META[slot];
+  return (
+    <span
+      className="tile bm-meal-slot-tile"
+      style={{ '--cat': meta.tint } as CSSProperties}
+      aria-hidden="true"
+    >
+      <img className="fi" src={foodIconUrl(meta.foodKey)} alt="" draggable={false} />
     </span>
   );
 }
 
-function HomeMealRow({ item }: { item: MealListItem }) {
+function CuisineTile({ entry }: { entry: (typeof CUISINES)[number] }) {
+  return (
+    <span
+      className="tile bm-meal-slot-tile"
+      style={{ '--cat': `var(${entry.tint})` } as CSSProperties}
+      aria-hidden="true"
+    >
+      <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+    </span>
+  );
+}
+
+function HomeMealRow({ item, featured = false }: { item: MealListItem; featured?: boolean }) {
   const navigate = useNavigate();
   const trpc = useTRPC();
   const detail = useQuery({
@@ -75,53 +200,107 @@ function HomeMealRow({ item }: { item: MealListItem }) {
           : item.state === 'expired'
             ? '已過期'
             : '已取消';
+  const slot = inferMealSlot(item.meetAt, item.title);
+  const isPublic = item.openToNearby ?? detail.data?.openToNearby ?? false;
   const members = (detail.data?.members ?? []).slice(0, 3);
+  const optionCount = detail.data?.options.length ?? 0;
+  const placeLabel =
+    item.placeName ?? (optionCount > 0 ? `${optionCount} 家候選投票中` : '見面再決定餐廳');
+
   return (
     <button
       type="button"
-      className="row bm-home-meal-card"
+      className={featured ? 'row bm-home-meal-card bm-mine-featured' : 'row bm-home-meal-card'}
       onClick={() => void navigate(`/meal?id=${encodeURIComponent(item.id)}`)}
     >
+      {featured ? (
+        <span className="bm-mine-ribbon">
+          <span className="bm-mine-badge">
+            <span className="bm-mine-dot" aria-hidden="true" />
+            我的飯局
+          </span>
+          <span className="bm-mine-ribbon-side">
+            {isPublic ? <span className="bm-meal-visibility">公開飯局</span> : null}
+            <Tag
+              variant={
+                item.state === 'choosing'
+                  ? 'coral'
+                  : item.state === 'cancelled'
+                    ? 'solid-coral'
+                    : item.state === 'expired'
+                      ? 'line'
+                      : 'leaf'
+              }
+            >
+              {state}
+            </Tag>
+          </span>
+        </span>
+      ) : null}
       <span className="bm-home-meal-head">
-        <MealTile deciding={item.state === 'choosing'} />
+        <MealSlotTile slot={slot} />
         <span className="tx">
           <b>{item.title}</b>
-          <small>
-            {mealDateTime(item.meetAt)} · {item.meetLabel}
+          <small className="bm-home-meal-time">
+            <Icon name="calendar" className="ic-s" />
+            {mealDateTime(item.meetAt)}
           </small>
         </span>
-        <Tag
-          variant={
-            item.state === 'choosing'
-              ? 'coral'
-              : item.state === 'cancelled'
-                ? 'solid-coral'
-                : item.state === 'expired'
-                  ? 'line'
-                  : 'leaf'
-          }
-        >
-          {state}
-        </Tag>
+        {featured ? null : (
+          <span className="bm-home-meal-head-side">
+            {isPublic ? <span className="bm-meal-visibility">公開飯局</span> : null}
+            <Tag
+              variant={
+                item.state === 'choosing'
+                  ? 'coral'
+                  : item.state === 'cancelled'
+                    ? 'solid-coral'
+                    : item.state === 'expired'
+                      ? 'line'
+                      : 'leaf'
+              }
+            >
+              {state}
+            </Tag>
+          </span>
+        )}
+      </span>
+      <span className="bm-home-meal-meta">
+        <span className="bm-home-meal-meta-row">
+          <span className="bm-home-meal-meta-k">
+            <Icon name="pin" className="ic-s" />
+            集合地點
+          </span>
+          <span className="bm-home-meal-meta-v">{item.meetLabel}</span>
+        </span>
+        <span className="bm-home-meal-meta-row">
+          <span className="bm-home-meal-meta-k">
+            <Icon name="bowl" className="ic-s" />
+            用餐店家
+          </span>
+          <span className="bm-home-meal-meta-v">{placeLabel}</span>
+        </span>
       </span>
       <span className="bm-home-meal-foot">
-        <span>
-          <Icon name="pin" className="ic-s" />
-          {item.placeName ?? `${detail.data?.options.length ?? 0} 家候選餐廳`}
-        </span>
         <span className="bm-home-meal-members" aria-label={`${item.joinedCount} 位成員`}>
-          <Icon name="users" className="ic-s" />
-          {members.map((member) => (
-            <Creature
-              key={member.ref}
-              species={member.species}
-              colour={member.colour}
-              hat={member.hat}
-              acc={member.acc}
-              size={20}
-            />
-          ))}
-          {item.joinedCount} 人
+          {members.length > 0 ? (
+            <span className="bm-avatar-stack">
+              {members.map((member) => (
+                <Creature
+                  key={member.ref}
+                  species={member.species}
+                  colour={member.colour}
+                  hat={member.hat}
+                  acc={member.acc}
+                  size={22}
+                />
+              ))}
+            </span>
+          ) : null}
+          <span>{item.joinedCount} 位成員</span>
+        </span>
+        <span className="bm-home-meal-cta">
+          {featured ? '進入飯局' : '查看飯局'}
           <Icon name="chev" className="ic-s" />
         </span>
       </span>
@@ -170,19 +349,136 @@ function InviteCard({
   );
 }
 
-function JoinableRows({
+function JoinableTableCard({ table, onOpen }: { table: MealTableSummary; onOpen: () => void }) {
+  const explicitTitle = getTableTitle(table);
+  const slot = inferMealSlot(table.meetAt, explicitTitle);
+  const title = explicitTitle ?? MEAL_SLOT_META[slot].defaultTitle;
+  const rawSeats: readonly TableSeatAvatar[] =
+    table.seats && table.seats.length > 0 ? table.seats : [table.host];
+  const seats = rawSeats.slice(0, 3);
+  const spotsLeft = Math.max(0, table.capacity - table.joinedCount);
+  const firstCuisine = table.cuisines?.[0];
+  const cuisineEntry =
+    firstCuisine === undefined ? undefined : CUISINES.find((entry) => entry.key === firstCuisine);
+
+  return (
+    <button type="button" className="row bm-home-meal-card bm-nearby-meal-card" onClick={onOpen}>
+      <span className="bm-home-meal-head">
+        {cuisineEntry !== undefined ? (
+          <CuisineTile entry={cuisineEntry} />
+        ) : (
+          <MealSlotTile slot={slot} />
+        )}
+        <span className="tx">
+          <b>{title}</b>
+          <small className="bm-home-meal-time">
+            <Icon name="calendar" className="ic-s" />
+            {mealDateTime(table.meetAt)}
+          </small>
+        </span>
+        <span className="bm-home-meal-head-side">
+          <span className="bm-meal-visibility">公開飯局</span>
+          <Tag variant={table.myStatus === 'requested' ? 'line' : 'leaf'}>
+            {table.myStatus === 'requested' ? '已申請' : `剩 ${spotsLeft} 名額`}
+          </Tag>
+        </span>
+      </span>
+      <span className="bm-home-meal-meta">
+        <span className="bm-home-meal-meta-row">
+          <span className="bm-home-meal-meta-k">
+            <Icon name="pin" className="ic-s" />
+            集合地點
+          </span>
+          <span className="bm-home-meal-meta-v">{table.meetLabel}</span>
+        </span>
+        <span className="bm-home-meal-meta-row">
+          <span className="bm-home-meal-meta-k">
+            <Icon name="bowl" className="ic-s" />
+            用餐店家
+          </span>
+          <span className="bm-home-meal-meta-v">{table.placeName ?? '見面再決定餐廳'}</span>
+        </span>
+      </span>
+      <span className="bm-home-meal-foot">
+        <span
+          className="bm-home-meal-members"
+          aria-label={`${table.joinedCount}/${table.capacity} 人`}
+        >
+          <span className="bm-avatar-stack">
+            {seats.map((seat, idx) => (
+              <Creature
+                key={`${table.id}-seat-${idx}`}
+                species={seat.species}
+                colour={seat.colour}
+                hat={asHatKey(seat.hat)}
+                acc={asAccKey(seat.acc)}
+                size={22}
+              />
+            ))}
+          </span>
+          <span className="bm-nearby-quota-inline">
+            {table.joinedCount}/{table.capacity} 人 · {table.approvalRequired ? '需同意' : '直接加入'}
+          </span>
+        </span>
+        <span
+          className={
+            table.myStatus === 'requested' ? 'bm-home-meal-cta requested' : 'bm-home-meal-cta'
+          }
+        >
+          {table.myStatus === 'requested' ? '已申請' : '查看並加入'}
+          <Icon name="chev" className="ic-s" />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function UnifiedMealFeed({
+  activeItems,
+  activeIsPending,
+  activeIsError,
+  onRetryActive,
   lat,
   lng,
   enabled,
-  usingFallbackLocation,
+  mySpecies,
+  myColour,
 }: {
+  activeItems: MealListItem[];
+  activeIsPending: boolean;
+  activeIsError: boolean;
+  onRetryActive: () => void;
   lat: number;
   lng: number;
   enabled: boolean;
-  usingFallbackLocation: boolean;
+  mySpecies: MealTableSummary['host']['species'];
+  myColour: MealTableSummary['host']['colour'];
 }) {
   const trpc = useTRPC();
   const navigate = useNavigate();
+  const [selectedCuisines, setSelectedCuisines] = useState<CuisineKey[]>([]);
+  const NEARBY_PAGE_SIZE = 5;
+  const [nearbyPage, setNearbyPage] = useState(0);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!filterSheetOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFilterSheetOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filterSheetOpen]);
+  const toggleCuisine = (key: CuisineKey) => {
+    setSelectedCuisines((prev) =>
+      prev.includes(key) ? prev.filter((prevKey) => prevKey !== key) : [...prev, key],
+    );
+    setNearbyPage(0);
+  };
+  const clearCuisines = () => {
+    setSelectedCuisines([]);
+    setNearbyPage(0);
+  };
   const joinable = useQuery({
     ...trpc.meals.joinable.queryOptions({ lat, lng }),
     enabled,
@@ -196,72 +492,254 @@ function JoinableRows({
 
   const tables = joinable.data?.tables ?? [];
   const intents = joinable.data?.friendIntents ?? [];
+  const myMealIds = new Set(activeItems.map((item) => item.id));
+  const nearbyTables = tables.filter((table) => !myMealIds.has(table.id));
+  const filteredMine =
+    selectedCuisines.length === 0
+      ? activeItems
+      : activeItems.filter((item) => myMealMatchesCuisines(item, selectedCuisines));
+  const filteredTables =
+    selectedCuisines.length === 0
+      ? nearbyTables
+      : nearbyTables.filter((table) => tableMatchesCuisines(table, selectedCuisines));
+  const filteredIntents =
+    selectedCuisines.length === 0
+      ? intents
+      : intents.filter(
+          (intent) => intent.foodKey === 'any' || selectedCuisines.includes(intent.foodKey),
+        );
+  const totalFilteredCount = filteredMine.length + filteredTables.length + filteredIntents.length;
+  const totalNearbyPages = Math.max(1, Math.ceil(filteredTables.length / NEARBY_PAGE_SIZE));
+  const clampedPage = Math.min(nearbyPage, totalNearbyPages - 1);
+  const visibleTables = filteredTables.slice(
+    clampedPage * NEARBY_PAGE_SIZE,
+    (clampedPage + 1) * NEARBY_PAGE_SIZE,
+  );
 
   return (
     <>
-      <div className="bm-joinable-head">
-        <div className="sec-t">附近可加入</div>
-        {usingFallbackLocation ? (
-          <button type="button" className="bm-joinable-loc" onClick={() => void navigate('/')}>
-            <Icon name="pin" className="ic-s" />
-            周邊預設
-          </button>
+      <div className="bm-mobile-filter-bar">
+        <button
+          type="button"
+          className={selectedCuisines.length > 0 ? 'bm-filter-trigger active' : 'bm-filter-trigger'}
+          aria-haspopup="dialog"
+          aria-expanded={filterSheetOpen}
+          onClick={() => setFilterSheetOpen(true)}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <circle cx="9" cy="7" r="2" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <circle cx="15" cy="12" r="2" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+            <circle cx="7" cy="17" r="2" />
+          </svg>
+          篩選
+          {selectedCuisines.length > 0 ? (
+            <span className="bm-filter-trigger-badge">{selectedCuisines.length}</span>
+          ) : null}
+        </button>
+        {selectedCuisines.length > 0 ? (
+          <>
+            {CUISINES.filter((entry) => selectedCuisines.includes(entry.key)).map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                className="bm-active-filter-chip"
+                aria-label={`移除${entry.zh}篩選`}
+                onClick={() => toggleCuisine(entry.key)}
+              >
+                <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+                {entry.zh}
+                <Icon name="x" className="ic-s" />
+              </button>
+            ))}
+            <button type="button" className="bm-filter-reset" onClick={clearCuisines}>
+              重設
+            </button>
+          </>
         ) : null}
       </div>
-      {joinable.isPending ? (
-        <Tip>搜尋附近飯局中…</Tip>
-      ) : joinable.isError ? (
+      {filterSheetOpen ? (
+        <div className="bm-filter-sheet-backdrop" onClick={() => setFilterSheetOpen(false)}>
+          <div
+            className="bm-filter-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="選擇料理類型"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bm-sheet-handle" aria-hidden="true" />
+            <div className="bm-filter-sheet-head">
+              <div className="bm-filter-sheet-title">
+                <b>選擇料理類型</b>
+                <small>可多選，一次看所有分類</small>
+              </div>
+              <button
+                type="button"
+                className="bm-filter-sheet-close"
+                aria-label="關閉料理篩選"
+                onClick={() => setFilterSheetOpen(false)}
+              >
+                <Icon name="x" className="ic-s" />
+              </button>
+            </div>
+            <div className="bm-filter-sheet-grid">
+              {CUISINES.map((entry) => {
+                const selected = selectedCuisines.includes(entry.key);
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={selected ? 'bm-cuisine-grid-tile selected' : 'bm-cuisine-grid-tile'}
+                    aria-pressed={selected}
+                    onClick={() => toggleCuisine(entry.key)}
+                  >
+                    {selected ? (
+                      <span className="bm-cuisine-grid-check" aria-hidden="true">
+                        <Icon name="check" className="ic-s" />
+                      </span>
+                    ) : null}
+                    <img className="fi" src={foodIconUrl(entry.key)} alt="" draggable={false} />
+                    <span>{entry.zh}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="bm-filter-sheet-foot">
+              <Button
+                variant="line"
+                disabled={selectedCuisines.length === 0}
+                onClick={clearCuisines}
+              >
+                重設
+              </Button>
+              <Button variant="ink" onClick={() => setFilterSheetOpen(false)}>
+                {`顯示 ${totalFilteredCount} 場飯局`}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {activeIsError ? (
+        <Tip>
+          飯局載入失敗，請再試一次{' '}
+          <button type="button" className="link" onClick={onRetryActive}>
+            重試
+          </button>
+        </Tip>
+      ) : null}
+      {joinable.isError ? (
         <Tip>
           附近飯局載入失敗{' '}
           <button type="button" className="link" onClick={() => void joinable.refetch()}>
             重試
           </button>
         </Tip>
-      ) : tables.length + intents.length === 0 ? (
-        <div className="card bm-meal-empty">
-          <span>附近暫時沒有開放飯局</span>
-          <button type="button" className="link" onClick={() => void navigate('/meal-new')}>
-            發起一局開放飯局
-          </button>
+      ) : null}
+      {activeIsPending && joinable.isPending ? <Tip>載入飯局中…</Tip> : null}
+      {!activeIsPending &&
+      !joinable.isPending &&
+      !activeIsError &&
+      !joinable.isError &&
+      activeItems.length === 0 &&
+      nearbyTables.length === 0 &&
+      intents.length === 0 ? (
+        <div className="card bm-meal-empty-hero">
+          <Creature species={mySpecies} colour={myColour} size={58} />
+          <b>目前附近還沒有飯局</b>
+          <small className="muted">成為第一個開局的人，揪朋友或附近同好一起吃飯吧</small>
+          <Button variant="coral" sm onClick={() => void navigate('/meal-new')}>
+            <Icon name="plus" className="ic-s" />
+            發起約飯
+          </Button>
         </div>
-      ) : (
-        <div className="rows bm-meal-joinable">
-          {tables.map((table) => (
-            <Row
+      ) : null}
+      {!activeIsPending &&
+      !joinable.isPending &&
+      !activeIsError &&
+      !joinable.isError &&
+      !(activeItems.length === 0 && nearbyTables.length === 0 && intents.length === 0) &&
+      selectedCuisines.length > 0 &&
+      filteredMine.length === 0 &&
+      filteredTables.length === 0 &&
+      filteredIntents.length === 0 ? (
+        <div className="card bm-nearby-filter-empty">
+          <span className="bm-nearby-empty-badge" aria-hidden="true">
+            <img className="fi" src={foodIconUrl('open')} alt="" draggable={false} />
+          </span>
+          <span>沒有符合所選料理的飯局</span>
+          <Button variant="line" sm onClick={clearCuisines}>
+            顯示全部
+          </Button>
+        </div>
+      ) : null}
+      {filteredMine.length === 0 &&
+      filteredTables.length === 0 &&
+      filteredIntents.length === 0 ? null : (
+        <div className="bm-unified-meal-list">
+          {clampedPage === 0
+            ? filteredMine.map((item) => <HomeMealRow key={item.id} item={item} featured />)
+            : null}
+          {visibleTables.map((table) => (
+            <JoinableTableCard
               key={table.id}
-              onClick={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
-              tile={
-                <span className="tile">
-                  <Icon name="flag" />
-                </span>
-              }
-              title={`${chatClock(table.meetAt)} ${table.meetLabel} · ${table.placeName ?? '見面再決定'}`}
-              subtitle={`${table.joinedCount}/${table.capacity} 人${
-                table.approvalRequired ? ' · 需要我同意' : ''
-              }`}
-              end={
-                <span className="tag line" style={{ marginLeft: -4 }}>
-                  開放飯局
-                </span>
-              }
+              table={table}
+              onOpen={() => void navigate(`/table?id=${encodeURIComponent(table.id)}`)}
             />
           ))}
-          {intents.map((intent) => (
-            <Row
-              key={intent.userId}
-              onClick={() => openDm.mutate({ userId: intent.userId })}
-              tile={
-                <Creature
-                  species={intent.species}
-                  colour={intent.colour}
-                  hat={intent.hat}
-                  acc={intent.acc}
-                  size={44}
+          {filteredIntents.length > 0 ? (
+            <div className="rows bm-meal-joinable">
+              {filteredIntents.map((intent) => (
+                <Row
+                  key={intent.userId}
+                  onClick={() => openDm.mutate({ userId: intent.userId })}
+                  tile={
+                    <Creature
+                      species={intent.species}
+                      colour={intent.colour}
+                      hat={intent.hat}
+                      acc={intent.acc}
+                      size={44}
+                    />
+                  }
+                  title={`${intent.name} 想吃${foodZh(intent.foodKey)} · 到 ${chatClock(intent.untilAt)}`}
                 />
-              }
-              title={`${intent.name} 想吃${foodZh(intent.foodKey)} · 到 ${chatClock(intent.untilAt)}`}
-            />
-          ))}
+              ))}
+            </div>
+          ) : null}
+          {totalNearbyPages > 1 ? (
+            <div className="bm-list-pagination" role="group" aria-label="附近飯局換頁">
+              <Button
+                variant="line"
+                sm
+                disabled={clampedPage === 0}
+                onClick={() => setNearbyPage(Math.max(0, clampedPage - 1))}
+              >
+                上一頁
+              </Button>
+              <span>
+                第 {clampedPage + 1} / {totalNearbyPages} 頁
+              </span>
+              <Button
+                variant="line"
+                sm
+                disabled={clampedPage >= totalNearbyPages - 1}
+                onClick={() => setNearbyPage(Math.min(totalNearbyPages - 1, clampedPage + 1))}
+              >
+                下一頁
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
     </>
@@ -277,20 +755,18 @@ export function MealsHomeScreen() {
   const engine = useMapEngine();
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
   const enabled = session.data != null && session.data.onboardingDone;
-  const requestedView = new URLSearchParams(location.search).get('view');
-  const historyOnly = new URLSearchParams(location.search).get('scope') === 'history';
+  const searchParams = new URLSearchParams(location.search);
+  const requestedView = searchParams.get('view');
+  const historyOnly = searchParams.get('scope') === 'history';
   const me = useQuery({
     ...trpc.me.get.queryOptions(),
     enabled: enabled && !historyOnly,
     retry: false,
   });
-  const myIntent = useMyIntent(enabled && !historyOnly);
   const profileTown = me.data?.town
     ? { lat: me.data.town.centerLat, lng: me.data.town.centerLng }
     : null;
   const joinableOrigin = engine?.fix ?? profileTown ?? DEFAULT_MAP_CENTER;
-  const usingFallbackLocation = engine?.fix === null;
-  const [draft, setDraft] = useState(() => readMealDraft());
   const [historyPageIndex, setHistoryPageIndex] = useState(0);
 
   useEffect(() => {
@@ -337,13 +813,12 @@ export function MealsHomeScreen() {
       { scope: 'history', limit: 20 },
       {
         getNextPageParam: (last) => last.nextCursor ?? undefined,
-        enabled,
+        enabled: enabled && historyOnly,
         retry: false,
       },
     ),
   );
   const historyPages = historyMeals.data?.pages ?? [];
-  const historyItems = historyPages.flatMap((page) => page.items);
   const historyPageItems = historyPages[historyPageIndex]?.items ?? [];
   const activeItems = (activeMeals.data?.items ?? []).filter(
     (item) => item.state === 'choosing' || item.state === 'decided',
@@ -422,163 +897,6 @@ export function MealsHomeScreen() {
         </div>
       </div>
       <section className="bm-meals-tab">
-        <div className="bm-meals-overview">
-          {draft !== null ? (
-            <div className="bm-meals-overview-card draft">
-              <button type="button" onClick={() => void navigate('/meal-new')}>
-                <Icon name="edit" />
-                <span>
-                  <b>約飯草稿</b>
-                  <small>
-                    {summarizeMealDraft(draft).timeLabel} · {draft.meet?.label ?? '尚未選集合地點'}
-                  </small>
-                  <small>
-                    {summarizeMealDraft(draft).modeLabel} · 已選{' '}
-                    {draft.mode === 'fixed'
-                      ? draft.place === null
-                        ? 0
-                        : 1
-                      : draft.candidates.length}{' '}
-                    家
-                  </small>
-                </span>
-                <b className="bm-meals-overview-count">1</b>
-              </button>
-              <details className="bm-draft-menu">
-                <summary aria-label="草稿更多選項">⋯</summary>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void (async () => {
-                      if (
-                        !(await confirmInApp({
-                          title: '刪除這份約飯草稿？',
-                          confirmLabel: '刪除',
-                          destructive: true,
-                        }))
-                      )
-                        return;
-                      clearMealDraft();
-                      setDraft(null);
-                    })();
-                  }}
-                >
-                  刪除草稿
-                </button>
-              </details>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={`bm-meals-overview-card intent${myIntent !== null ? ' active' : ''}`}
-              onClick={() => void navigate('/intent')}
-            >
-              <Icon name="users" />
-              <span>
-                <b>{myIntent !== null ? '想約飯中' : '想約飯？'}</b>
-                <small>
-                  {myIntent !== null
-                    ? `想吃${foodZh(myIntent.foodKey)} · 到 ${formatHHMM(taipeiMinute(myIntent.untilAt))}`
-                    : '發送動態找人吃飯'}
-                </small>
-              </span>
-              <span className="bm-meals-overview-pill">
-                {myIntent !== null ? '進行中' : '去設定'}
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="bm-meals-overview-card history"
-            onClick={() => {
-              setHistoryPageIndex(0);
-              void navigate('/meals-home?scope=history');
-            }}
-          >
-            <Icon name="clock" />
-            <span>
-              <b>歷史飯局</b>
-              <small>查看過去用餐紀錄</small>
-            </span>
-            <b className="bm-meals-overview-count">
-              {historyMeals.data === undefined
-                ? historyMeals.isPending
-                  ? '…'
-                  : 0
-                : `${historyItems.length}${historyMeals.hasNextPage ? '+' : ''}`}
-            </b>
-          </button>
-        </div>
-        <div className="bm-meals-quick" role="group" aria-label="快速開局">
-          <button
-            type="button"
-            className="bm-meals-quick-btn"
-            onClick={() => void navigate('/map-dice')}
-          >
-            <span className="bm-meals-quick-ic ic-coral">
-              <Icon name="dice" />
-            </span>
-            <b>今天吃什麼</b>
-            <small>骰子幫你選</small>
-          </button>
-          <button
-            type="button"
-            className="bm-meals-quick-btn"
-            onClick={() => void navigate('/intent')}
-          >
-            <span className="bm-meals-quick-ic ic-butter">
-              <Icon name="flag" />
-            </span>
-            <b>想約飯廣播</b>
-            <small>揪附近好友</small>
-          </button>
-          <button type="button" className="bm-meals-quick-btn" onClick={() => void navigate('/')}>
-            <span className="bm-meals-quick-ic ic-leaf">
-              <Icon name="map" />
-            </span>
-            <b>逛逛地圖</b>
-            <small>探索周邊店</small>
-          </button>
-        </div>
-        <div className="sec-t">
-          進行中的飯局 <span>{activeItems.length} 場</span>
-        </div>
-        {activeMeals.isPending ? (
-          <Tip>載入飯局中…</Tip>
-        ) : activeMeals.isError ? (
-          <Tip>
-            飯局載入失敗，請再試一次{' '}
-            <button type="button" className="link" onClick={() => void activeMeals.refetch()}>
-              重試
-            </button>
-          </Tip>
-        ) : activeItems.length === 0 ? (
-          <div className="card bm-meal-empty-hero">
-            <Creature
-              species={me.data?.species ?? 'bun'}
-              colour={me.data?.colour ?? 'orig'}
-              size={54}
-            />
-            <b>還沒開局？揪朋友吃頓飯吧</b>
-            <small className="muted">挑幾家候選餐廳，大家一起投票決定吃什麼</small>
-            <Button variant="coral" sm onClick={() => void navigate('/meal-new')}>
-              <Icon name="plus" className="ic-s" />
-              發起約飯
-            </Button>
-          </div>
-        ) : (
-          <div className="bm-home-meal-list">
-            {activeItems.map((item) => (
-              <HomeMealRow key={item.id} item={item} />
-            ))}
-          </div>
-        )}
-        <JoinableRows
-          lat={joinableOrigin.lat}
-          lng={joinableOrigin.lng}
-          enabled={enabled && !historyOnly}
-          usingFallbackLocation={usingFallbackLocation}
-        />
         {invites.isPending ? <Tip>載入飯局邀請中…</Tip> : null}
         {invites.isError ? (
           <Tip>
@@ -601,6 +919,17 @@ export function MealsHomeScreen() {
             ))}
           </>
         )}
+        <UnifiedMealFeed
+          activeItems={activeItems}
+          activeIsPending={activeMeals.isPending}
+          activeIsError={activeMeals.isError}
+          onRetryActive={() => void activeMeals.refetch()}
+          lat={joinableOrigin.lat}
+          lng={joinableOrigin.lng}
+          enabled={enabled && !historyOnly}
+          mySpecies={me.data?.species ?? 'bun'}
+          myColour={me.data?.colour ?? 'orig'}
+        />
       </section>
       {toast === null ? null : (
         <div className="bm-toast" role="status">

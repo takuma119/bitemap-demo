@@ -4,10 +4,12 @@
  * daily alias, the creature and the seats — never a name or a user id.
  */
 import {
+  CUISINE_KEYS,
   DAY_MS,
   MEAL_ERRORS,
   taipeiDay,
   haversineM,
+  type CuisineKey,
   type MealJoinableOutput,
   type MealRequestJoinOutput,
   type MealTableOutput,
@@ -136,6 +138,34 @@ function placeNameOf(ctx: Context, meal: MealRow): string | null {
   );
 }
 
+/**
+ * Distinct place categories for a table: the decided place first, then the
+ * candidates in position order. Categories are `CuisineKey`s, matching the
+ * map's cuisine filter (`places-browse`).
+ */
+function cuisinesOf(
+  ctx: Context,
+  meal: MealRow,
+  candidatePlaceIds: readonly string[],
+): CuisineKey[] {
+  const ordered = [meal.placeId, ...candidatePlaceIds].filter(
+    (placeId): placeId is string => placeId !== null,
+  );
+  const stmt = ctx.h.sqlite.prepare('SELECT category FROM places WHERE id = ?');
+  const seen = new Set<CuisineKey>();
+  const cuisines: CuisineKey[] = [];
+  for (const placeId of ordered) {
+    const row = stmt.get(placeId) as { category: string } | undefined;
+    if (row === undefined) continue;
+    if (!(CUISINE_KEYS as readonly string[]).includes(row.category)) continue;
+    const key = row.category as CuisineKey;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cuisines.push(key);
+  }
+  return cuisines;
+}
+
 function hostView(ctx: Context, meal: MealRow, viewerId: string): MealTableOutput['host'] {
   const profile = profileOf(ctx.h, meal.hostUserId);
   const isFriend = areFriends(ctx.h, viewerId, meal.hostUserId);
@@ -169,11 +199,14 @@ function seatsOf(
 ): Array<{
   species: MealTableOutput['seats'][number]['species'];
   colour: MealTableOutput['seats'][number]['colour'];
+  hat: string | null;
+  acc: string | null;
 }> {
   const rows = ctx.h.sqlite
     .prepare(
       `SELECT mm.user_id AS userId, mm.guest_id AS guestId,
               p.species AS userSpecies, p.colour AS userColour,
+              p.hat AS userHat, p.acc AS userAcc,
               g.species AS guestSpecies, g.colour AS guestColour
          FROM meal_members mm
          LEFT JOIN profiles p ON p.user_id = mm.user_id
@@ -186,6 +219,8 @@ function seatsOf(
     guestId: string | null;
     userSpecies: string | null;
     userColour: string | null;
+    userHat: string | null;
+    userAcc: string | null;
     guestSpecies: string | null;
     guestColour: string | null;
   }>;
@@ -194,10 +229,14 @@ function seatsOf(
       ? {
           species: (row.guestSpecies ?? 'pig') as MealTableOutput['seats'][number]['species'],
           colour: (row.guestColour ?? 'orig') as MealTableOutput['seats'][number]['colour'],
+          hat: null,
+          acc: null,
         }
       : {
           species: (row.userSpecies ?? 'pig') as MealTableOutput['seats'][number]['species'],
           colour: (row.userColour ?? 'orig') as MealTableOutput['seats'][number]['colour'],
+          hat: row.userHat ?? null,
+          acc: row.userAcc ?? null,
         },
   );
 }
@@ -272,6 +311,7 @@ export function joinableView(
     ).map((row) => row.placeId);
     tables.push({
       id: meal.id,
+      title: meal.title,
       meetAt: meal.meetAt,
       meetLabel: meal.meetLabel,
       placeName: placeNameOf(ctx, meal),
@@ -292,6 +332,7 @@ export function joinableView(
       myStatus: membershipStatus(ctx.h, meal.id, viewerId) === 'requested' ? 'requested' : 'none',
       placeId: meal.placeId,
       candidatePlaceIds,
+      cuisines: cuisinesOf(ctx, meal, candidatePlaceIds),
       seats: seatsOf(ctx, meal),
     });
   }

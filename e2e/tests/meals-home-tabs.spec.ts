@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { onboardUser, trpcGet, trpcPost } from '../lib/meals';
+import { createMeal, onboardUser, trpcGet, trpcPost } from '../lib/meals';
 import { mockMapTiles } from '../lib/mock-tiles';
 
 test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({ page }) => {
@@ -15,6 +15,43 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
 
   await expect(page.getByRole('heading', { name: '約飯' })).toBeVisible();
   await expect(page.getByRole('button', { name: '發起約飯' })).toBeVisible();
+  await expect(page.getByText('約飯草稿', { exact: true })).toHaveCount(0);
+
+  // Unified feed: no separate tabs — my meals and nearby meals share one
+  // list, and the cuisine filter entry is visible right away.
+  await expect(page.getByRole('button', { name: '探索附近飯局' })).toHaveCount(0);
+  // Nothing sits beside the trigger while no cuisine is selected.
+  await expect(page.getByRole('button', { name: '重設', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveCount(0);
+  // Mobile filter sheet: pick a cuisine in the 3-column grid and apply; the
+  // bar then shows only the active pill plus a 重設 text button.
+  await page.getByRole('button', { name: /篩選/ }).click();
+  const cuisineDialog = page.getByRole('dialog', { name: '選擇料理類型' });
+  await expect(cuisineDialog).toBeVisible();
+  await cuisineDialog.getByRole('button', { name: '拉麵', exact: true }).click();
+  await expect(cuisineDialog.getByRole('button', { name: '拉麵', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await cuisineDialog.getByRole('button', { name: /顯示 .* 場飯局/ }).click();
+  await expect(cuisineDialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '移除拉麵篩選' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重設', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '重設', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重設', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '移除拉麵篩選' })).toHaveCount(0);
+
+  // A private meal of mine shows as an elevated featured card with the
+  // 我的飯局 ribbon, and never renders the 私人飯局 label.
+  await createMeal(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: '探索附近飯局' })).toHaveCount(0);
+  const featured = page.locator('.bm-mine-featured').first();
+  await expect(featured).toBeVisible();
+  await expect(featured.getByText('我的飯局', { exact: true })).toBeVisible();
+  await expect(featured.getByText('進入飯局', { exact: true })).toBeVisible();
+  await expect(page.getByText('私人飯局', { exact: true })).toHaveCount(0);
+
   await page.getByRole('button', { name: '聊天' }).click();
   await expect(page.getByRole('textbox', { name: '搜尋聊天室' })).toBeVisible();
   for (const filter of ['全部', '飯局群組', '好友私訊', '陌生訊息']) {
@@ -44,7 +81,8 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
   await expect(page).toHaveURL(/\/meals-home\?scope=history/);
   await expect(page.getByText('歷史飯局', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '飯局', exact: true })).toHaveCount(0);
-  await expect(page.getByText(/進行中的飯局/)).toHaveCount(0);
+  await expect(page.getByText('我的飯局', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('探索附近飯局', { exact: true })).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/me$/);
   await expect(page.getByRole('button', { name: '登出' })).toBeVisible();

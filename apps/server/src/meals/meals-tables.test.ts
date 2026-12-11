@@ -460,21 +460,25 @@ describe('meals.joinable place and seats (§8.7)', () => {
   function setMemberCreature(world: TableWorld): void {
     if (world.memberId === null) throw new Error('expected a member');
     world.rig.h.sqlite
-      .prepare("UPDATE profiles SET species = 'bun', colour = 'matcha' WHERE user_id = ?")
+      .prepare(
+        "UPDATE profiles SET species = 'bun', colour = 'matcha', hat = 'ramen', acc = 'chopsticks' WHERE user_id = ?",
+      )
       .run(world.memberId);
   }
 
   function expectAnonymousSeats(summary: MealTableSummary, world: TableWorld): void {
+    expect(typeof summary.title).toBe('string');
+    expect(summary.title.length).toBeGreaterThan(0);
     expect(summary.seats).toHaveLength(2);
     const seats = [...(summary.seats ?? [])].sort((a, b) =>
       `${a.species}/${a.colour}`.localeCompare(`${b.species}/${b.colour}`),
     );
     expect(seats).toEqual([
-      { species: 'bun', colour: 'matcha' },
-      { species: 'pig', colour: 'orig' },
+      { species: 'bun', colour: 'matcha', hat: 'ramen', acc: 'chopsticks' },
+      { species: 'pig', colour: 'orig', hat: null, acc: null },
     ]);
     for (const seat of seats) {
-      expect(Object.keys(seat).sort()).toEqual(['colour', 'species']);
+      expect(Object.keys(seat).sort()).toEqual(['acc', 'colour', 'hat', 'species']);
     }
     const serialized = JSON.stringify(summary);
     for (const hidden of [
@@ -502,6 +506,7 @@ describe('meals.joinable place and seats (§8.7)', () => {
     const summary = await joinableSummary(world);
     expect(summary.placeId).toBe(placeId);
     expect(summary.candidatePlaceIds).toEqual([]);
+    expect(summary.cuisines).toEqual(['ramen']);
     expectAnonymousSeats(summary, world);
   });
 
@@ -525,7 +530,39 @@ describe('meals.joinable place and seats (§8.7)', () => {
     const summary = await joinableSummary(world);
     expect(summary.placeId).toBeNull();
     expect(summary.candidatePlaceIds).toEqual([firstPlaceId, secondPlaceId]);
+    expect(summary.cuisines).toEqual(['ramen', 'curry']);
     expectAnonymousSeats(summary, world);
+  });
+
+  it('puts the decided place cuisine first and deduplicates candidate cuisines', async () => {
+    const world = await setupTable({ extraJoined: 1 });
+    const { rig } = world;
+    const ramenPlaceId = addPlaceNear(rig.h, GATE, { dxM: 0, dyM: 120, category: 'ramen' });
+    const curryPlaceId = addPlaceNear(rig.h, GATE, { dxM: 0, dyM: 240, category: 'curry' });
+    const secondRamenPlaceId = addPlaceNear(rig.h, GATE, {
+      dxM: 0,
+      dyM: 360,
+      category: 'ramen',
+    });
+    rig.h.sqlite
+      .prepare("UPDATE meals SET mode = 'swipe', place_id = ? WHERE id = ?")
+      .run(curryPlaceId, world.mealId);
+    const insertOption = rig.h.sqlite.prepare(
+      `INSERT INTO meal_options (meal_id, place_id, position, score, added_by_member_key, created_at)
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    );
+    insertOption.run(world.mealId, ramenPlaceId, 0, `u:${world.hostId}`, NOW);
+    insertOption.run(world.mealId, curryPlaceId, 1, `u:${world.hostId}`, NOW);
+    insertOption.run(world.mealId, secondRamenPlaceId, 2, `u:${world.hostId}`, NOW);
+
+    const summary = await joinableSummary(world);
+    expect(summary.cuisines).toEqual(['curry', 'ramen']);
+  });
+
+  it('returns no cuisines for an open table without any place', async () => {
+    const world = await setupTable({ extraJoined: 1 });
+    const summary = await joinableSummary(world);
+    expect(summary.cuisines).toEqual([]);
   });
 });
 

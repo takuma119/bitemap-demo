@@ -443,6 +443,7 @@ export function listMineView(
     .prepare(
       `SELECT m.id, m.title, m.state, m.mode, m.meet_at AS meetAt, m.meet_label AS meetLabel,
               m.place_id AS placeId, m.capacity, m.is_mock AS isMock, m.updated_at AS updatedAt,
+              m.open_to_nearby AS openToNearby,
               mm.role, mm.joined_at AS joinedAt, mm.arrived_at AS arrivedAt
          FROM meal_members mm
          JOIN meals m ON m.id = mm.meal_id
@@ -461,6 +462,7 @@ export function listMineView(
     capacity: number;
     isMock: number;
     updatedAt: number;
+    openToNearby: number;
     role: MealMemberRow['role'];
     arrivedAt: number | null;
   }>;
@@ -532,6 +534,7 @@ export function listMineView(
             },
       lastActivityAt,
       isMock: row.isMock === 1,
+      openToNearby: row.openToNearby === 1,
     });
   }
 

@@ -472,8 +472,11 @@ export function MealNewScreen() {
 
       <div className="card">
         <div className="q-h">
-          <b>開放飯局</b>
+          <b>{openToNearby ? '公開飯局' : '私人飯局'}</b>
         </div>
+        <small className="muted">
+          {openToNearby ? '附近同好也可瀏覽並申請加入' : '僅受邀好友可見，不公開給附近的人'}
+        </small>
         <div className="bm-meal-open">
           <span>也開放給附近的人</span>
           <Toggle checked={openToNearby} onChange={setOpenToNearby} label="開放給附近的人" />
