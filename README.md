@@ -18,20 +18,28 @@ local SQLite file, and local sign-in uses a development OTP (see below).
 git clone https://github.com/yeowy/BiteMap.git
 cd BiteMap
 pnpm install
-pnpm setup
-OTP_FIXED_CODE=123456 pnpm dev
+pnpm dev
 ```
 
 Then open `http://127.0.0.1:5180` in your browser. The API runs on
 `http://127.0.0.1:5181` (health check: `curl -s http://127.0.0.1:5181/healthz`).
 
+`pnpm dev` is one command: on first run it creates and seeds the local SQLite database
+automatically (it runs `pnpm setup` when the database file is missing), and it defaults
+`OTP_FIXED_CODE=123456` unless you set your own. At `http://127.0.0.1:5180` you get a live
+**iPhone 17 Pro** preview (402 × 874) with instant HMR (Vite edits reload without touching
+the frame), a 1-click **Dev Sign-In** button, and a light/dark toggle. Add `?raw=1` to the
+URL (`http://127.0.0.1:5180/?raw=1`) for the unframed app.
+
 `pnpm setup` runs the database migrations and seeds the mock world (places, personas and
 history). It is safe to re-run on a fresh database. Note that seeding resets the local
-database file first, so any local sign-ins and data in that database are discarded.
+database file first, so any local sign-ins and data in that database are discarded. Run
+`pnpm setup` (or `pnpm db:reset`, below) whenever you want to reset local data.
 
 **Signing in locally:** enter any Taiwan mobile number (for example `0912345678`) and use
-the OTP `123456` when `OTP_FIXED_CODE=123456` is set, as in the quick start above. Without
-`OTP_FIXED_CODE`, the dev server prints the generated 6-digit OTP to its stdout instead.
+the OTP `123456` — `pnpm dev` sets `OTP_FIXED_CODE=123456` by default, and the preview's
+**Dev Sign-In** button completes the whole flow for you. If you start the apps directly
+without `OTP_FIXED_CODE`, the dev server prints the generated 6-digit OTP to its stdout instead.
 
 ## Resetting local data
 

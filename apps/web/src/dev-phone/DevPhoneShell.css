@@ -1,0 +1,365 @@
+/*
+ * Dev-only iPhone 17 Pro preview chrome. This sheet ships only inside the
+ * dev-phone directory (dynamically imported in dev), so its raw hex values
+ * never reach production app components. The backdrop follows the iframe
+ * app's resolved theme via [data-theme] on the studio root.
+ */
+
+.bm-devphone-studio {
+  width: 100%;
+  flex: 1 1 auto;
+  --bm-dp-bg: #eef1f5;
+  --bm-dp-fg: #1c2530;
+  --bm-dp-pill: #ffffff;
+  --bm-dp-pill-border: #d8dee6;
+  --bm-dp-hover: rgb(20 40 60 / 0.07);
+  --bm-dp-focus: #2f6fed;
+  --bm-dp-bar-fg: #111417;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bm-dp-bg);
+  color: var(--bm-dp-fg);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    'PingFang TC',
+    'Noto Sans TC',
+    sans-serif;
+  transition: background 0.25s ease;
+}
+
+.bm-devphone-studio[data-theme='dark'] {
+  --bm-dp-bg: #0b0e12;
+  --bm-dp-fg: #e8eef4;
+  --bm-dp-pill: #171d24;
+  --bm-dp-pill-border: #2a333d;
+  --bm-dp-hover: rgb(255 255 255 / 0.09);
+  --bm-dp-focus: #7aa5ff;
+  --bm-dp-bar-fg: #f5f7f8;
+}
+
+.bm-devphone-studio *,
+.bm-devphone-studio *::before,
+.bm-devphone-studio *::after {
+  box-sizing: border-box;
+}
+
+/* Floating pill controls: in flow above the stage, so they never overlap
+   the phone at any window size. */
+.bm-devphone-toolbar {
+  display: flex;
+  justify-content: center;
+  padding: 14px 16px 2px;
+}
+
+.bm-devphone-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: var(--bm-dp-pill);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+.bm-devphone-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bm-devphone-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.bm-devphone-live.is-live .bm-devphone-dot {
+  background: #1f9d55;
+}
+
+.bm-devphone-live.is-down .bm-devphone-dot {
+  animation: bm-devphone-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes bm-devphone-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-devphone-live.is-down .bm-devphone-dot {
+    animation: none;
+  }
+  .bm-devphone-studio {
+    transition: none;
+  }
+}
+
+.bm-devphone-route {
+  max-width: 220px;
+  padding: 4px 9px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bm-dp-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-devphone-btn {
+  padding: 6px 11px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bm-devphone-btn:hover {
+  background: var(--bm-dp-hover);
+}
+
+.bm-devphone-btn:focus-visible {
+  outline: 2px solid var(--bm-dp-focus);
+  outline-offset: 2px;
+}
+
+.bm-devphone-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.bm-devphone-btn.is-accent {
+  border-color: transparent;
+  background: #c9452d;
+  color: #ffffff;
+}
+
+.bm-devphone-btn.is-accent:hover {
+  background: #b13d27;
+}
+
+.bm-devphone-feedback {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bm-devphone-feedback.is-done {
+  color: #1f9d55;
+}
+
+.bm-devphone-feedback.is-error {
+  color: #d97706;
+}
+
+/* Stage: scrolls in 100% mode; the scale box keeps the layout size. */
+.bm-devphone-stage {
+  display: flex;
+  flex: 1;
+  align-items: safe center;
+  justify-content: safe center;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+}
+
+.bm-devphone-scalebox {
+  position: relative;
+  flex: none;
+}
+
+.bm-devphone-phone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 428px;
+  height: 900px;
+  transform-origin: top left;
+}
+
+/* Side hardware buttons, sitting on the titanium rails. */
+.bm-devphone-hw {
+  position: absolute;
+  z-index: 2;
+  width: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #8f959c, #c9ccd1);
+  box-shadow:
+    inset 0 0 1px rgb(255 255 255 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+.bm-devphone-hw-action {
+  top: 128px;
+  left: -2px;
+  height: 32px;
+}
+
+.bm-devphone-hw-vol-up {
+  top: 176px;
+  left: -2px;
+  height: 58px;
+}
+
+.bm-devphone-hw-vol-down {
+  top: 246px;
+  left: -2px;
+  height: 58px;
+}
+
+.bm-devphone-hw-power {
+  top: 188px;
+  right: -2px;
+  height: 92px;
+}
+
+.bm-devphone-hw-camera {
+  top: 296px;
+  right: -2px;
+  height: 48px;
+  background: linear-gradient(90deg, #c9ccd1, #7d838b);
+  box-shadow:
+    inset 0 0 0 1px rgb(230 126 90 / 0.55),
+    inset 0 0 1px rgb(255 255 255 / 0.7),
+    0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+/* Brushed titanium frame with a specular inner highlight. */
+.bm-devphone-frame {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  border-radius: 60px;
+  background: linear-gradient(145deg, #d7dade, #9aa0a6 30%, #c9ccd1 55%, #8f959c 80%, #c4c8cd);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.45),
+    inset 0 1px 1px rgb(255 255 255 / 0.6),
+    0 24px 60px rgb(0 0 0 / 0.35),
+    0 6px 18px rgb(0 0 0 / 0.22);
+}
+
+.bm-devphone-studio[data-theme='dark'] .bm-devphone-frame {
+  background: linear-gradient(145deg, #6d7278, #43484e 30%, #5b6066 55%, #33383e 80%, #565c63);
+}
+
+.bm-devphone-bezel {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border-radius: 57px;
+  background: #050607;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+.bm-devphone-screen {
+  position: relative;
+  width: 402px;
+  height: 874px;
+  overflow: hidden;
+  border-radius: 55px;
+  background: #f2ece2;
+  color: var(--bm-dp-bar-fg);
+}
+
+.bm-devphone-iframe {
+  display: block;
+  width: 402px;
+  height: 874px;
+  border: 0;
+  background: #f2ece2;
+}
+
+/* Non-interactive iOS chrome over the screen bezel. */
+.bm-devphone-island {
+  position: absolute;
+  z-index: 5;
+  top: 11px;
+  left: 50%;
+  width: 126px;
+  height: 36px;
+  border-radius: 18px;
+  background: #000000;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.bm-devphone-lens {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #2b3d55, #0a0f16 70%);
+  box-shadow: inset 0 0 2px rgb(255 255 255 / 0.25);
+  transform: translateY(-50%);
+}
+
+.bm-devphone-statusbar {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 54px;
+  padding: 6px 34px 0 36px;
+  pointer-events: none;
+}
+
+.bm-devphone-clock {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-devphone-status-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bm-devphone-status-icons svg {
+  display: block;
+  fill: currentColor;
+}
+
+.bm-devphone-home-indicator {
+  position: absolute;
+  z-index: 5;
+  bottom: 8px;
+  left: 50%;
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.85;
+  transform: translateX(-50%);
+  pointer-events: none;
+}

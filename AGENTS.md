@@ -124,7 +124,7 @@ shifting. Check with `ss -ltn`, and override with `WEB_PORT=… PORT=… pnpm de
 ```bash
 pnpm install                                    # install workspace dependencies
 pnpm setup                                      # migrate + seed the mock world (resets local DB)
-OTP_FIXED_CODE=123456 pnpm dev                  # dev server + web on 5180/5181; OTP is 123456
+pnpm dev                                        # one-command dev: auto-seeds DB if missing, OTP 123456
 pnpm check                                      # format:check + lint + typecheck + test + build
 pnpm e2e                                        # Playwright journeys (Chromium)
 pnpm format                                     # prettier --write .
@@ -134,6 +134,12 @@ Local sign-in: enter any Taiwan mobile number (e.g. `0912345678`) and the OTP ab
 `OTP_FIXED_CODE`, the dev server prints the generated OTP to stdout. If Playwright's Chromium
 is not installed yet, run it once:
 `pnpm --filter @bitemap/e2e exec playwright install chromium`.
+
+On desktop browsers `pnpm dev` serves a live iPhone 17 Pro preview (402 × 874) at
+`http://127.0.0.1:5180` (auto-seeded on first run, `?raw=1` for the unframed view). The
+preview frame is bypassed automatically in mobile viewports and Playwright E2E (394 px),
+with `?raw=1` / `?parity=1` / `?dev_phone=0`, and on `/__gallery` — see
+`apps/web/src/dev-phone/detect.ts`.
 
 See `README.md` for the full quick start, reset (`pnpm db:reset`), ports and layout table.
 

@@ -102,6 +102,32 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     return () => setForced((count) => Math.max(0, count - 1));
   }, []);
 
+  // Dev-only: the iPhone preview shell (src/dev-phone) drives the theme from
+  // outside the iframe. It writes the shared `bm.theme` key (heard here via
+  // the cross-document `storage` event) and posts a `bm:set-theme` message
+  // for the immediate case. Production builds drop both listeners.
+  useEffect(() => {
+    if (!import.meta.env.DEV || typeof window === 'undefined') return undefined;
+    const onMessage = (event: MessageEvent): void => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: unknown; mode?: unknown } | null;
+      if (data?.type !== 'bm:set-theme') return;
+      if (data.mode === 'light' || data.mode === 'dark' || data.mode === 'system') {
+        setMode(data.mode);
+      }
+    };
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== STORAGE_KEY) return;
+      if (isMode(event.newValue)) setModeState(event.newValue);
+    };
+    window.addEventListener('message', onMessage);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [setMode]);
+
   const value = useMemo<ThemeContextValue>(
     () => ({ mode, setMode, resolved, pushDark }),
     [mode, setMode, resolved, pushDark],
