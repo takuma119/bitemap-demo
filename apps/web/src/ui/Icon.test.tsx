@@ -31,9 +31,7 @@ describe('Icon', () => {
     // App-only additions (audio) have no kit.js source; every kit.js path
     // must still be present verbatim and no other prototype path may drift.
     const appOnly = ['music', 'volume', 'volumeOff'];
-    expect(Object.keys(ICON_PATHS).sort()).toEqual(
-      [...expected.keys(), ...appOnly].sort(),
-    );
+    expect(Object.keys(ICON_PATHS).sort()).toEqual([...expected.keys(), ...appOnly].sort());
     for (const [name, path] of expected) {
       expect(ICON_PATHS[name as IconName]).toBe(path);
     }

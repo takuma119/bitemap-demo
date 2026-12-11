@@ -60,9 +60,7 @@ const CHORDS: ReadonlyArray<readonly number[]> = [
 ];
 
 /** F major pentatonic for the kalimba melody: F4 G4 A4 C5 D5 F5 G5 A5. */
-const PENTATONIC: readonly number[] = [
-  349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0,
-];
+const PENTATONIC: readonly number[] = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0];
 
 /** Melody steps per bar, rotating every loop so the phrase never loops identically. */
 const MELODY_STEPS: ReadonlyArray<readonly number[]> = [
@@ -126,9 +124,7 @@ let nextNoteTime = 0;
 let visibilityBound = false;
 
 function isParityMode(): boolean {
-  return (
-    typeof document !== 'undefined' && document.documentElement.dataset.parity === '1'
-  );
+  return typeof document !== 'undefined' && document.documentElement.dataset.parity === '1';
 }
 
 function isVisible(): boolean {
@@ -158,12 +154,7 @@ function resumeCtx(): void {
 }
 
 /** Ramp an AudioParam without assuming every method exists on a stub. */
-function rampParam(
-  param: AudioParam,
-  target: number,
-  startAt: number,
-  endAt: number,
-): void {
+function rampParam(param: AudioParam, target: number, startAt: number, endAt: number): void {
   try {
     param.cancelScheduledValues?.(startAt);
   } catch {
@@ -445,7 +436,9 @@ function scheduleStep(step: number, when: number): void {
   const loop = Math.floor(step / (STEPS_PER_BAR * CHORDS.length));
   const melodySteps = MELODY_STEPS[loop % MELODY_STEPS.length]!;
   if (melodySteps.includes(inBar)) {
-    const idx = (((step * 7 + bar * 3 + loop * 5) % PENTATONIC.length) + PENTATONIC.length) % PENTATONIC.length;
+    const idx =
+      (((step * 7 + bar * 3 + loop * 5) % PENTATONIC.length) + PENTATONIC.length) %
+      PENTATONIC.length;
     const freq = PENTATONIC[idx]! * octave;
     tone({ freq, type: 'triangle', offset, dur: 0.65, peak: 0.11, bgm: true });
     tone({ freq: freq * 2, type: 'sine', offset, dur: 0.65, peak: 0.04, bgm: true });
@@ -581,4 +574,3 @@ export function resetAudioForTests(): void {
 export function disposeAudio(): void {
   resetAudioForTests();
 }
-

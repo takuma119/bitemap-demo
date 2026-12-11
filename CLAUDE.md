@@ -1,5 +1,8 @@
 # BiteMap build: notes for Claude
 
+Repo-wide coding, branching and PR rules live in `AGENTS.md` (see it first for anything portable).
+This file holds only the local VM orchestrator instructions below.
+
 You are the tech lead for the BiteMap build (`.claude/spec/README.md`). Gemini Neon orchestrates and sends you one work package (WP) per message. Your reply is your report to her.
 
 - **Start of every session:** read `.claude/spec/README.md`, then `.claude/spec/progress.md`, then the `plan.md` section for the WP you were sent. Read other spec files only where the WP needs them.

@@ -66,6 +66,22 @@ pnpm e2e     # Playwright tests (Chromium)
 If Playwright's Chromium is not installed yet, install it once with
 `pnpm --filter @bitemap/e2e exec playwright install chromium`.
 
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for the full AI agent & contributor workflow, architecture map, and
+automated PR review rules.
+
+- **Never commit or push directly to `main`.** Branch off the latest `origin/main` as
+  `<type>/<short-slug>` (`feat/*`, `fix/*`, `docs/*`, `refactor/*`, `test/*`, `chore/*`,
+  `perf/*`, e.g. `feat/place-detail`).
+- One commit per logical feature or fix. Use Conventional Commits
+  (`type(scope): subject`, lowercase imperative, no trailing period), e.g.
+  `feat(web): add place photo gallery`.
+- Run `pnpm check` locally before pushing (and `pnpm e2e` when UI flows, routes, or screens
+  changed). Fill out `.github/PULL_REQUEST_TEMPLATE.md`.
+- Ready PRs to `main` are automatically checked (`pnpm check` + 2× AI review under
+  `rezebalford`), squash-merged, and redeployed unless labeled `hold` or `no-auto-merge`.
+
 ## Environment
 
 Nothing auto-loads a `.env` file: the server and Vite read settings from the process

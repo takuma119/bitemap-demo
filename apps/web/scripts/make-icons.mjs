@@ -135,7 +135,6 @@ async function renderBadge() {
  * straight onto that frame's viewBox.
  */
 async function renderFavicon() {
-  const size = 512;
   const fillFraction = 0.72;
   const parts = creatureParts({ ...pigParams, frame: 'visual' }, 'favicon');
   const scanSvg =

@@ -25,11 +25,7 @@ export interface AudioController {
 
 /** Reactive view of the singleton audio settings. */
 export function useAudioSettings(): AudioController {
-  const current = useSyncExternalStore(
-    subscribeAudioSettings,
-    getAudioSettings,
-    getAudioSettings,
-  );
+  const current = useSyncExternalStore(subscribeAudioSettings, getAudioSettings, getAudioSettings);
   return {
     sfxEnabled: current.sfxEnabled,
     bgmEnabled: current.bgmEnabled,
@@ -55,8 +51,7 @@ export function AudioProvider({ children }: AudioProviderProps) {
     window.addEventListener('pointerdown', unlock, { once: true, passive: true });
     window.addEventListener('keydown', unlock, { once: true });
 
-    const syncDark = () =>
-      setAudioDarkTheme(document.documentElement.classList.contains('dark'));
+    const syncDark = () => setAudioDarkTheme(document.documentElement.classList.contains('dark'));
     syncDark();
     const observer = new MutationObserver(syncDark);
     observer.observe(document.documentElement, {

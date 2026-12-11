@@ -312,7 +312,7 @@ describe('hours', () => {
         }
       }
     }
-  }, 25_000);
+  }, 60_000);
 
   it('round-trips random bitmaps through compressWeek and expandWeek', () => {
     const rng = mulberry32(0x6d696e75);

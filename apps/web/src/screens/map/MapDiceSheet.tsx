@@ -174,10 +174,13 @@ export function MapDiceSheet() {
         const point = cycle[k % cycle.length];
         if (point === undefined) continue;
         timers.push(
-          window.setTimeout(() => {
-            setSpot(point);
-            playSfx('diceTick');
-          }, HOP_START_MS + k * step),
+          window.setTimeout(
+            () => {
+              setSpot(point);
+              playSfx('diceTick');
+            },
+            HOP_START_MS + k * step,
+          ),
         );
       }
       timers.push(
