@@ -109,7 +109,11 @@ label and say so in the PR.
 - Photos: re-encode with `sharp` and never call `withMetadata`/`keepExif`; never store or
   serve the original upload (a test must prove EXIF GPS is gone).
 - UI/UX changes: follow `design/v5-prototype/` and `.claude/spec/design.md` tokens/components.
-  Do not invent arbitrary styles or break the mobile-first PWA layout.
+  Do not invent arbitrary styles or break the mobile-first PWA layout. **Always use the live
+  iPhone 17 Pro preview when making UI changes:** start or keep `pnpm dev` running and share
+  `http://127.0.0.1:5180` (or the active `WEB_PORT`) with the developer so they can inspect your
+  changes updating live in real time via Vite HMR (with 1-click **Dev Sign-In** and Light/Dark
+  toggle).
 - Mock data (`rules.md` §20–21): places and people are fictional, at real coordinates. Every
   mock row carries `is_mock = 1`; every list/map/search/rank/count query respects the per-user
   示範資料 toggle and global `MOCK_WORLD` (places always show). The mock driver acts only
