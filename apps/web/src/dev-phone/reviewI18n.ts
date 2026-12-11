@@ -1,0 +1,765 @@
+/**
+ * Reviewer language for the dev-only visual review studio (EN / zh-TW / ja).
+ * The chosen language persists in `localStorage` under `bm.devphone.lang`
+ * (default `en`) and is broadcast to every mounted review surface through a
+ * window event, so the shell, drawer and iframe overlay switch together.
+ */
+import { useCallback, useEffect, useState } from 'react';
+
+export type ReviewLang = 'en' | 'zh-TW' | 'ja';
+
+export const REVIEW_LANG_STORAGE_KEY = 'bm.devphone.lang';
+
+const REVIEW_LANG_EVENT = 'bm:review-lang';
+
+export interface ReviewLangOption {
+  code: ReviewLang;
+  label: string;
+}
+
+export const REVIEW_LANG_OPTIONS: ReviewLangOption[] = [
+  { code: 'en', label: 'EN' },
+  { code: 'zh-TW', label: '繁中' },
+  { code: 'ja', label: '日本語' },
+];
+
+/** True for a supported reviewer language code. */
+function isReviewLang(value: string | null): value is ReviewLang {
+  return value === 'en' || value === 'zh-TW' || value === 'ja';
+}
+
+/** Stored reviewer language (default `en` when unset or unavailable). */
+export function readStoredReviewLang(): ReviewLang {
+  try {
+    const stored = window.localStorage.getItem(REVIEW_LANG_STORAGE_KEY);
+    if (isReviewLang(stored)) return stored;
+  } catch {
+    /* storage unavailable: fall through to the default */
+  }
+  return 'en';
+}
+
+/** Persists the reviewer language and notifies every mounted surface. */
+export function storeReviewLang(lang: ReviewLang): void {
+  try {
+    window.localStorage.setItem(REVIEW_LANG_STORAGE_KEY, lang);
+  } catch {
+    /* storage unavailable: the in-memory choice still applies via the event */
+  }
+  try {
+    window.dispatchEvent(new CustomEvent<ReviewLang>(REVIEW_LANG_EVENT, { detail: lang }));
+  } catch {
+    /* no window (SSR/tests without DOM): nothing to notify */
+  }
+}
+
+/**
+ * Shared reviewer-language state: initialised from storage and kept in
+ * sync across the shell, drawer and overlay (same document) and across
+ * tabs (the `storage` event).
+ */
+export function useReviewLang(): [ReviewLang, (lang: ReviewLang) => void] {
+  const [lang, setLang] = useState<ReviewLang>(() => readStoredReviewLang());
+
+  useEffect(() => {
+    const onEvent = (event: Event): void => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      const value = typeof detail === 'string' ? detail : null;
+      if (isReviewLang(value)) setLang(value);
+    };
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === REVIEW_LANG_STORAGE_KEY && isReviewLang(event.newValue)) {
+        setLang(event.newValue);
+      }
+    };
+    window.addEventListener(REVIEW_LANG_EVENT, onEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(REVIEW_LANG_EVENT, onEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const changeLang = useCallback((next: ReviewLang): void => {
+    setLang(next);
+    storeReviewLang(next);
+  }, []);
+
+  return [lang, changeLang];
+}
+
+/** Every user-visible reviewer string, in one typed dictionary per language. */
+export interface ReviewStrings {
+  // Toolbar status pills
+  live: string;
+  reconnecting: string;
+  agentWorking: string;
+  unlock: string;
+  readyRound: (round: number) => string;
+  changesRequestedRound: (round: number) => string;
+  approvedRound: (round: number) => string;
+  idle: string;
+  aiConnected: string;
+  aiConnectedTitle: (agent: string) => string;
+  updating: string;
+  buildingVersion: (round: number) => string;
+  snapshottingRoute: (route: string) => string;
+  // Toolbar buttons
+  light: string;
+  dark: string;
+  fit: string;
+  reload: string;
+  compare: string;
+  single: string;
+  devSignIn: string;
+  signingIn: string;
+  signInFailed: (code: string) => string;
+  reviewEdit: string;
+  reviewEditTitle: string;
+  reviewEditLockedTitle: string;
+  history: string;
+  toolbarAria: string;
+  reviewToolsAria: string;
+  compareTitle: string;
+  // Review subbar modes and shapes
+  modeUse: string;
+  modeEdit: string;
+  modeAdd: string;
+  modePin: string;
+  shapeBox: string;
+  shapePill: string;
+  shapeCircle: string;
+  shapeText: string;
+  shapePickerAria: string;
+  undo: string;
+  redo: string;
+  resetAll: string;
+  reviewPanel: string;
+  // Versions sidebar
+  versions: string;
+  versionsAria: string;
+  expandVersions: string;
+  collapseVersions: string;
+  thisPage: string;
+  allScope: string;
+  versionScopeAria: string;
+  baselineVersion: string;
+  versionLive: string;
+  versionBuilding: string;
+  versionCapturing: string;
+  noShotForPage: string;
+  noVersionsForRoute: (route: string) => string;
+  autoCapturingRoute: (route: string) => string;
+  statusBaseline: string;
+  statusReady: string;
+  statusChangesRequested: string;
+  statusApproved: string;
+  statusReverted: string;
+  // Compare stage
+  latestLive: string;
+  noPreviousVersion: string;
+  interactiveBadge: string;
+  buildingInteractivePreview: string;
+  buildingInteractivePreviewFor: (round: number) => string;
+  autoCapturingSnapshot: (route: string) => string;
+  noSnapshotForRoute: (route: string) => string;
+  synced: string;
+  unlinked: string;
+  syncRouteTitle: string;
+  // Review drawer: chrome and counts
+  drawerAria: string;
+  drawerTabsAria: string;
+  closeDrawer: string;
+  tabReview: string;
+  tabHistory: string;
+  movesCount: (count: number) => string;
+  removalsCount: (count: number) => string;
+  addedShapesCount: (count: number) => string;
+  pinsCount: (count: number) => string;
+  emptyReview: string;
+  // Review drawer: sections and items
+  sectionLayoutMoves: string;
+  sectionMarkedRemoval: string;
+  sectionAddedShapes: string;
+  sectionCommentPins: string;
+  removeTag: string;
+  undoRemoval: string;
+  addedBadge: (shapeLabel: string) => string;
+  addedFallback: (shapeLabel: string) => string;
+  shapePurposePlaceholder: string;
+  pinCommentPlaceholder: string;
+  generalNoteLabel: string;
+  generalNotePlaceholder: string;
+  pinFallback: string;
+  pinCategoryChange: string;
+  pinCategoryRemove: string;
+  pinCategoryKeep: string;
+  pinCategoryNote: string;
+  removeEditAria: (name: string) => string;
+  undoRemovalAria: (name: string) => string;
+  deleteAddedAria: (shapeLabel: string) => string;
+  purposeForAddedAria: (shapeLabel: string) => string;
+  categoryForPinAria: (number: number) => string;
+  commentForPinAria: (number: number) => string;
+  deletePinAria: (number: number) => string;
+  // Review drawer: footer, feedback and double-confirm approve
+  listenerConnected: (agent: string) => string;
+  feedbackSentDirect: string;
+  feedbackSentRound: (round: number) => string;
+  approvedBanner: (round: number) => string;
+  copied: string;
+  copyPrSummary: string;
+  approveUi: string;
+  approving: string;
+  sendFeedback: string;
+  sending: string;
+  approveDialogTitle: string;
+  approveDialogBody: string;
+  roundLabel: string;
+  branchLabel: string;
+  commitLabel: string;
+  cancel: string;
+  confirmApprove: string;
+  // Review drawer: errors
+  sendingFeedbackFailed: string;
+  approvingFailed: string;
+  loadingDiffFailed: string;
+  revertingFailed: string;
+  clipboardUnavailable: string;
+  copyFailed: string;
+  // Review drawer: history
+  noRoundsYet: string;
+  roundTitle: (round: number) => string;
+  noSummaryYet: string;
+  loadingDiff: string;
+  noFileChanges: string;
+  fullDiff: string;
+  diffUnavailable: string;
+  beforeShot: string;
+  annotatedShot: string;
+  noBeforeShot: string;
+  noAnnotatedShot: string;
+  noScreenshotsForRound: string;
+  revertToRound: (round: number) => string;
+  revertConfirmPrompt: (round: number) => string;
+  confirmRevert: string;
+  reverting: string;
+  revertBlockedDirty: string;
+  revertBlockedMain: string;
+  // Iframe overlay popovers and actions
+  parent: string;
+  child: string;
+  removeElement: string;
+  restoreElement: string;
+  resetElement: string;
+  deleteElement: string;
+  done: string;
+  save: string;
+  pinCategoryAria: string;
+  pinAria: (number: number, categoryLabel: string) => string;
+  pinChangePlaceholder: string;
+  addedShapePurposeAria: string;
+}
+
+const EN_STRINGS: ReviewStrings = {
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
+  agentWorking: 'Agent working…',
+  unlock: 'Unlock',
+  readyRound: (round) => `Ready · Round ${round}`,
+  changesRequestedRound: (round) => `Changes requested · Round ${round}`,
+  approvedRound: (round) => `Approved · Round ${round}`,
+  idle: 'Idle',
+  aiConnected: 'AI Connected',
+  aiConnectedTitle: (agent) => `AI session connected (${agent})`,
+  updating: 'Updating…',
+  buildingVersion: (round) => `Building v${round}…`,
+  snapshottingRoute: (route) => `Snapshotting ${route}…`,
+  light: 'Light',
+  dark: 'Dark',
+  fit: 'Fit',
+  reload: 'Reload',
+  compare: 'Compare',
+  single: 'Single',
+  devSignIn: 'Dev Sign-In',
+  signingIn: 'Signing in…',
+  signInFailed: (code) => `Sign-in failed (${code}) — is OTP_FIXED_CODE=123456 set?`,
+  reviewEdit: 'Review & Edit',
+  reviewEditTitle: 'Review & edit the UI',
+  reviewEditLockedTitle: 'Locked while AI agent is editing UI',
+  history: 'History',
+  toolbarAria: 'Dev phone preview controls',
+  reviewToolsAria: 'Review tools',
+  compareTitle: 'Previous version → Latest (live)',
+  modeUse: 'Use',
+  modeEdit: 'Edit',
+  modeAdd: 'Add',
+  modePin: 'Pin',
+  shapeBox: 'Box',
+  shapePill: 'Pill',
+  shapeCircle: 'Circle',
+  shapeText: 'Text',
+  shapePickerAria: 'Basic shape to add',
+  undo: 'Undo',
+  redo: 'Redo',
+  resetAll: 'Reset All',
+  reviewPanel: 'Review Panel',
+  versions: 'Versions',
+  versionsAria: 'Session versions',
+  expandVersions: 'Expand versions',
+  collapseVersions: 'Collapse versions',
+  thisPage: 'This page',
+  allScope: 'All',
+  versionScopeAria: 'Version scope',
+  baselineVersion: 'v0 · Baseline',
+  versionLive: 'Live',
+  versionBuilding: 'Building…',
+  versionCapturing: 'Capturing…',
+  noShotForPage: 'No shot for page',
+  noVersionsForRoute: (route) => `No versions for ${route} yet`,
+  autoCapturingRoute: (route) => `Auto-capturing ${route}…`,
+  statusBaseline: 'baseline',
+  statusReady: 'ready',
+  statusChangesRequested: 'changes_requested',
+  statusApproved: 'approved',
+  statusReverted: 'reverted',
+  latestLive: 'Latest (Live)',
+  noPreviousVersion: 'No previous version',
+  interactiveBadge: 'Interactive',
+  buildingInteractivePreview: 'Building interactive preview…',
+  buildingInteractivePreviewFor: (round) => `Building interactive preview for v${round}…`,
+  autoCapturingSnapshot: (route) => `Auto-capturing snapshot of ${route}…`,
+  noSnapshotForRoute: (route) => `No snapshot of ${route} for this version yet`,
+  synced: 'Synced',
+  unlinked: 'Unlinked',
+  syncRouteTitle: 'Sync the route between the Previous and Latest phones',
+  drawerAria: 'Visual review',
+  drawerTabsAria: 'Review drawer',
+  closeDrawer: 'Close drawer',
+  tabReview: 'Review',
+  tabHistory: 'History',
+  movesCount: (count) => `${count} moves/resizes`,
+  removalsCount: (count) => `${count} removals`,
+  addedShapesCount: (count) => `${count} added shapes`,
+  pinsCount: (count) => `${count} pins`,
+  emptyReview:
+    'No moves/resizes, removals, added shapes or pins yet. Press E to move, resize or remove elements, A to add a basic shape, P to drop a pin.',
+  sectionLayoutMoves: 'Layout moves & resizes',
+  sectionMarkedRemoval: 'Marked for removal',
+  sectionAddedShapes: 'Added shapes',
+  sectionCommentPins: 'Comment pins',
+  removeTag: 'REMOVE',
+  undoRemoval: 'Undo',
+  addedBadge: (shapeLabel) => `ADD ${shapeLabel.toUpperCase()}`,
+  addedFallback: (shapeLabel) => `Added ${shapeLabel.toLowerCase()}`,
+  shapePurposePlaceholder: 'What should the AI design here?',
+  pinCommentPlaceholder: 'Comment…',
+  generalNoteLabel: 'Overall note',
+  generalNotePlaceholder: 'Notes for the agent (applies to the whole round)…',
+  pinFallback: 'Pin',
+  pinCategoryChange: 'Change',
+  pinCategoryRemove: 'Remove',
+  pinCategoryKeep: 'Keep',
+  pinCategoryNote: 'Note',
+  removeEditAria: (name) => `Remove edit on ${name}`,
+  undoRemovalAria: (name) => `Undo removal of ${name}`,
+  deleteAddedAria: (shapeLabel) => `Delete added ${shapeLabel}`,
+  purposeForAddedAria: (shapeLabel) => `Purpose for added ${shapeLabel}`,
+  categoryForPinAria: (number) => `Category for pin ${number}`,
+  commentForPinAria: (number) => `Comment for pin ${number}`,
+  deletePinAria: (number) => `Delete pin ${number}`,
+  listenerConnected: (agent) =>
+    `Connected to AI session (${agent}) — Send Feedback delivers directly`,
+  feedbackSentDirect: 'Sent directly to your AI session!',
+  feedbackSentRound: (round) => `Feedback sent (Round ${round}).`,
+  approvedBanner: (round) => `Round ${round} approved.`,
+  copied: 'Copied ✓',
+  copyPrSummary: 'Copy PR Summary',
+  approveUi: 'Approve UI',
+  approving: 'Approving…',
+  sendFeedback: 'Send Feedback',
+  sending: 'Sending…',
+  approveDialogTitle: 'Confirm UI Approval',
+  approveDialogBody:
+    'Approving finalizes this UI review round and unlocks backend and API implementation for the approved design.',
+  roundLabel: 'Round',
+  branchLabel: 'Branch',
+  commitLabel: 'Commit',
+  cancel: 'Cancel',
+  confirmApprove: 'Confirm Approve',
+  sendingFeedbackFailed: 'Sending feedback failed.',
+  approvingFailed: 'Approving the round failed.',
+  loadingDiffFailed: 'Loading the diff failed.',
+  revertingFailed: 'Reverting failed.',
+  clipboardUnavailable: 'Clipboard unavailable in this browser.',
+  copyFailed: 'Copy failed — the browser refused clipboard access.',
+  noRoundsYet: 'No rounds yet. Send feedback to start round 1.',
+  roundTitle: (round) => `Round ${round}`,
+  noSummaryYet: 'No summary yet',
+  loadingDiff: 'Loading diff…',
+  noFileChanges: 'No file changes recorded.',
+  fullDiff: 'Full diff',
+  diffUnavailable: 'Diff unavailable.',
+  beforeShot: 'Before',
+  annotatedShot: 'Annotated',
+  noBeforeShot: 'No before shot',
+  noAnnotatedShot: 'No annotated shot',
+  noScreenshotsForRound: 'No screenshots for this round.',
+  revertToRound: (round) => `Revert to Round ${round}`,
+  revertConfirmPrompt: (round) => `Revert the branch to Round ${round}?`,
+  confirmRevert: 'Confirm revert',
+  reverting: 'Reverting…',
+  revertBlockedDirty: 'Working tree has uncommitted changes.',
+  revertBlockedMain: 'Cannot revert while on the main branch.',
+  parent: '↑ Parent',
+  child: '↓ Child',
+  removeElement: 'Remove',
+  restoreElement: 'Restore',
+  resetElement: 'Reset',
+  deleteElement: 'Delete',
+  done: 'Done',
+  save: 'Save',
+  pinCategoryAria: 'Pin category',
+  pinAria: (number, categoryLabel) => `Pin ${number}: ${categoryLabel}`,
+  pinChangePlaceholder: 'What should change here?',
+  addedShapePurposeAria: 'Added shape purpose',
+};
+
+const ZH_TW_STRINGS: ReviewStrings = {
+  live: '即時連線',
+  reconnecting: '重新連線中…',
+  agentWorking: 'AI 處理中…',
+  unlock: '解鎖',
+  readyRound: (round) => `已就緒 · 第 ${round} 輪`,
+  changesRequestedRound: (round) => `已要求變更 · 第 ${round} 輪`,
+  approvedRound: (round) => `已核准 · 第 ${round} 輪`,
+  idle: '閒置中',
+  aiConnected: 'AI 已連線',
+  aiConnectedTitle: (agent) => `AI 工作階段已連線（${agent}）`,
+  updating: '更新中…',
+  buildingVersion: (round) => `建置 v${round} 中…`,
+  snapshottingRoute: (route) => `擷取 ${route} 畫面中…`,
+  light: '淺色',
+  dark: '深色',
+  fit: '符合畫面',
+  reload: '重新載入',
+  compare: '對照比較',
+  single: '單一視圖',
+  devSignIn: '開發者登入',
+  signingIn: '登入中…',
+  signInFailed: (code) => `登入失敗（${code}）— 是否已設定 OTP_FIXED_CODE=123456？`,
+  reviewEdit: '審查與編輯',
+  reviewEditTitle: '審查並編輯 UI',
+  reviewEditLockedTitle: 'AI 正在編輯 UI，暫時鎖定',
+  history: '歷史紀錄',
+  toolbarAria: '開發手機預覽控制',
+  reviewToolsAria: '審查工具',
+  compareTitle: '上一版 → 最新（即時）',
+  modeUse: '使用',
+  modeEdit: '編輯',
+  modeAdd: '新增',
+  modePin: '圖釘',
+  shapeBox: '方框',
+  shapePill: '膠囊',
+  shapeCircle: '圓形',
+  shapeText: '文字',
+  shapePickerAria: '要新增的基本圖形',
+  undo: '復原上一步',
+  redo: '重做',
+  resetAll: '全部重置',
+  reviewPanel: '審查面板',
+  versions: '版本',
+  versionsAria: '工作階段版本',
+  expandVersions: '展開版本',
+  collapseVersions: '收合版本',
+  thisPage: '本頁面',
+  allScope: '全部',
+  versionScopeAria: '版本範圍',
+  baselineVersion: 'v0 · 基準版',
+  versionLive: '即時預覽',
+  versionBuilding: '建置中…',
+  versionCapturing: '擷取中…',
+  noShotForPage: '本頁面尚無截圖',
+  noVersionsForRoute: (route) => `${route} 尚無版本`,
+  autoCapturingRoute: (route) => `自動擷取 ${route} 中…`,
+  statusBaseline: '基準版',
+  statusReady: '已就緒',
+  statusChangesRequested: '已要求變更',
+  statusApproved: '已核准',
+  statusReverted: '已還原',
+  latestLive: '最新（即時）',
+  noPreviousVersion: '尚無上一版',
+  interactiveBadge: '可互動',
+  buildingInteractivePreview: '正在建置可互動預覽…',
+  buildingInteractivePreviewFor: (round) => `正在為 v${round} 建置可互動預覽…`,
+  autoCapturingSnapshot: (route) => `自動擷取 ${route} 畫面中…`,
+  noSnapshotForRoute: (route) => `此版本尚無 ${route} 快照`,
+  synced: '已同步',
+  unlinked: '未連結',
+  syncRouteTitle: '同步上一版與最新版手機的頁面',
+  drawerAria: '視覺審查',
+  drawerTabsAria: '審查抽屜',
+  closeDrawer: '關閉抽屜',
+  tabReview: '審查',
+  tabHistory: '歷史紀錄',
+  movesCount: (count) => `${count} 項移動/調整`,
+  removalsCount: (count) => `${count} 項移除`,
+  addedShapesCount: (count) => `${count} 個新增圖形`,
+  pinsCount: (count) => `${count} 個圖釘`,
+  emptyReview:
+    '尚無移動/調整、移除、新增圖形或圖釘。按 E 移動、調整或移除元素，按 A 新增基本圖形，按 P 放置圖釘。',
+  sectionLayoutMoves: '版面移動與調整',
+  sectionMarkedRemoval: '標記為移除',
+  sectionAddedShapes: '新增圖形',
+  sectionCommentPins: '留言圖釘',
+  removeTag: '移除',
+  undoRemoval: '復原',
+  addedBadge: (shapeLabel) => `新增 ${shapeLabel}`,
+  addedFallback: (shapeLabel) => `已新增的${shapeLabel}`,
+  shapePurposePlaceholder: 'AI 應該在這裡設計什麼？',
+  pinCommentPlaceholder: '留言…',
+  generalNoteLabel: '整體備註',
+  generalNotePlaceholder: '給 AI 的備註（適用於整輪審查）…',
+  pinFallback: '圖釘',
+  pinCategoryChange: '變更',
+  pinCategoryRemove: '移除',
+  pinCategoryKeep: '保留',
+  pinCategoryNote: '備註',
+  removeEditAria: (name) => `移除 ${name} 的編輯`,
+  undoRemovalAria: (name) => `復原 ${name} 的移除`,
+  deleteAddedAria: (shapeLabel) => `刪除新增的${shapeLabel}`,
+  purposeForAddedAria: (shapeLabel) => `新增${shapeLabel}的用途`,
+  categoryForPinAria: (number) => `圖釘 ${number} 的分類`,
+  commentForPinAria: (number) => `圖釘 ${number} 的留言`,
+  deletePinAria: (number) => `刪除圖釘 ${number}`,
+  listenerConnected: (agent) => `已連線至 AI 工作階段（${agent}）— 送出回饋將直接交付`,
+  feedbackSentDirect: '已直接送至你的 AI 工作階段！',
+  feedbackSentRound: (round) => `回饋已送出（第 ${round} 輪）。`,
+  approvedBanner: (round) => `第 ${round} 輪已核准。`,
+  copied: '已複製 ✓',
+  copyPrSummary: '複製 PR 摘要',
+  approveUi: '核准 UI',
+  approving: '核准中…',
+  sendFeedback: '送出回饋',
+  sending: '送出中…',
+  approveDialogTitle: '確認核准 UI 變更',
+  approveDialogBody: '核准即代表定稿此輪 UI 審查，並解鎖已核准設計的後端與 API 實作。',
+  roundLabel: '輪次',
+  branchLabel: '分支',
+  commitLabel: '交版',
+  cancel: '取消',
+  confirmApprove: '確認核准',
+  sendingFeedbackFailed: '送出回饋失敗。',
+  approvingFailed: '核准此輪失敗。',
+  loadingDiffFailed: '載入差異失敗。',
+  revertingFailed: '還原失敗。',
+  clipboardUnavailable: '此瀏覽器無法存取剪貼簿。',
+  copyFailed: '複製失敗 — 瀏覽器拒絕了剪貼簿存取。',
+  noRoundsYet: '尚無任何輪次。送出回饋即可開始第 1 輪。',
+  roundTitle: (round) => `第 ${round} 輪`,
+  noSummaryYet: '尚無摘要',
+  loadingDiff: '載入差異中…',
+  noFileChanges: '未記錄任何檔案變更。',
+  fullDiff: '完整差異',
+  diffUnavailable: '差異不可用。',
+  beforeShot: '變更前',
+  annotatedShot: '標註版',
+  noBeforeShot: '尚無變更前截圖',
+  noAnnotatedShot: '尚無標註截圖',
+  noScreenshotsForRound: '此輪尚無截圖。',
+  revertToRound: (round) => `還原至第 ${round} 輪`,
+  revertConfirmPrompt: (round) => `確定要將分支還原至第 ${round} 輪嗎？`,
+  confirmRevert: '確認還原',
+  reverting: '還原中…',
+  revertBlockedDirty: '工作區尚有未提交的變更。',
+  revertBlockedMain: '無法在 main 分支上還原。',
+  parent: '↑ 上層',
+  child: '↓ 下層',
+  removeElement: '移除',
+  restoreElement: '還原',
+  resetElement: '重置',
+  deleteElement: '刪除',
+  done: '完成',
+  save: '儲存',
+  pinCategoryAria: '圖釘分類',
+  pinAria: (number, categoryLabel) => `圖釘 ${number}：${categoryLabel}`,
+  pinChangePlaceholder: '這裡應該做什麼變更？',
+  addedShapePurposeAria: '新增圖形的用途',
+};
+
+const JA_STRINGS: ReviewStrings = {
+  live: 'ライブ',
+  reconnecting: '再接続中…',
+  agentWorking: 'AI 作業中…',
+  unlock: 'ロック解除',
+  readyRound: (round) => `準備完了 · ラウンド ${round}`,
+  changesRequestedRound: (round) => `変更依頼 · ラウンド ${round}`,
+  approvedRound: (round) => `承認済み · ラウンド ${round}`,
+  idle: '待機中',
+  aiConnected: 'AI 接続中',
+  aiConnectedTitle: (agent) => `AI セッション接続中（${agent}）`,
+  updating: '更新中…',
+  buildingVersion: (round) => `v${round} をビルド中…`,
+  snapshottingRoute: (route) => `${route} を撮影中…`,
+  light: 'ライト',
+  dark: 'ダーク',
+  fit: 'フィット',
+  reload: '再読み込み',
+  compare: '比較',
+  single: '単独表示',
+  devSignIn: '開発者サインイン',
+  signingIn: 'サインイン中…',
+  signInFailed: (code) =>
+    `サインインに失敗しました（${code}）— OTP_FIXED_CODE=123456 は設定されていますか？`,
+  reviewEdit: 'レビューと編集',
+  reviewEditTitle: 'UI をレビューして編集',
+  reviewEditLockedTitle: 'AI が UI を編集中のためロックされています',
+  history: '履歴',
+  toolbarAria: '開発用スマホレビューの操作',
+  reviewToolsAria: 'レビューツール',
+  compareTitle: '前のバージョン → 最新（ライブ）',
+  modeUse: '使用',
+  modeEdit: '編集',
+  modeAdd: '追加',
+  modePin: 'ピン',
+  shapeBox: 'ボックス',
+  shapePill: 'ピル',
+  shapeCircle: '円',
+  shapeText: 'テキスト',
+  shapePickerAria: '追加する基本図形',
+  undo: '元に戻す',
+  redo: 'やり直す',
+  resetAll: 'すべてリセット',
+  reviewPanel: 'レビューパネル',
+  versions: 'バージョン',
+  versionsAria: 'セッションのバージョン',
+  expandVersions: 'バージョンを展開',
+  collapseVersions: 'バージョンを折りたたむ',
+  thisPage: 'このページ',
+  allScope: 'すべて',
+  versionScopeAria: 'バージョンの範囲',
+  baselineVersion: 'v0 · ベースライン',
+  versionLive: 'ライブ',
+  versionBuilding: 'ビルド中…',
+  versionCapturing: '撮影中…',
+  noShotForPage: 'このページのショットなし',
+  noVersionsForRoute: (route) => `${route} のバージョンはまだありません`,
+  autoCapturingRoute: (route) => `${route} を自動撮影中…`,
+  statusBaseline: 'ベースライン',
+  statusReady: '準備完了',
+  statusChangesRequested: '変更依頼',
+  statusApproved: '承認済み',
+  statusReverted: '復元済み',
+  latestLive: '最新（ライブ）',
+  noPreviousVersion: '前のバージョンはありません',
+  interactiveBadge: 'インタラクティブ',
+  buildingInteractivePreview: 'インタラクティブプレビューをビルド中…',
+  buildingInteractivePreviewFor: (round) => `v${round} のインタラクティブプレビューをビルド中…`,
+  autoCapturingSnapshot: (route) => `${route} のスナップショットを自動撮影中…`,
+  noSnapshotForRoute: (route) => `このバージョンには ${route} のスナップショットがまだありません`,
+  synced: '同期中',
+  unlinked: '未連携',
+  syncRouteTitle: '前のバージョンと最新のスマホ間でルートを同期',
+  drawerAria: 'ビジュアルレビュー',
+  drawerTabsAria: 'レビュードロワー',
+  closeDrawer: 'ドロワーを閉じる',
+  tabReview: 'レビュー',
+  tabHistory: '履歴',
+  movesCount: (count) => `移動/リサイズ ${count} 件`,
+  removalsCount: (count) => `削除 ${count} 件`,
+  addedShapesCount: (count) => `追加図形 ${count} 件`,
+  pinsCount: (count) => `ピン ${count} 件`,
+  emptyReview:
+    '移動/リサイズ、削除、追加図形、ピンはまだありません。E で要素の移動・リサイズ・削除、A で基本図形の追加、P でピンの配置ができます。',
+  sectionLayoutMoves: 'レイアウトの移動とリサイズ',
+  sectionMarkedRemoval: '削除としてマーク',
+  sectionAddedShapes: '追加図形',
+  sectionCommentPins: 'コメントピン',
+  removeTag: '削除',
+  undoRemoval: '元に戻す',
+  addedBadge: (shapeLabel) => `追加 ${shapeLabel}`,
+  addedFallback: (shapeLabel) => `追加した${shapeLabel}`,
+  shapePurposePlaceholder: 'ここでは AI に何を設計させますか？',
+  pinCommentPlaceholder: 'コメント…',
+  generalNoteLabel: '全体メモ',
+  generalNotePlaceholder: 'AI へのメモ（ラウンド全体に適用）…',
+  pinFallback: 'ピン',
+  pinCategoryChange: '変更',
+  pinCategoryRemove: '削除',
+  pinCategoryKeep: '維持',
+  pinCategoryNote: 'メモ',
+  removeEditAria: (name) => `${name} の編集を削除`,
+  undoRemovalAria: (name) => `${name} の削除を取り消す`,
+  deleteAddedAria: (shapeLabel) => `追加した${shapeLabel}を削除`,
+  purposeForAddedAria: (shapeLabel) => `追加した${shapeLabel}の目的`,
+  categoryForPinAria: (number) => `ピン ${number} のカテゴリ`,
+  commentForPinAria: (number) => `ピン ${number} のコメント`,
+  deletePinAria: (number) => `ピン ${number} を削除`,
+  listenerConnected: (agent) =>
+    `AI セッション（${agent}）に接続中 — フィードバックは直接送信されます`,
+  feedbackSentDirect: 'AI セッションに直接送信しました！',
+  feedbackSentRound: (round) => `フィードバックを送信しました（ラウンド ${round}）。`,
+  approvedBanner: (round) => `ラウンド ${round} を承認しました。`,
+  copied: 'コピーしました ✓',
+  copyPrSummary: 'PR サマリーをコピー',
+  approveUi: 'UI を承認',
+  approving: '承認中…',
+  sendFeedback: 'フィードバックを送信',
+  sending: '送信中…',
+  approveDialogTitle: 'UI 変更の承認を確認',
+  approveDialogBody:
+    '承認するとこの UI レビューのラウンドが確定し、承認されたデザインのバックエンドと API 実装が可能になります。',
+  roundLabel: 'ラウンド',
+  branchLabel: 'ブランチ',
+  commitLabel: 'コミット',
+  cancel: 'キャンセル',
+  confirmApprove: '承認を確定',
+  sendingFeedbackFailed: 'フィードバックの送信に失敗しました。',
+  approvingFailed: 'ラウンドの承認に失敗しました。',
+  loadingDiffFailed: '差分の読み込みに失敗しました。',
+  revertingFailed: '復元に失敗しました。',
+  clipboardUnavailable: 'このブラウザーではクリップボードを利用できません。',
+  copyFailed: 'コピーに失敗しました — ブラウザーがクリップボードアクセスを拒否しました。',
+  noRoundsYet: 'ラウンドはまだありません。フィードバックを送信してラウンド 1 を始めましょう。',
+  roundTitle: (round) => `ラウンド ${round}`,
+  noSummaryYet: 'サマリーはまだありません',
+  loadingDiff: '差分を読み込み中…',
+  noFileChanges: 'ファイル変更の記録はありません。',
+  fullDiff: '差分全文',
+  diffUnavailable: '差分を利用できません。',
+  beforeShot: '変更前',
+  annotatedShot: '注釈付き',
+  noBeforeShot: '変更前のショットがありません',
+  noAnnotatedShot: '注釈付きショットがありません',
+  noScreenshotsForRound: 'このラウンドのスクリーンショットはありません。',
+  revertToRound: (round) => `ラウンド ${round} に戻す`,
+  revertConfirmPrompt: (round) => `ブランチをラウンド ${round} に復元しますか？`,
+  confirmRevert: '復元を確定',
+  reverting: '復元中…',
+  revertBlockedDirty: '未コミットの変更があります。',
+  revertBlockedMain: 'main ブランチでは復元できません。',
+  parent: '↑ 親',
+  child: '↓ 子',
+  removeElement: '削除',
+  restoreElement: '復元',
+  resetElement: 'リセット',
+  deleteElement: '削除',
+  done: '完了',
+  save: '保存',
+  pinCategoryAria: 'ピンのカテゴリ',
+  pinAria: (number, categoryLabel) => `ピン ${number}：${categoryLabel}`,
+  pinChangePlaceholder: 'ここでは何を変更しますか？',
+  addedShapePurposeAria: '追加図形の目的',
+};
+
+/** All reviewer strings by language. */
+export const REVIEW_STRINGS: Record<ReviewLang, ReviewStrings> = {
+  en: EN_STRINGS,
+  'zh-TW': ZH_TW_STRINGS,
+  ja: JA_STRINGS,
+};
+
+/** Strings for one reviewer language (defaults to English). */
+export function getReviewStrings(lang: ReviewLang): ReviewStrings {
+  return REVIEW_STRINGS[lang] ?? EN_STRINGS;
+}

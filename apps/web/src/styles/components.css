@@ -5231,14 +5231,14 @@ button.pl-photo {
 .bm-map-fl-sheet {
   transition: bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* Non-parity map home embeds the nearby sheet at peek (~33% visible): the
-   floating controls rest just above the peek sheet (mirrors the inline
+/* Non-parity map home embeds the nearby sheet at compact peek: the
+   floating controls rest just above the compact peek sheet (mirrors the inline
    offsets in MapScreen). Parity keeps the v5 positioning untouched. */
 :root:not([data-parity]) .bm-locate.bm-locate-peek {
-  bottom: calc(var(--tab-h) + 204px);
+  bottom: calc(var(--tab-h) + 52px);
 }
 :root:not([data-parity]) .bm-map-fl-sheet.bm-map-fl-peek {
-  bottom: calc(var(--tab-h) + 204px);
+  bottom: calc(var(--tab-h) + 52px);
 }
 /* Non-parity map home: floating top card, right-side filter FAB + popover,
    and the slim bottom bar. Parity keeps the v5 chrome unchanged. */

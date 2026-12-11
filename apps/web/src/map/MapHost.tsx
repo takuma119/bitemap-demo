@@ -92,6 +92,13 @@ function readAllPlaces(): boolean {
   return new URLSearchParams(window.location.search).get('allPlaces') === '1';
 }
 
+function readFixedNowMs(): number | null {
+  const raw = (import.meta.env as Record<string, string | undefined>).VITE_FIXED_NOW_MS;
+  if (raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function mapCenter(fix: GeoFix | null, town: MapTown | null, mode: MapViewMode) {
   if (mode === 'away' && town !== null) {
     return { lat: town.centerLat, lng: town.centerLng };
@@ -121,7 +128,7 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   const [mapReady, setMapReady] = useState(false);
   const [fix, setFix] = useState<GeoFix | null>(null);
   const [permission, setPermission] = useState<GeoPermission>('prompt');
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => readFixedNowMs() ?? Date.now());
 
   // Profile-scoped work waits for a real session: `me.whoami` also answers for
   // synthetic dev-session users that have no `users` row, and every profile
@@ -213,7 +220,9 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
   useForceDark(visible && mode === 'night');
 
   // Tick the clock only to notice the 23:00/07:00 boundary while open.
+  // With a fixed dev clock, keep `now` pinned so the map stays in daytime.
   useEffect(() => {
+    if (readFixedNowMs() !== null) return undefined;
     const timer = window.setInterval(() => {
       setNow(Date.now());
     }, 60_000);

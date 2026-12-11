@@ -2,7 +2,13 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDevEnv, expandHome, resolveDevDbPath } from './dev.mjs';
+import * as dev from './dev.mjs';
+
+// dev.d.mts does not declare taipei4pmMs yet, so bind it through a typed
+// cast until the declaration is updated.
+const taipei4pmMs = (dev as unknown as { taipei4pmMs: (referenceNowMs?: number) => number })
+  .taipei4pmMs;
+const { buildDevEnv, expandHome, resolveDevDbPath } = dev;
 
 const HOME = '/home/dev';
 
@@ -63,6 +69,39 @@ describe('resolveDevDbPath', () => {
   });
 });
 
+describe('taipei4pmMs', () => {
+  it('returns 16:00 Asia/Taipei (08:00 UTC) on the same Taipei date', () => {
+    const ref = Date.UTC(2026, 11, 11, 0, 0, 0, 0); // 08:00 Taipei, same date
+    expect(taipei4pmMs(ref)).toBe(Date.UTC(2026, 11, 11, 8, 0, 0, 0));
+    const result = new Date(taipei4pmMs(ref) + 8 * 60 * 60 * 1000);
+    expect(result.getUTCHours()).toBe(16);
+    expect(result.getUTCMinutes()).toBe(0);
+    expect(result.getUTCSeconds()).toBe(0);
+    expect(result.getUTCMilliseconds()).toBe(0);
+  });
+
+  it('rolls to the next Taipei date after Taipei midnight', () => {
+    // 2026-12-11T17:00:00Z is 2026-12-12 01:00 Asia/Taipei.
+    const ref = Date.UTC(2026, 11, 11, 17, 0, 0, 0);
+    expect(taipei4pmMs(ref)).toBe(Date.UTC(2026, 11, 12, 8, 0, 0, 0));
+  });
+
+  it('handles the boundary either side of Taipei midnight', () => {
+    // 15:59:59Z is 23:59:59 Taipei on Dec 11; 16:00:00Z is 00:00 Taipei on Dec 12.
+    expect(taipei4pmMs(Date.UTC(2026, 11, 11, 15, 59, 59, 0))).toBe(
+      Date.UTC(2026, 11, 11, 8, 0, 0, 0),
+    );
+    expect(taipei4pmMs(Date.UTC(2026, 11, 11, 16, 0, 0, 0))).toBe(
+      Date.UTC(2026, 11, 12, 8, 0, 0, 0),
+    );
+  });
+
+  it('rolls across month and year boundaries', () => {
+    // 2026-12-31T16:00:00Z is 2027-01-01 00:00 Asia/Taipei.
+    expect(taipei4pmMs(Date.UTC(2026, 11, 31, 16, 0, 0, 0))).toBe(Date.UTC(2027, 0, 1, 8, 0, 0, 0));
+  });
+});
+
 describe('buildDevEnv', () => {
   it('defaults OTP_FIXED_CODE to 123456 when unset', () => {
     expect(buildDevEnv({}).OTP_FIXED_CODE).toBe('123456');
@@ -84,5 +123,45 @@ describe('buildDevEnv', () => {
     expect('UNUSED' in out).toBe(false);
     expect(input.OTP_FIXED_CODE).toBeUndefined();
     expect(out.OTP_FIXED_CODE).toBe('123456');
+  });
+
+  it('defaults FIXED_NOW_MS to 16:00 Asia/Taipei and DEV_AUTH to 1 when unset', () => {
+    const ref = Date.UTC(2026, 11, 11, 17, 0, 0, 0); // Dec 12 in Taipei
+    const expected = String(Date.UTC(2026, 11, 12, 8, 0, 0, 0));
+    expect(buildDevEnv({}, ref).FIXED_NOW_MS).toBe(expected);
+    expect(buildDevEnv({}, ref).DEV_AUTH).toBe('1');
+    expect(buildDevEnv({ FIXED_NOW_MS: undefined }, ref).FIXED_NOW_MS).toBe(expected);
+    expect(buildDevEnv({ FIXED_NOW_MS: undefined }, ref).DEV_AUTH).toBe('1');
+    expect(buildDevEnv({ DEV_AUTH: undefined }, ref).DEV_AUTH).toBe('1');
+  });
+
+  it('preserves an explicit DEV_AUTH when defaulting FIXED_NOW_MS', () => {
+    const ref = Date.UTC(2026, 11, 11, 0, 0, 0, 0);
+    const out = buildDevEnv({ DEV_AUTH: '0' }, ref);
+    expect(out.FIXED_NOW_MS).toBe(String(Date.UTC(2026, 11, 11, 8, 0, 0, 0)));
+    expect(out.DEV_AUTH).toBe('0');
+  });
+
+  it('preserves an explicit FIXED_NOW_MS and does not force DEV_AUTH', () => {
+    const ref = Date.UTC(2026, 11, 11, 17, 0, 0, 0);
+    const out = buildDevEnv({ FIXED_NOW_MS: '1234567890' }, ref);
+    expect(out.FIXED_NOW_MS).toBe('1234567890');
+    expect('DEV_AUTH' in out).toBe(false);
+    expect(buildDevEnv({ FIXED_NOW_MS: '1', DEV_AUTH: '0' }, ref).DEV_AUTH).toBe('0');
+  });
+
+  it('preserves an empty FIXED_NOW_MS and does not force DEV_AUTH', () => {
+    const ref = Date.UTC(2026, 11, 11, 17, 0, 0, 0);
+    const out = buildDevEnv({ FIXED_NOW_MS: '' }, ref);
+    expect(out.FIXED_NOW_MS).toBe('');
+    expect('FIXED_NOW_MS' in out).toBe(true);
+    expect('DEV_AUTH' in out).toBe(false);
+  });
+
+  it('syncs VITE_FIXED_NOW_MS from FIXED_NOW_MS and preserves an explicit VITE_FIXED_NOW_MS', () => {
+    const out = buildDevEnv({});
+    expect(out.VITE_FIXED_NOW_MS).toBe(out.FIXED_NOW_MS);
+    expect(buildDevEnv({ VITE_FIXED_NOW_MS: '1234567890' }).VITE_FIXED_NOW_MS).toBe('1234567890');
+    expect(buildDevEnv({ VITE_FIXED_NOW_MS: '' }).VITE_FIXED_NOW_MS).toBe('');
   });
 });

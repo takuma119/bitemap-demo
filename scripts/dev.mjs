@@ -3,7 +3,8 @@
  *
  * Resolves the local SQLite database with the same rules as
  * `apps/server/src/db/paths.ts`, runs `pnpm setup` first when that file is
- * missing, defaults `OTP_FIXED_CODE` to `123456`, prints the iPhone 17 Pro
+ * missing, defaults `OTP_FIXED_CODE` to `123456` and the dev clock to
+ * 16:00 Asia/Taipei today, prints the iPhone 17 Pro
  * preview URLs, then spawns the web + server dev servers in parallel and
  * forwards termination signals to them.
  *
@@ -22,6 +23,26 @@ const DEFAULT_DATA_DIR = '~/.bitemap-data';
 
 /** Dev OTP the web app's one-click sign-in (and the README) rely on. */
 const DEFAULT_OTP_FIXED_CODE = '123456';
+
+/** Asia/Taipei offset from UTC (UTC+8, no DST). */
+const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/**
+ * Returns Unix epoch milliseconds for 16:00:00.000 Asia/Taipei (UTC+8) on
+ * the Asia/Taipei calendar date containing `referenceNowMs`. (Pure.)
+ */
+export function taipei4pmMs(referenceNowMs = Date.now()) {
+  const shifted = new Date(referenceNowMs + TAIPEI_OFFSET_MS);
+  return Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+    8,
+    0,
+    0,
+    0,
+  );
+}
 
 /** Expands a leading `~` against an explicit home directory (pure). */
 export function expandHome(path, homeDir = homedir()) {
@@ -49,14 +70,29 @@ export function resolveDevDbPath(env = process.env, homeDir = homedir()) {
 /**
  * Child-process env for dev: copies every defined entry and defaults
  * `OTP_FIXED_CODE` to `123456` only when the caller left it unset (an
- * explicit value, even empty, is preserved).
+ * explicit value, even empty, is preserved). When `FIXED_NOW_MS` is unset,
+ * defaults it to 16:00 Asia/Taipei today (so stores are open) and defaults
+ * `DEV_AUTH` to `1` (required whenever `FIXED_NOW_MS` is set). An explicit
+ * `FIXED_NOW_MS`, even empty, is preserved as-is and does not force
+ * `DEV_AUTH`.
  */
-export function buildDevEnv(env = process.env) {
+export function buildDevEnv(env = process.env, referenceNowMs = Date.now()) {
   const out = {};
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) out[key] = value;
   }
   if (env.OTP_FIXED_CODE === undefined) out.OTP_FIXED_CODE = DEFAULT_OTP_FIXED_CODE;
+  if (env.FIXED_NOW_MS === undefined) {
+    out.FIXED_NOW_MS = String(taipei4pmMs(referenceNowMs));
+    if (env.DEV_AUTH === undefined) out.DEV_AUTH = '1';
+  }
+  if (
+    typeof out.FIXED_NOW_MS === 'string' &&
+    out.FIXED_NOW_MS !== '' &&
+    env.VITE_FIXED_NOW_MS === undefined
+  ) {
+    out.VITE_FIXED_NOW_MS = out.FIXED_NOW_MS;
+  }
   return out;
 }
 
@@ -79,6 +115,9 @@ function main() {
   console.log(`[dev] iPhone 17 Pro preview: http://127.0.0.1:${webPort}`);
   console.log(`[dev] Raw view:             http://127.0.0.1:${webPort}/?raw=1`);
   console.log('[dev] Dev sign-in code: 123456 (OTP_FIXED_CODE)');
+  if (childEnv.FIXED_NOW_MS) {
+    console.log('[dev] Dev clock:            16:00 Asia/Taipei (FIXED_NOW_MS)');
+  }
 
   const child = spawn('pnpm', ['--parallel', '-r', '--filter', './apps/*', 'dev'], {
     stdio: 'inherit',

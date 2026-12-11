@@ -21,10 +21,14 @@ import type { ReactElement, ReactNode } from 'react';
 import './DevPhoneShell.css';
 import { IframeReviewOverlay } from './IframeReviewOverlay';
 import { ReviewDrawer } from './ReviewDrawer';
+import { REVIEW_LANG_OPTIONS, getReviewStrings, useReviewLang } from './reviewI18n';
+import type { ReviewStrings } from './reviewI18n';
 import { DEFAULT_GIT_INFO, IDLE_REVIEW_STATE, emptyReviewDraft } from './reviewTypes';
 import type {
   AddedShape,
   BasicShapeKind,
+  BuildingPreviewInfo,
+  CapturingInfo,
   DeleteMark,
   GitInfo,
   LayoutEdit,
@@ -75,13 +79,8 @@ const REVIEW_STATE_URL = '/__dev-review/state';
 const REVIEW_DRAFT_URL = '/__dev-review/draft';
 const REVIEW_UNLOCK_URL = '/__dev-review/unlock';
 const REVIEW_VIEWPORT_URL = '/__dev-review/viewport';
-const REVIEW_SNAPSHOT_URL = '/__dev-review/snapshot';
-const SHAPE_OPTIONS: { kind: BasicShapeKind; label: string }[] = [
-  { kind: 'box', label: 'Box' },
-  { kind: 'pill', label: 'Pill' },
-  { kind: 'circle', label: 'Circle' },
-  { kind: 'text', label: 'Text' },
-];
+const REVIEW_PREVIEW_BUILD_URL = '/__dev-review/preview-build';
+const SHAPE_KINDS: BasicShapeKind[] = ['box', 'pill', 'circle', 'text'];
 const REVIEW_AUTOSAVE_DEBOUNCE_MS = 600;
 const FILE_ACTIVITY_WINDOW_MS = 3_000;
 const MAX_HISTORY_DEPTH = 100;
@@ -119,8 +118,42 @@ function assetUrl(path: string): string {
 }
 
 /** Version heading: `v0 · Baseline` for the baseline, else `v<n>`. */
-function versionLabel(round: RoundRecord): string {
-  return round.round === 0 || round.status === 'baseline' ? 'v0 · Baseline' : `v${round.round}`;
+function versionLabel(round: RoundRecord, strings: ReviewStrings): string {
+  return round.round === 0 || round.status === 'baseline'
+    ? strings.baselineVersion
+    : `v${round.round}`;
+}
+
+/** Localised badge text for a round/review status (the raw value stays in `data-status`). */
+function statusLabel(status: string, strings: ReviewStrings): string {
+  switch (status) {
+    case 'baseline':
+      return strings.statusBaseline;
+    case 'ready':
+      return strings.statusReady;
+    case 'changes_requested':
+      return strings.statusChangesRequested;
+    case 'approved':
+      return strings.statusApproved;
+    case 'reverted':
+      return strings.statusReverted;
+    default:
+      return status;
+  }
+}
+
+/** Localised label for a basic add-shape kind. */
+function shapeLabel(kind: BasicShapeKind, strings: ReviewStrings): string {
+  switch (kind) {
+    case 'box':
+      return strings.shapeBox;
+    case 'pill':
+      return strings.shapePill;
+    case 'circle':
+      return strings.shapeCircle;
+    case 'text':
+      return strings.shapeText;
+  }
 }
 
 /** Short local time for a version row, falling back to the raw string. */
@@ -131,9 +164,63 @@ function formatShortTime(iso: string): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/** True when a version has a captured screenshot for this exact route. */
+function hasRouteShot(round: RoundRecord, route: string): boolean {
+  return (round.screenshots ?? []).some(
+    (s) => s.route === route && Boolean(s.beforePath ?? s.annotatedPath),
+  );
+}
+
+/**
+ * Shared UI surfaces whose changes can affect any page (the app shell,
+ * shared components/styles, and the HTML entry).
+ */
+const SHARED_UI_PREFIXES = [
+  'apps/web/src/ui/',
+  'apps/web/src/styles/',
+  'apps/web/src/app/',
+  'apps/web/src/App.tsx',
+  'apps/web/index.html',
+];
+
+/** Source prefixes that implement one route (see `roundTouchesRoute`). */
+function routePrefixes(route: string): string[] {
+  if (route === '/') return ['apps/web/src/screens/map/', 'apps/web/src/map/'];
+  if (route === '/rank' || route.startsWith('/rank/')) return ['apps/web/src/screens/rank/'];
+  if (route === '/meals' || route.startsWith('/meals/')) return ['apps/web/src/screens/meals/'];
+  if (route === '/bites' || route.startsWith('/bites/')) {
+    return ['apps/web/src/screens/bites/', 'apps/web/src/screens/social/'];
+  }
+  if (route === '/me' || route.startsWith('/me/')) {
+    return ['apps/web/src/screens/me/', 'apps/web/src/screens/profile/'];
+  }
+  if (route.startsWith('/place/')) {
+    return ['apps/web/src/screens/place/', 'apps/web/src/screens/map/'];
+  }
+  if (route === '/onboarding' || route.startsWith('/onboarding/')) {
+    return ['apps/web/src/screens/onboarding/'];
+  }
+  return [];
+}
+
+/**
+ * True when a round's git changes touched `route`: any changed file under
+ * the route's own sources or the shared UI prefixes. The baseline always
+ * touches every route; a round without file data (a manual snapshot)
+ * falls back to whether it has a screenshot of the route.
+ */
+function roundTouchesRoute(round: RoundRecord, route: string): boolean {
+  if (round.round === 0 || round.status === 'baseline') return true;
+  const prefixes = [...routePrefixes(route), ...SHARED_UI_PREFIXES];
+  if (round.filesChanged.length > 0) {
+    return round.filesChanged.some((file) => prefixes.some((prefix) => file.startsWith(prefix)));
+  }
+  return hasRouteShot(round, route);
+}
+
 /**
  * Best screenshot for the left (previous) phone: exact route+theme, then
- * route only, then any shot with a path. Fallbacks carry a small badge.
+ * route only (with a theme badge). Never falls back to another route.
  */
 function pickLeftShot(
   round: RoundRecord,
@@ -147,11 +234,7 @@ function pickLeftShot(
   if (exact !== undefined) return { path: pathOf(exact), badge: null };
   const byRoute = shots.find((s) => s.route === route && pathOf(s) !== null);
   if (byRoute !== undefined) {
-    return { path: pathOf(byRoute), badge: `Showing ${byRoute.route} (${byRoute.theme ?? '?'})` };
-  }
-  const any = shots.find((s) => pathOf(s) !== null);
-  if (any !== undefined) {
-    return { path: pathOf(any), badge: `Showing ${any.route} (${any.theme ?? '?'})` };
+    return { path: pathOf(byRoute), badge: `${byRoute.theme ?? '?'} theme` };
   }
   return { path: null, badge: null };
 }
@@ -242,6 +325,7 @@ type SignInState = 'idle' | 'busy' | 'done' | 'error';
 
 export function DevPhoneShell(): ReactElement {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const leftIframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
   const themeObserverRef = useRef<MutationObserver | null>(null);
   /** Last outer URL written by route sync (so polls only write on change). */
@@ -270,20 +354,28 @@ export function DevPhoneShell(): ReactElement {
   const [addShapeKind, setAddShapeKind] = useState<BasicShapeKind>('box');
   /** `null` = auto (compare on once versions exist); the toggle overrides. */
   const [comparePref, setComparePref] = useState<boolean | null>(null);
-  /** Manually chosen left-phone version; `null` auto-tracks the previous. */
-  const [manualLeftRound, setManualLeftRound] = useState<number | null>(null);
-  const [versionsCollapsed, setVersionsCollapsed] = useState(false);
-  const [snapshotState, setSnapshotState] = useState<'idle' | 'busy' | 'saved' | 'fallback'>(
-    'idle',
+  /** Manually chosen left-phone version per route; each page keeps its own. */
+  const [manualLeftByRoute, setManualLeftByRoute] = useState<Record<string, number>>({});
+  const [versionScope, setVersionScope] = useState<'page' | 'all'>('page');
+  const [capturing, setCapturing] = useState<CapturingInfo | null>(null);
+  const [buildingPreview, setBuildingPreview] = useState<BuildingPreviewInfo | null>(null);
+  /** Whether the left phone follows the live phone's route (compare mode). */
+  const [routeSynced, setRouteSynced] = useState(true);
+  /** Rounds already asked to lazily build an interactive preview. */
+  const requestedBuildRef = useRef<Set<number>>(new Set());
+  /** Reactive mirror of `requestedBuildRef` for the building UI state. */
+  const [requestedBuildRounds, setRequestedBuildRounds] = useState<ReadonlySet<number>>(
+    () => new Set<number>(),
   );
+  const [versionsCollapsed, setVersionsCollapsed] = useState(false);
+  const [lang, setLang] = useReviewLang();
+  const t = getReviewStrings(lang);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('review');
   const [selected, setSelected] = useState<ReviewSelection>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [fileActive, setFileActive] = useState(false);
-  const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
-  const [promptCopied, setPromptCopied] = useState(false);
   const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
   const draftRef = useRef<ReviewDraft>(draft);
   const pastRef = useRef<ReviewDraft[]>([]);
@@ -300,14 +392,25 @@ export function DevPhoneShell(): ReactElement {
     return [...filtered].sort((a, b) => a.round - b.round);
   }, [rounds, gitInfo.branch]);
 
-  const compareActive = comparePref ?? sessionVersions.length > 0;
+  const pageVersions = sessionVersions.filter(
+    (r) =>
+      roundTouchesRoute(r, routePath) ||
+      hasRouteShot(r, routePath) ||
+      (capturing !== null && capturing.round === r.round && capturing.route === routePath) ||
+      (buildingPreview !== null && buildingPreview.round === r.round),
+  );
+  const visibleVersions = versionScope === 'page' ? pageVersions : sessionVersions;
+  const compareActive = comparePref ?? (sessionVersions.length > 0 || capturing !== null);
   const defaultLeftRound =
-    sessionVersions.length >= 2
-      ? (sessionVersions[sessionVersions.length - 2]?.round ?? null)
-      : (sessionVersions[0]?.round ?? null);
+    pageVersions.length >= 2
+      ? (pageVersions[pageVersions.length - 2]?.round ?? null)
+      : pageVersions.length === 1
+        ? (pageVersions[0]?.round ?? null)
+        : null;
+  const manualForRoute = manualLeftByRoute[routePath] ?? null;
   const leftRound =
-    manualLeftRound !== null && sessionVersions.some((r) => r.round === manualLeftRound)
-      ? manualLeftRound
+    manualForRoute !== null && sessionVersions.some((r) => r.round === manualForRoute)
+      ? manualForRoute
       : defaultLeftRound;
   const leftVersion =
     leftRound !== null ? (sessionVersions.find((r) => r.round === leftRound) ?? null) : null;
@@ -315,6 +418,24 @@ export function DevPhoneShell(): ReactElement {
     leftVersion !== null
       ? pickLeftShot(leftVersion, routePath, theme)
       : { path: null, badge: null };
+  const leftIsInteractive = leftVersion !== null && leftVersion.hasPreviewBuild === true;
+  const leftIsBuilding =
+    leftVersion !== null &&
+    leftVersion.hasPreviewBuild !== true &&
+    (buildingPreview?.round === leftVersion.round || requestedBuildRounds.has(leftVersion.round));
+  /**
+   * Initial interactive-preview src, frozen per round: later route/theme
+   * changes reach the left phone by `postMessage` (no iframe reload).
+   */
+  const leftPreviewSrc = useMemo(
+    (): string | null =>
+      leftVersion !== null && leftVersion.hasPreviewBuild === true
+        ? `/__dev-review/preview/v${leftVersion.round}${routePath}?dev_phone=1&theme=${theme}`
+        : null,
+    // Memoized per round on purpose: route/theme sync via postMessage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [leftVersion?.round, leftVersion?.hasPreviewBuild],
+  );
 
   const scale =
     fitMode && stageSize.width > 0 && stageSize.height > 0
@@ -502,27 +623,15 @@ export function DevPhoneShell(): ReactElement {
     } catch {
       /* iframe mid-navigation: bm.theme applies when it loads */
     }
-  }, [theme]);
-
-  const openRawView = useCallback((): void => {
-    const url = new URL(routePath, window.location.origin);
     try {
-      const href = iframeRef.current?.contentWindow?.location.href;
-      if (href !== undefined && href !== '') {
-        const iframeUrl = new URL(href);
-        if (iframeUrl.origin === window.location.origin) {
-          url.pathname = iframeUrl.pathname;
-          url.search = iframeUrl.search;
-          url.hash = iframeUrl.hash;
-        }
-      }
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: next },
+        window.location.origin,
+      );
     } catch {
-      /* keep the pill route when the frame is mid-navigation */
+      /* left preview mid-navigation: its onLoad syncs the theme */
     }
-    url.searchParams.delete('dev_phone');
-    url.searchParams.set('raw', '1');
-    window.location.href = url.toString();
-  }, [routePath]);
+  }, [theme]);
 
   /**
    * One-click sign-in as the dev account. Reuses the session when onboarding
@@ -533,7 +642,7 @@ export function DevPhoneShell(): ReactElement {
    */
   const devSignIn = useCallback(async (): Promise<void> => {
     setSignInState('busy');
-    setSignInMessage('Signing in…');
+    setSignInMessage(null);
     try {
       const existing = await trpcGet<SessionSummary | null>('auth.session').catch(() => null);
       if (existing?.onboardingDone !== true) {
@@ -561,14 +670,14 @@ export function DevPhoneShell(): ReactElement {
         }
       }
       setSignInState('done');
-      setSignInMessage('Signed in');
+      setSignInMessage(null);
       navigateIframeHome();
     } catch (error) {
       const code = error instanceof Error ? error.message : 'unknown error';
       setSignInState('error');
-      setSignInMessage(`Sign-in failed (${code}) — is OTP_FIXED_CODE=123456 set?`);
+      setSignInMessage(t.signInFailed(code));
     }
-  }, [navigateIframeHome]);
+  }, [navigateIframeHome, t]);
 
   /** Applies a backend state payload; adopts its draft when safe to do so. */
   const applyBackendState = useCallback((payload: ReviewBackendState): void => {
@@ -578,6 +687,8 @@ export function DevPhoneShell(): ReactElement {
     if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
     if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
     setListener(payload.listener ?? null);
+    setCapturing(payload.capturing ?? null);
+    setBuildingPreview(payload.buildingPreview ?? null);
     if (payload.draft === null || typeof payload.draft !== 'object') return;
     // Older backends omit `additions` (and maybe `deletes`): normalise so
     // every consumer can treat the draft arrays as always present.
@@ -630,6 +741,8 @@ export function DevPhoneShell(): ReactElement {
           draft?: ReviewDraft;
           git?: GitInfo;
           listener?: ReviewListenerInfo | null;
+          capturing?: CapturingInfo | null;
+          buildingPreview?: BuildingPreviewInfo | null;
         };
         try {
           parsed = JSON.parse(event.data) as typeof parsed;
@@ -643,6 +756,8 @@ export function DevPhoneShell(): ReactElement {
             draft: parsed.draft ?? draftRef.current,
             git: parsed.git ?? DEFAULT_GIT_INFO,
             listener: parsed.listener ?? null,
+            capturing: parsed.capturing ?? null,
+            buildingPreview: parsed.buildingPreview ?? null,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
@@ -693,33 +808,59 @@ export function DevPhoneShell(): ReactElement {
     return () => window.clearTimeout(timer);
   }, [routePath, theme]);
 
-  /** Manual snapshot of the current route/theme (brief busy/saved feedback). */
-  const takeSnapshot = useCallback(async (): Promise<void> => {
-    setSnapshotState('busy');
+  // Lazily build the interactive preview for a left version that has none
+  // (evicted from the backend cache); requested once per round.
+  useEffect(() => {
+    if (leftVersion === null || leftVersion.hasPreviewBuild === true) return;
+    if (requestedBuildRef.current.has(leftVersion.round)) return;
+    requestedBuildRef.current.add(leftVersion.round);
+    setRequestedBuildRounds((prev) => {
+      if (prev.has(leftVersion.round)) return prev;
+      const next = new Set(prev);
+      next.add(leftVersion.round);
+      return next;
+    });
+    fetch(REVIEW_PREVIEW_BUILD_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ round: leftVersion.round }),
+    }).catch(() => undefined);
+  }, [leftVersion]);
+
+  // Route sync (compare stage): mirror the live phone's route into the
+  // interactive left phone without reloading it.
+  useEffect(() => {
+    if (!routeSynced || !leftIsInteractive) return;
     try {
-      const response = await fetch(REVIEW_SNAPSHOT_URL, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ route: routePath, theme }),
-      });
-      const data: unknown = response.ok ? await response.json().catch(() => null) : null;
-      setSnapshotState(
-        data !== null && typeof data === 'object' && (data as { ok?: unknown }).ok === true
-          ? 'saved'
-          : 'fallback',
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:navigate', route: routePath },
+        window.location.origin,
       );
     } catch {
-      setSnapshotState('fallback');
+      /* left preview mid-navigation: its onLoad resyncs the route */
     }
-  }, [routePath, theme]);
+  }, [routePath, routeSynced, leftIsInteractive]);
 
-  // Snapshot feedback is transient: revert to the idle label after 2 s.
+  // Theme sync: every resolved theme change reaches both phones.
   useEffect(() => {
-    if (snapshotState !== 'saved' && snapshotState !== 'fallback') return undefined;
-    const timer = window.setTimeout(() => setSnapshotState('idle'), 2_000);
-    return () => window.clearTimeout(timer);
-  }, [snapshotState]);
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* iframe mid-navigation: bm.theme applies when it loads */
+    }
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* left preview mid-navigation: its onLoad resyncs the theme */
+    }
+  }, [theme]);
 
   // Agent lock: while working, review exits cleanly (draft preserved).
   // Render-phase adjustment (React's documented prop→state sync pattern).
@@ -917,16 +1058,6 @@ export function DevPhoneShell(): ReactElement {
       .catch(() => undefined);
   }, []);
 
-  const copyAgentPrompt = useCallback((): void => {
-    if (agentPrompt === null) return;
-    const clipboard = navigator.clipboard;
-    if (clipboard === undefined) return;
-    clipboard
-      .writeText(agentPrompt)
-      .then(() => setPromptCopied(true))
-      .catch(() => setPromptCopied(false));
-  }, [agentPrompt]);
-
   const toggleReviewActive = useCallback((): void => {
     setReviewActive((current) => {
       if (!current) {
@@ -941,6 +1072,42 @@ export function DevPhoneShell(): ReactElement {
     attachThemeObserver();
     syncFromIframe();
   }, [attachThemeObserver, syncFromIframe]);
+
+  /**
+   * Smooth Send Feedback flow: leave Review & Edit, open Compare, and pin
+   * the just-reviewed round to the left phone so Latest (Live) on the
+   * right keeps streaming the agent's edits via HMR.
+   */
+  const handleFeedbackSubmitted = useCallback(
+    (submittedRound: number): void => {
+      setReviewActive(false);
+      setComparePref(true);
+      setManualLeftByRoute((prev) => ({ ...prev, [routePath]: submittedRound }));
+    },
+    [routePath],
+  );
+
+  /** Left preview load: resync route (when linked) and theme into the frame. */
+  const onLeftIframeLoad = useCallback((): void => {
+    try {
+      if (routeSynced) {
+        leftIframeRef.current?.contentWindow?.postMessage(
+          { type: 'bm:navigate', route: routePath },
+          window.location.origin,
+        );
+      }
+    } catch {
+      /* frame mid-navigation: route sync effect resyncs */
+    }
+    try {
+      leftIframeRef.current?.contentWindow?.postMessage(
+        { type: 'bm:set-theme', mode: theme },
+        window.location.origin,
+      );
+    } catch {
+      /* frame mid-navigation: theme sync effect resyncs */
+    }
+  }, [routePath, routeSynced, theme]);
 
   /** One iPhone hardware frame (scaled) around arbitrary screen content. */
   const renderPhoneFrame = (screenContent: ReactNode): ReactElement => (
@@ -974,8 +1141,10 @@ export function DevPhoneShell(): ReactElement {
 
   const leftCaption =
     leftVersion !== null
-      ? `${versionLabel(leftVersion)}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
-      : 'No previous version';
+      ? `${versionLabel(leftVersion, t)}${leftVersion.commitSha ? ` (${leftVersion.commitSha.slice(0, 7)})` : ''} · ${routePath}${leftVersion.summary ? ` · ${leftVersion.summary}` : ''}`
+      : t.noPreviousVersion;
+
+  const rightCaption = `${t.latestLive}${gitInfo.headSha ? ` (${gitInfo.headSha.slice(0, 7)})` : ''} · ${routePath}`;
 
   /** Live app screen (right phone in compare mode, the only phone otherwise). */
   const liveScreenContent = (
@@ -990,6 +1159,7 @@ export function DevPhoneShell(): ReactElement {
         onLoad={onIframeLoad}
       />
       <IframeReviewOverlay
+        lang={lang}
         iframeRef={iframeRef}
         scale={scale}
         reviewActive={reviewActive}
@@ -1021,29 +1191,66 @@ export function DevPhoneShell(): ReactElement {
     </>
   );
 
-  /** Previous-version screen (left phone in compare mode): a still image. */
+  /**
+   * Previous-version screen (left phone in compare mode): the live
+   * interactive preview build when available, the captured still while its
+   * build runs (or on older backends), else the snapshot prompt.
+   */
   const leftScreenContent = (
     <>
-      {leftShot.path !== null ? (
+      {leftIsInteractive && leftVersion !== null ? (
+        <>
+          <iframe
+            key={leftVersion.round}
+            ref={leftIframeRef}
+            className="bm-devphone-iframe"
+            src={leftPreviewSrc ?? undefined}
+            title={`Previous version ${versionLabel(leftVersion, t)} — interactive preview`}
+            width={SCREEN_WIDTH}
+            height={SCREEN_HEIGHT}
+            onLoad={onLeftIframeLoad}
+          />
+          <span className="bm-devphone-compare-fallback">{t.interactiveBadge}</span>
+        </>
+      ) : leftIsBuilding && leftVersion !== null ? (
+        leftShot.path !== null ? (
+          <>
+            <img
+              className="bm-devphone-compare-shot"
+              src={assetUrl(leftShot.path)}
+              alt={`Previous version — ${leftCaption}`}
+            />
+            <span className="bm-devphone-compare-building" role="status">
+              {t.buildingInteractivePreview}
+            </span>
+          </>
+        ) : (
+          <div className="bm-devphone-compare-empty">
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              {t.buildingInteractivePreviewFor(leftVersion.round)}
+            </span>
+          </div>
+        )
+      ) : leftShot.path !== null ? (
         <img
           className="bm-devphone-compare-shot"
           src={assetUrl(leftShot.path)}
           alt={`Previous version — ${leftCaption}`}
         />
+      ) : capturing !== null && capturing.route === routePath ? (
+        <div className="bm-devphone-compare-empty">
+          <span className="bm-devphone-updating" role="status">
+            <span className="bm-devphone-dot" aria-hidden="true" />
+            {t.autoCapturingSnapshot(routePath)}
+          </span>
+        </div>
       ) : (
         <div className="bm-devphone-compare-empty">
-          <p>No snapshot captured for this version yet</p>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            disabled={snapshotState === 'busy'}
-            onClick={() => void takeSnapshot()}
-          >
-            {snapshotState === 'busy' ? 'Snapshotting…' : 'Capture snapshot'}
-          </button>
+          <p>{t.noSnapshotForRoute(routePath)}</p>
         </div>
       )}
-      {leftShot.badge !== null ? (
+      {!leftIsInteractive && !leftIsBuilding && leftShot.badge !== null ? (
         <span className="bm-devphone-compare-fallback">{leftShot.badge}</span>
       ) : null}
     </>
@@ -1052,102 +1259,111 @@ export function DevPhoneShell(): ReactElement {
   return (
     <div className="bm-devphone-studio" data-theme={theme}>
       <div className="bm-devphone-toolbar">
-        <div className="bm-devphone-pill" role="toolbar" aria-label="Dev phone preview controls">
+        <div className="bm-devphone-pill" role="toolbar" aria-label={t.toolbarAria}>
           <span
             className={`bm-devphone-live${healthy ? ' is-live' : ' is-down'}`}
             role="status"
             aria-live="polite"
           >
             <span className="bm-devphone-dot" aria-hidden="true" />
-            {healthy ? 'Live' : 'Reconnecting…'}
+            {healthy ? t.live : t.reconnecting}
           </span>
           {reviewState.status === 'working' ? (
             <>
               <span
                 className="bm-devphone-agent is-working"
                 role="status"
-                title={reviewState.summary !== '' ? reviewState.summary : 'Agent working'}
+                title={reviewState.summary !== '' ? reviewState.summary : t.agentWorking}
               >
                 <span className="bm-devphone-dot" aria-hidden="true" />
-                Agent working…
+                {t.agentWorking}
               </span>
               <button type="button" className="bm-devphone-btn" onClick={unlockReview}>
-                Unlock
+                {t.unlock}
               </button>
             </>
           ) : reviewState.status === 'ready' ? (
             <span className="bm-devphone-agent is-ready" role="status">
-              Ready · Round {reviewState.round}
+              {t.readyRound(reviewState.round)}
             </span>
           ) : reviewState.status === 'changes_requested' ? (
             <span className="bm-devphone-agent is-changes" role="status">
-              Changes requested · Round {reviewState.round}
+              {t.changesRequestedRound(reviewState.round)}
             </span>
           ) : reviewState.status === 'approved' ? (
             <span className="bm-devphone-agent is-ready" role="status">
-              Approved · Round {reviewState.round}
+              {t.approvedRound(reviewState.round)}
             </span>
           ) : (
             <span className="bm-devphone-agent is-idle" role="status">
-              Idle
+              {t.idle}
             </span>
           )}
           {listener !== null ? (
             <span
               className="bm-devphone-listener-pill dp-listener-pill"
               role="status"
-              title={`AI session connected (${listener.agent})`}
+              title={t.aiConnectedTitle(listener.agent)}
             >
               <span className="bm-devphone-listener-dot dp-listener-dot" aria-hidden="true" />
-              AI Connected
+              {t.aiConnected}
             </span>
           ) : null}
           {fileActive ? (
             <span className="bm-devphone-updating" role="status">
               <span className="bm-devphone-dot" aria-hidden="true" />
-              Updating…
+              {t.updating}
+            </span>
+          ) : null}
+          {capturing !== null ? (
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              {t.snapshottingRoute(capturing.route)}
+            </span>
+          ) : null}
+          {buildingPreview !== null ? (
+            <span className="bm-devphone-updating" role="status">
+              <span className="bm-devphone-dot" aria-hidden="true" />
+              {t.buildingVersion(buildingPreview.round)}
             </span>
           ) : null}
           <span className="bm-devphone-route" title={routePath}>
             {routePath}
           </span>
           <button type="button" className="bm-devphone-btn" onClick={toggleTheme}>
-            {theme === 'dark' ? 'Light' : 'Dark'}
+            {theme === 'dark' ? t.light : t.dark}
           </button>
+          <select
+            className="bm-devphone-lang-select"
+            aria-label="Reviewer language"
+            value={lang}
+            onChange={(event) => setLang(event.target.value as typeof lang)}
+          >
+            {REVIEW_LANG_OPTIONS.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="bm-devphone-btn"
             aria-pressed={!fitMode}
             onClick={() => setFitMode((current) => !current)}
           >
-            {fitMode ? '100%' : 'Fit'}
+            {fitMode ? '100%' : t.fit}
           </button>
           <button type="button" className="bm-devphone-btn" onClick={reloadIframe}>
-            Reload
-          </button>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            disabled={snapshotState === 'busy'}
-            title="Capture a snapshot of the current screen"
-            onClick={() => void takeSnapshot()}
-          >
-            {snapshotState === 'busy'
-              ? 'Snapshotting…'
-              : snapshotState === 'saved'
-                ? 'Saved ✓'
-                : snapshotState === 'fallback'
-                  ? 'Snapshot unavailable'
-                  : 'Snapshot'}
+            {t.reload}
           </button>
           <button
             type="button"
             className="bm-devphone-btn"
             aria-pressed={compareActive}
-            title="Previous version → Latest (live)"
+            title={t.compareTitle}
             onClick={() => setComparePref(compareActive ? false : true)}
           >
-            {compareActive ? 'Single' : 'Compare'}
+            {compareActive ? t.single : t.compare}
           </button>
           <button
             type="button"
@@ -1155,22 +1371,17 @@ export function DevPhoneShell(): ReactElement {
             disabled={signInState === 'busy'}
             onClick={() => void devSignIn()}
           >
-            {signInState === 'busy' ? 'Signing in…' : 'Dev Sign-In'}
-          </button>
-          <button type="button" className="bm-devphone-btn" onClick={openRawView}>
-            Raw view
+            {signInState === 'busy' ? t.signingIn : t.devSignIn}
           </button>
           <button
             type="button"
             className={`bm-devphone-btn bm-devphone-review-btn${reviewActive ? ' is-active' : ''}${reviewState.status === 'ready' && !reviewActive ? ' is-ready' : ''}`}
             aria-pressed={reviewActive}
             disabled={reviewState.locked}
-            title={
-              reviewState.locked ? 'Locked while AI agent is editing UI' : 'Review & edit the UI'
-            }
+            title={reviewState.locked ? t.reviewEditLockedTitle : t.reviewEditTitle}
             onClick={toggleReviewActive}
           >
-            Review &amp; Edit
+            {t.reviewEdit}
           </button>
           <button
             type="button"
@@ -1185,10 +1396,10 @@ export function DevPhoneShell(): ReactElement {
               }
             }}
           >
-            History
+            {t.history}
             {rounds.length > 0 ? <span className="bm-devphone-count">{rounds.length}</span> : null}
           </button>
-          {signInMessage !== null ? (
+          {signInState === 'error' && signInMessage !== null ? (
             <span
               className={`bm-devphone-feedback is-${signInState}`}
               role="status"
@@ -1204,7 +1415,7 @@ export function DevPhoneShell(): ReactElement {
           <div
             className="bm-devphone-pill bm-devphone-subbar"
             role="toolbar"
-            aria-label="Review tools"
+            aria-label={t.reviewToolsAria}
           >
             <button
               type="button"
@@ -1212,7 +1423,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'use'}
               onClick={() => setReviewMode('use')}
             >
-              Use <span className="bm-devphone-kbd">(U)</span>
+              {t.modeUse} <span className="bm-devphone-kbd">(U)</span>
             </button>
             <button
               type="button"
@@ -1220,7 +1431,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'edit'}
               onClick={() => setReviewMode('edit')}
             >
-              Edit <span className="bm-devphone-kbd">(E)</span>
+              {t.modeEdit} <span className="bm-devphone-kbd">(E)</span>
             </button>
             <button
               type="button"
@@ -1228,23 +1439,23 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'add'}
               onClick={() => setReviewMode('add')}
             >
-              Add <span className="bm-devphone-kbd">(A)</span>
+              {t.modeAdd} <span className="bm-devphone-kbd">(A)</span>
             </button>
             {reviewMode === 'add' ? (
               <span
                 className="bm-devphone-shape-picker"
                 role="group"
-                aria-label="Basic shape to add"
+                aria-label={t.shapePickerAria}
               >
-                {SHAPE_OPTIONS.map((option) => (
+                {SHAPE_KINDS.map((kind) => (
                   <button
-                    key={option.kind}
+                    key={kind}
                     type="button"
                     className="bm-devphone-btn"
-                    aria-pressed={addShapeKind === option.kind}
-                    onClick={() => setAddShapeKind(option.kind)}
+                    aria-pressed={addShapeKind === kind}
+                    onClick={() => setAddShapeKind(kind)}
                   >
-                    {option.label}
+                    {shapeLabel(kind, t)}
                   </button>
                 ))}
               </span>
@@ -1255,7 +1466,7 @@ export function DevPhoneShell(): ReactElement {
               aria-pressed={reviewMode === 'pin'}
               onClick={() => setReviewMode('pin')}
             >
-              Pin <span className="bm-devphone-kbd">(P)</span>
+              {t.modePin} <span className="bm-devphone-kbd">(P)</span>
             </button>
             <button
               type="button"
@@ -1263,7 +1474,7 @@ export function DevPhoneShell(): ReactElement {
               disabled={!canUndo}
               onClick={undoReview}
             >
-              Undo
+              {t.undo}
             </button>
             <button
               type="button"
@@ -1271,16 +1482,11 @@ export function DevPhoneShell(): ReactElement {
               disabled={!canRedo}
               onClick={redoReview}
             >
-              Redo
+              {t.redo}
             </button>
             <button type="button" className="bm-devphone-btn" onClick={resetAllReview}>
-              Reset All
+              {t.resetAll}
             </button>
-            {agentPrompt !== null ? (
-              <button type="button" className="bm-devphone-btn is-accent" onClick={copyAgentPrompt}>
-                {promptCopied ? 'Copied ✓' : 'Copy Prompt'}
-              </button>
-            ) : null}
             <button
               type="button"
               className="bm-devphone-btn"
@@ -1294,7 +1500,7 @@ export function DevPhoneShell(): ReactElement {
                 }
               }}
             >
-              Review Panel
+              {t.reviewPanel}
             </button>
           </div>
         </div>
@@ -1303,12 +1509,12 @@ export function DevPhoneShell(): ReactElement {
         {compareActive ? (
           <aside
             className={`bm-devphone-versions${versionsCollapsed ? ' is-collapsed' : ''}`}
-            aria-label="Session versions"
+            aria-label={t.versionsAria}
           >
             <div className="bm-devphone-versions-head">
               {!versionsCollapsed ? (
                 <>
-                  <span className="bm-devphone-versions-title">Versions</span>
+                  <span className="bm-devphone-versions-title">{t.versions}</span>
                   <span className="bm-devphone-count">{sessionVersions.length}</span>
                 </>
               ) : null}
@@ -1316,38 +1522,98 @@ export function DevPhoneShell(): ReactElement {
                 type="button"
                 className="bm-devphone-versions-toggle"
                 aria-expanded={!versionsCollapsed}
-                aria-label={versionsCollapsed ? 'Expand versions' : 'Collapse versions'}
+                aria-label={versionsCollapsed ? t.expandVersions : t.collapseVersions}
                 onClick={() => setVersionsCollapsed((current) => !current)}
               >
                 {versionsCollapsed ? '›' : '‹'}
               </button>
             </div>
             {!versionsCollapsed ? (
-              <ol className="bm-devphone-versions-list">
-                {sessionVersions.map((round) => (
-                  <li key={round.round}>
-                    <button
-                      type="button"
-                      className={`bm-devphone-version${round.round === leftRound ? ' is-active' : ''}`}
-                      aria-pressed={round.round === leftRound}
-                      onClick={() => setManualLeftRound(round.round)}
-                    >
-                      <span className="bm-devphone-version-row">
-                        <span className="bm-devphone-version-name">{versionLabel(round)}</span>
-                        <span className="bm-devphone-version-status" data-status={round.status}>
-                          {round.status}
+              <div className="bm-devphone-versions-subhead">
+                <span className="bm-devphone-versions-route" title={routePath}>
+                  {routePath}
+                </span>
+                <div
+                  className="bm-devphone-versions-scope"
+                  role="group"
+                  aria-label={t.versionScopeAria}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={versionScope === 'page'}
+                    onClick={() => setVersionScope('page')}
+                  >
+                    {t.thisPage}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={versionScope === 'all'}
+                    onClick={() => setVersionScope('all')}
+                  >
+                    {t.allScope}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {!versionsCollapsed ? (
+              visibleVersions.length === 0 ? (
+                <p className="bm-devphone-versions-empty">
+                  {capturing !== null && capturing.route === routePath
+                    ? t.autoCapturingRoute(routePath)
+                    : t.noVersionsForRoute(routePath)}
+                </p>
+              ) : (
+                <ol className="bm-devphone-versions-list">
+                  {visibleVersions.map((round) => (
+                    <li key={round.round}>
+                      <button
+                        type="button"
+                        className={`bm-devphone-version${round.round === leftRound ? ' is-active' : ''}`}
+                        aria-pressed={round.round === leftRound}
+                        onClick={() =>
+                          setManualLeftByRoute((prev) => ({ ...prev, [routePath]: round.round }))
+                        }
+                      >
+                        <span className="bm-devphone-version-row">
+                          <span className="bm-devphone-version-name">{versionLabel(round, t)}</span>
+                          <span className="bm-devphone-version-status" data-status={round.status}>
+                            {statusLabel(round.status, t)}
+                          </span>
                         </span>
-                      </span>
-                      {round.summary ? (
-                        <span className="bm-devphone-version-summary">{round.summary}</span>
-                      ) : null}
-                      <span className="bm-devphone-version-meta">
-                        {formatShortTime(round.createdAt)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
+                        {round.summary ? (
+                          <span className="bm-devphone-version-summary">{round.summary}</span>
+                        ) : null}
+                        <span className="bm-devphone-version-meta">
+                          <span>{formatShortTime(round.createdAt)}</span>
+                          {round.commitSha ? (
+                            <span className="bm-devphone-version-sha">
+                              {round.commitSha.slice(0, 7)}
+                            </span>
+                          ) : null}
+                          {round.hasPreviewBuild === true ? (
+                            <span className="bm-devphone-version-live">{t.versionLive}</span>
+                          ) : null}
+                          {buildingPreview?.round === round.round ? (
+                            <span className="bm-devphone-version-live is-building">
+                              {t.versionBuilding}
+                            </span>
+                          ) : null}
+                          {capturing !== null &&
+                          capturing.round === round.round &&
+                          capturing.route === routePath ? (
+                            <span className="bm-devphone-version-capturing">
+                              {t.versionCapturing}
+                            </span>
+                          ) : null}
+                          {versionScope === 'all' && !hasRouteShot(round, routePath) ? (
+                            <span>{t.noShotForPage}</span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )
             ) : null}
           </aside>
         ) : null}
@@ -1365,11 +1631,24 @@ export function DevPhoneShell(): ReactElement {
                   {renderPhoneFrame(leftScreenContent)}
                 </div>
               </div>
-              <div className="bm-devphone-compare-arrow" aria-hidden="true">
-                →
+              <div className="bm-devphone-compare-mid">
+                <div className="bm-devphone-compare-arrow" aria-hidden="true">
+                  →
+                </div>
+                <button
+                  type="button"
+                  className="bm-devphone-btn bm-devphone-compare-sync"
+                  aria-pressed={routeSynced}
+                  title={t.syncRouteTitle}
+                  onClick={() => setRouteSynced((v) => !v)}
+                >
+                  {routeSynced ? t.synced : t.unlinked}
+                </button>
               </div>
               <div className="bm-devphone-compare-col">
-                <div className="bm-devphone-compare-caption">Latest (Live)</div>
+                <div className="bm-devphone-compare-caption" title={rightCaption}>
+                  {rightCaption}
+                </div>
                 <div
                   className="bm-devphone-scalebox"
                   style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
@@ -1389,6 +1668,7 @@ export function DevPhoneShell(): ReactElement {
         </main>
         {drawerOpen ? (
           <ReviewDrawer
+            lang={lang}
             tab={drawerTab}
             onTabChange={setDrawerTab}
             onClose={() => setDrawerOpen(false)}
@@ -1408,11 +1688,8 @@ export function DevPhoneShell(): ReactElement {
             onUpdateAddition={updateAddition}
             onRemoveAddition={removeAddition}
             onAfterRevert={reloadIframe}
+            onFeedbackSubmitted={handleFeedbackSubmitted}
             listener={listener}
-            onAgentPrompt={(prompt) => {
-              setAgentPrompt(prompt);
-              setPromptCopied(false);
-            }}
           />
         ) : null}
       </div>

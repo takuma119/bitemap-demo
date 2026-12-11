@@ -419,13 +419,6 @@ export function RankScreen() {
     setSearchParams(next, { replace: true });
   };
 
-  const setFilter = (nextFilter: RankChipFilter) => {
-    const next = new URLSearchParams(searchParams);
-    if (nextFilter === 'hot') next.delete('filter');
-    else next.set('filter', nextFilter);
-    setSearchParams(next, { replace: true });
-  };
-
   const openPlace = (placeId: string) => {
     void navigate(`/map-place?id=${encodeURIComponent(placeId)}`);
   };
@@ -488,20 +481,6 @@ export function RankScreen() {
 
       {board === 'place' ? (
         <>
-          <div className="chips" data-one="">
-            {RANK_CHIPS.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                className={`chip sm${filter === chip.key ? ' on' : ''}`}
-                data-chip={chip.key}
-                onClick={() => setFilter(chip.key)}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-
           {session.data === null ? (
             <p className="cap">請先登入</p>
           ) : placesQuery.isPending || me.isPending ? (

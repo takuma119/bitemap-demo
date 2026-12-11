@@ -18,15 +18,31 @@
  * All watchers, intervals, and SSE streams are torn down when the Vite
  * HTTP server closes. Nothing here runs in production builds.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, watch } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  watch,
+} from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import {
   approveRound,
+  ensureCommitVersion,
   getGitInfo,
+  getPreviewDistDir,
   getReviewDir,
   getRoundDiff,
+  hasPreviewBuild,
+  injectPreviewBootstrap,
+  prunePreviewBuilds,
   readDraft,
   readListener,
   readRounds,
@@ -43,6 +59,8 @@ import {
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const SCREENSHOT_TIMEOUT_MS = 20000;
+const CAPTURE_FAILURE_COOLDOWN_MS = 30000;
+const PREVIEW_FAILURE_COOLDOWN_MS = 30000;
 const STATE_WATCH_DEBOUNCE_MS = 120;
 const STATE_POLL_MS = 1000;
 const FILE_ACTIVITY_DEBOUNCE_MS = 300;
@@ -94,7 +112,7 @@ function loadPlaywright(repoRoot) {
  * a PNG data URL. Throws on any failure; callers turn that into the
  * graceful `{ ok: false, fallback: true }` response.
  */
-async function captureScreenshot(repoRoot, webPort, route, theme) {
+async function captureScreenshot(repoRoot, webPort, route, theme, cookieHeader = '') {
   const pw = await loadPlaywright(repoRoot);
   const routePath = route.startsWith('/') ? route : `/${route}`;
   const separator = routePath.includes('?') ? '&' : '?';
@@ -114,6 +132,37 @@ async function captureScreenshot(repoRoot, webPort, route, theme) {
     }
     const page = await browser.newPage({ viewport: { width: 402, height: 874 } });
     try {
+      if (cookieHeader) {
+        const parsed = [];
+        for (const part of String(cookieHeader).split(';')) {
+          const trimmed = part.trim();
+          if (!trimmed) continue;
+          const eqIndex = trimmed.indexOf('=');
+          const name = (eqIndex === -1 ? trimmed : trimmed.slice(0, eqIndex)).trim();
+          if (!name) continue;
+          const value = eqIndex === -1 ? '' : trimmed.slice(eqIndex + 1).trim();
+          parsed.push({ name, value });
+        }
+        if (parsed.length > 0) {
+          await page.context().addCookies(
+            parsed.map(({ name, value }) => ({
+              name,
+              value,
+              url: 'http://127.0.0.1:' + webPort,
+            })),
+          );
+        }
+      }
+      if (theme === 'dark' || theme === 'light') {
+        await page.addInitScript((t) => {
+          try {
+            // eslint-disable-next-line no-undef -- runs in the browser page
+            window.localStorage.setItem('bm.theme', t);
+          } catch {
+            // Theme storage may be unavailable in the capture page.
+          }
+        }, theme);
+      }
       await page.goto(url, { waitUntil: 'load', timeout: 15000 });
       try {
         await page.waitForTimeout(600);
@@ -223,6 +272,21 @@ const ASSET_CONTENT_TYPES = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
+const PREVIEW_CONTENT_TYPES = {
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+};
+
+const PREVIEW_GZIP_EXTENSIONS = new Set(['.js', '.mjs', '.css', '.svg', '.json']);
+
 /**
  * Creates the dev-review Vite plugin. `repoRoot` is the repository root
  * (where `.dev-review/` lives); `webPort` is the Vite dev-server port used
@@ -239,6 +303,18 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
 
     configureServer(server) {
       const clients = new Set();
+      let lastCookieHeader = '';
+      const captureQueue = [];
+      let capturingNow = null;
+      const queuedKeys = new Set();
+      const failedAt = new Map();
+      const previewQueue = [];
+      const previewQueued = new Set();
+      const previewFailedAt = new Map();
+      let buildingPreviewNow = null;
+      let activePreviewChild = null;
+      const visitedRoutes = [];
+      let serverClosed = false;
 
       const logWarn = (message) => {
         try {
@@ -264,16 +340,24 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
             parts.push(`${name}:missing`);
           }
         }
+        const gitInfo = getGitInfo(root);
+        parts.push(`head:${gitInfo.headSha ?? 'none'}`);
+        parts.push(`branch:${gitInfo.branch ?? 'none'}`);
         return parts.join('|');
       };
 
       const statePayload = () => ({
         type: 'state',
         state: readState(root),
-        rounds: readRounds(root),
+        rounds: readRounds(root).map((record) => ({
+          ...record,
+          hasPreviewBuild: hasPreviewBuild(root, record.round),
+        })),
         draft: readDraft(root),
         git: getGitInfo(root),
         listener: readListener(root),
+        capturing: capturingNow,
+        buildingPreview: buildingPreviewNow,
       });
 
       const broadcast = (payload) => {
@@ -287,47 +371,294 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         }
       };
 
-      const capturingKeys = new Set();
+      const captureKeyFor = (job) =>
+        `${job.round}:${job.route}:${job.theme}:${job.commitSha ?? ''}`;
 
-      const triggerAutoCapture = (roundNum, isBaseline) => {
-        const key = isBaseline ? 'baseline-0' : `round-${roundNum}`;
-        if (capturingKeys.has(key)) return;
-        capturingKeys.add(key);
+      const hasSnapshotFor = (record, route, theme) =>
+        Array.isArray(record?.screenshots) &&
+        record.screenshots.some(
+          (shot) => shot?.route === route && shot?.theme === theme && shot?.beforePath,
+        );
+
+      const rememberCookieHeader = (req) => {
+        const cookie = firstHeaderValue(req.headers?.cookie);
+        if (typeof cookie === 'string' && cookie !== '') {
+          lastCookieHeader = cookie;
+        }
+      };
+
+      const recordVisitedRoute = (route) => {
+        if (typeof route !== 'string' || route === '') return;
+        const existingIndex = visitedRoutes.indexOf(route);
+        if (existingIndex >= 0) visitedRoutes.splice(existingIndex, 1);
+        visitedRoutes.push(route);
+        while (visitedRoutes.length > 8) visitedRoutes.shift();
+      };
+
+      const enqueueCapture = (job) => {
+        if (serverClosed) return false;
+        if (!job || typeof job.route !== 'string' || job.route === '') return false;
+        const key = captureKeyFor(job);
+        if (queuedKeys.has(key)) return false;
+        const failedTime = failedAt.get(key);
+        if (failedTime !== undefined && Date.now() - failedTime < CAPTURE_FAILURE_COOLDOWN_MS) {
+          return false;
+        }
+        queuedKeys.add(key);
+        captureQueue.push(job);
+        pumpCaptureQueue();
+        return true;
+      };
+
+      const pumpCaptureQueue = () => {
+        if (serverClosed || capturingNow) return;
+        const job = captureQueue.shift();
+        if (!job) return;
+        const key = captureKeyFor(job);
+        capturingNow = { route: job.route, theme: job.theme, round: job.round };
+        broadcastStateIfChanged(true);
         void (async () => {
           try {
-            const viewport = readViewport(root);
-            const dataUrl = await captureScreenshot(root, port, viewport.route, viewport.theme);
+            const dataUrl = await captureScreenshot(
+              root,
+              port,
+              job.route,
+              job.theme,
+              lastCookieHeader,
+            );
             recordRoundSnapshot(root, {
-              round: roundNum,
-              route: viewport.route,
-              theme: viewport.theme,
+              round: job.round,
+              route: job.route,
+              theme: job.theme,
               dataUrl,
-              isBaseline,
-              summary: isBaseline ? 'Baseline (before AI changes)' : undefined,
+              isBaseline: job.isBaseline === true,
             });
-            broadcastStateIfChanged(true);
           } catch (error) {
+            failedAt.set(key, Date.now());
             logWarn(
-              `auto-capture failed for round ${roundNum}: ${error?.message ?? String(error)}`,
+              `auto-capture failed for round ${job.round} route ${job.route}: ${error?.message ?? String(error)}`,
             );
           } finally {
-            capturingKeys.delete(key);
+            capturingNow = null;
+            queuedKeys.delete(key);
+            broadcastStateIfChanged(true);
+            pumpCaptureQueue();
           }
         })();
       };
 
+      /**
+       * Runs one Vite preview build via async `spawn` (never blocking the
+       * dev-server event loop). Resolves on exit code 0, rejects otherwise
+       * (including spawn errors such as a missing cwd/binary). The active
+       * child is tracked so `cleanup` can kill it on server close.
+       */
+      const spawnPreviewBuild = (command, args, cwd) =>
+        new Promise((resolve, reject) => {
+          let child;
+          try {
+            child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          activePreviewChild = child;
+          let output = '';
+          let settled = false;
+          const remember = (chunk) => {
+            output = `${output}${chunk.toString('utf8')}`.slice(-8192);
+          };
+          child.stdout?.on('data', remember);
+          child.stderr?.on('data', remember);
+          child.on('error', (error) => {
+            if (activePreviewChild === child) activePreviewChild = null;
+            if (settled) return;
+            settled = true;
+            reject(error);
+          });
+          child.on('close', (code) => {
+            if (activePreviewChild === child) activePreviewChild = null;
+            if (settled) return;
+            settled = true;
+            if (code === 0) {
+              resolve();
+            } else {
+              const tail = output.trim().slice(-1000);
+              reject(new Error(`vite build exited with code ${code}${tail ? `: ${tail}` : ''}`));
+            }
+          });
+        });
+
+      /**
+       * Builds the interactive preview bundle for one round into
+       * `getPreviewDistDir(root, roundNum)` under the
+       * `/__dev-review/preview/v<N>/` base path. Builds the working tree
+       * directly when the round's commit is current HEAD; otherwise a
+       * temporary detached worktree of that commit is built with the main
+       * tree's `node_modules` symlinked in (never `pnpm install`).
+       */
+      const buildPreviewForRound = async (roundNum, commitSha) => {
+        const outDir = getPreviewDistDir(root, roundNum);
+        const headSha = getGitInfo(root).headSha;
+        const baseArg = `/__dev-review/preview/v${roundNum}/`;
+        const localViteBin = path.join(root, 'apps', 'web', 'node_modules', '.bin', 'vite');
+        const hasLocalVite = existsSync(localViteBin);
+        const viteCommand = hasLocalVite ? localViteBin : 'npx';
+        const buildArgs = [
+          ...(hasLocalVite ? [] : ['vite']),
+          'build',
+          '--base',
+          baseArg,
+          '--outDir',
+          outDir,
+          '--emptyOutDir',
+        ];
+        if (commitSha === null || commitSha === undefined || commitSha === headSha) {
+          await spawnPreviewBuild(viteCommand, buildArgs, path.join(root, 'apps', 'web'));
+          return;
+        }
+        const worktreeDir = path.join(getReviewDir(root), `.build-wt-${roundNum}-${Date.now()}`);
+        try {
+          execFileSync('git', ['worktree', 'add', '--detach', worktreeDir, commitSha], {
+            cwd: root,
+          });
+          const linkNodeModules = (source, target) => {
+            try {
+              if (!existsSync(source) || existsSync(target)) return;
+              mkdirSync(path.dirname(target), { recursive: true });
+              symlinkSync(source, target, 'dir');
+            } catch {
+              // Best effort: the build fails loudly if modules are missing.
+            }
+          };
+          linkNodeModules(path.join(root, 'node_modules'), path.join(worktreeDir, 'node_modules'));
+          linkNodeModules(
+            path.join(root, 'apps', 'web', 'node_modules'),
+            path.join(worktreeDir, 'apps', 'web', 'node_modules'),
+          );
+          linkNodeModules(
+            path.join(root, 'packages', 'shared', 'node_modules'),
+            path.join(worktreeDir, 'packages', 'shared', 'node_modules'),
+          );
+          await spawnPreviewBuild(viteCommand, buildArgs, path.join(worktreeDir, 'apps', 'web'));
+        } finally {
+          let removed = false;
+          try {
+            execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: root });
+            removed = true;
+          } catch {
+            // Fall through to the rmSync fallback below.
+          }
+          if (!removed || existsSync(worktreeDir)) {
+            try {
+              rmSync(worktreeDir, { recursive: true, force: true });
+            } catch {
+              // Temp worktree cleanup is best-effort.
+            }
+          }
+        }
+      };
+
+      /** FIFO preview-build pump: at most one `vite build` runs at a time. */
+      const pumpPreviewQueue = () => {
+        if (serverClosed || buildingPreviewNow) return;
+        const job = previewQueue.shift();
+        if (!job) return;
+        buildingPreviewNow = { round: job.round };
+        broadcastStateIfChanged(true);
+        void (async () => {
+          try {
+            await buildPreviewForRound(job.round, job.commitSha);
+            prunePreviewBuilds(root, 10);
+          } catch (error) {
+            previewFailedAt.set(job.round, Date.now());
+            logWarn(
+              `preview build failed for round ${job.round}: ${error?.message ?? String(error)}`,
+            );
+          } finally {
+            buildingPreviewNow = null;
+            previewQueued.delete(job.round);
+            broadcastStateIfChanged(true);
+            pumpPreviewQueue();
+          }
+        })();
+      };
+
+      /**
+       * Queues a preview build for `roundNum`, deduplicated by round and
+       * subject to a 30s cooldown after a failure (unless `force`, used by
+       * the manual endpoint). Returns whether the job was queued.
+       */
+      const enqueuePreviewBuild = (roundNum, commitSha, { force = false } = {}) => {
+        if (serverClosed) return false;
+        if (!Number.isInteger(roundNum) || roundNum < 0) return false;
+        if (previewQueued.has(roundNum)) return false;
+        if (buildingPreviewNow?.round === roundNum) return false;
+        if (!force) {
+          const failedTime = previewFailedAt.get(roundNum);
+          if (failedTime !== undefined && Date.now() - failedTime < PREVIEW_FAILURE_COOLDOWN_MS) {
+            return false;
+          }
+        }
+        previewQueued.add(roundNum);
+        previewQueue.push({ round: roundNum, commitSha: commitSha ?? null });
+        pumpPreviewQueue();
+        return true;
+      };
+
       const maybeAutoCapture = () => {
-        if (!autoCapture) return;
+        if (!autoCapture || serverClosed) return;
         try {
           const state = readState(root);
           const rounds = readRounds(root);
-          if (state.status === 'working' && !rounds.some((entry) => entry.round === 0)) {
-            triggerAutoCapture(0, true);
+          const gitInfo = getGitInfo(root);
+          const viewport = readViewport(root);
+          if (state.status === 'working') {
+            if (!rounds.some((entry) => entry.round === 0)) {
+              enqueueCapture({
+                round: 0,
+                route: viewport.route,
+                theme: viewport.theme,
+                isBaseline: true,
+                commitSha: gitInfo.headSha,
+              });
+            }
+            return;
           }
+          const ensured = ensureCommitVersion(root);
+          let target = ensured.record;
           if (state.status === 'ready' && state.round >= 1) {
-            const record = rounds.find((entry) => entry.round === state.round);
-            if (record && Array.isArray(record.screenshots) && record.screenshots.length === 0) {
-              triggerAutoCapture(state.round, false);
+            const candidate = ensured.rounds.find((entry) => entry.round === state.round);
+            if (candidate && candidate.commitSha === gitInfo.headSha) {
+              target = candidate;
+            }
+          }
+          if (target && !hasSnapshotFor(target, viewport.route, viewport.theme)) {
+            enqueueCapture({
+              round: target.round,
+              route: viewport.route,
+              theme: viewport.theme,
+              isBaseline: target.round === 0,
+              commitSha: target.commitSha ?? gitInfo.headSha,
+            });
+          }
+          if (target && !hasPreviewBuild(root, target.round)) {
+            enqueuePreviewBuild(target.round, target.commitSha ?? gitInfo.headSha);
+          }
+          if (ensured.created && target) {
+            let enqueuedCount = 0;
+            for (const route of [...visitedRoutes].reverse()) {
+              if (enqueuedCount >= 4) break;
+              if (route === viewport.route) continue;
+              if (hasSnapshotFor(target, route, viewport.theme)) continue;
+              const enqueued = enqueueCapture({
+                round: target.round,
+                route,
+                theme: viewport.theme,
+                isBaseline: target.round === 0,
+                commitSha: target.commitSha ?? gitInfo.headSha,
+              });
+              if (enqueued) enqueuedCount += 1;
             }
           }
         } catch (error) {
@@ -337,6 +668,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
 
       let lastSignature = stateFileSignature();
       const broadcastStateIfChanged = (force = false) => {
+        if (serverClosed) return;
         const signature = stateFileSignature();
         if (!force && signature === lastSignature) return;
         lastSignature = signature;
@@ -397,6 +729,20 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
       server.watcher.on('change', onFileChange);
 
       const cleanup = () => {
+        serverClosed = true;
+        captureQueue.length = 0;
+        queuedKeys.clear();
+        previewQueue.length = 0;
+        previewQueued.clear();
+        buildingPreviewNow = null;
+        if (activePreviewChild) {
+          try {
+            activePreviewChild.kill();
+          } catch {
+            // Child already gone.
+          }
+          activePreviewChild = null;
+        }
         if (stateTimer) clearTimeout(stateTimer);
         if (fileTimer) clearTimeout(fileTimer);
         stateTimer = null;
@@ -430,7 +776,13 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           for (const shot of body.screenshots) {
             if (shot && typeof shot === 'object' && !shot.beforeDataUrl && shot.route) {
               try {
-                const dataUrl = await captureScreenshot(root, port, shot.route, shot.theme);
+                const dataUrl = await captureScreenshot(
+                  root,
+                  port,
+                  shot.route,
+                  shot.theme,
+                  lastCookieHeader,
+                );
                 if (dataUrl) shot.beforeDataUrl = dataUrl;
               } catch {
                 // Screenshot capture is best-effort; submission proceeds.
@@ -439,6 +791,9 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           }
         }
         const result = submitFeedback(root, body ?? {});
+        if (autoCapture && !hasPreviewBuild(root, result.round)) {
+          enqueuePreviewBuild(result.round, getGitInfo(root).headSha);
+        }
         broadcastStateIfChanged(true);
         sendJson(res, 200, { ok: true, ...result });
       };
@@ -505,12 +860,18 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           }
 
           if (method === 'GET' && subPath === '/state') {
+            rememberCookieHeader(req);
             sendJson(res, 200, {
               state: readState(root),
-              rounds: readRounds(root),
+              rounds: readRounds(root).map((record) => ({
+                ...record,
+                hasPreviewBuild: hasPreviewBuild(root, record.round),
+              })),
               draft: readDraft(root),
               git: getGitInfo(root),
               listener: readListener(root),
+              capturing: capturingNow,
+              buildingPreview: buildingPreviewNow,
             });
             return;
           }
@@ -564,17 +925,62 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           }
 
           if (method === 'POST' && subPath === '/viewport') {
+            rememberCookieHeader(req);
             const body = await readJsonBody(req);
             const input =
               body && typeof body === 'object' && body.viewport && typeof body.viewport === 'object'
                 ? body.viewport
                 : body;
             const viewport = saveViewport(root, input ?? {});
+            recordVisitedRoute(viewport.route);
+            if (autoCapture) {
+              try {
+                if (readState(root).status !== 'working') {
+                  const ensured = ensureCommitVersion(root);
+                  if (ensured.created) broadcastStateIfChanged(true);
+                  if (
+                    ensured.record &&
+                    !hasSnapshotFor(ensured.record, viewport.route, viewport.theme)
+                  ) {
+                    enqueueCapture({
+                      round: ensured.round,
+                      route: viewport.route,
+                      theme: viewport.theme,
+                      isBaseline: ensured.round === 0,
+                      commitSha: ensured.record.commitSha,
+                    });
+                  }
+                  if (ensured.record && !hasPreviewBuild(root, ensured.round)) {
+                    enqueuePreviewBuild(ensured.round, ensured.record.commitSha);
+                  }
+                }
+              } catch (error) {
+                logWarn(`auto-capture viewport check failed: ${error?.message ?? String(error)}`);
+              }
+            }
             sendJson(res, 200, { ok: true, viewport });
             return;
           }
 
+          if (method === 'POST' && subPath === '/preview-build') {
+            const body = await readJsonBody(req);
+            const roundNum = body?.round;
+            const record = readRounds(root).find((entry) => entry.round === roundNum);
+            if (!record) {
+              sendJson(res, 404, { ok: false, error: `Round ${String(roundNum)} not found.` });
+              return;
+            }
+            if (hasPreviewBuild(root, roundNum)) {
+              sendJson(res, 200, { ok: true, ready: true, round: roundNum });
+              return;
+            }
+            enqueuePreviewBuild(roundNum, record.commitSha, { force: true });
+            sendJson(res, 200, { ok: true, building: true, round: roundNum });
+            return;
+          }
+
           if (method === 'POST' && subPath === '/snapshot') {
+            rememberCookieHeader(req);
             const body = await readJsonBody(req);
             const viewport = readViewport(root);
             const route =
@@ -586,7 +992,13 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               typeof body?.summary === 'string' && body.summary !== '' ? body.summary : undefined;
             let dataUrl;
             try {
-              dataUrl = await captureScreenshot(root, port, route, theme);
+              dataUrl = await captureScreenshot(
+                root,
+                port,
+                route,
+                theme,
+                firstHeaderValue(req.headers.cookie) || lastCookieHeader,
+              );
             } catch (error) {
               sendJson(res, 200, {
                 ok: false,
@@ -595,8 +1007,16 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               });
               return;
             }
+            let resolvedRound = body?.round;
+            if (resolvedRound === undefined && isBaseline !== true) {
+              try {
+                resolvedRound = ensureCommitVersion(root).round;
+              } catch {
+                resolvedRound = body?.round;
+              }
+            }
             const result = recordRoundSnapshot(root, {
-              round: body?.round,
+              round: resolvedRound,
               route,
               theme,
               dataUrl,
@@ -659,7 +1079,13 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               return;
             }
             try {
-              const dataUrl = await captureScreenshot(root, port, route, body?.theme);
+              const dataUrl = await captureScreenshot(
+                root,
+                port,
+                route,
+                body?.theme,
+                lastCookieHeader,
+              );
               sendJson(res, 200, { ok: true, dataUrl });
             } catch (error) {
               sendJson(res, 200, {
@@ -669,6 +1095,96 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               });
             }
             return;
+          }
+
+          if (method === 'GET') {
+            const previewMatch = /^\/preview\/v(\d+)(\/.*)?$/.exec(subPath);
+            if (previewMatch) {
+              const roundNum = Number(previewMatch[1]);
+              const distDir = getPreviewDistDir(root, roundNum);
+              if (!existsSync(path.join(distDir, 'index.html'))) {
+                sendJson(res, 404, { ok: false, error: 'Preview build not available.' });
+                return;
+              }
+              const remainder = previewMatch[2] ?? '/';
+              let relPath = remainder.replace(/^\//, '');
+              try {
+                relPath = decodeURIComponent(relPath);
+              } catch {
+                // Keep the raw path; the segment checks below still apply.
+              }
+              const segments = relPath
+                .split('/')
+                .filter((segment) => segment !== '' && segment !== '.');
+              const resolvedDist = path.resolve(distDir);
+              const candidate =
+                segments.length > 0 ? path.resolve(resolvedDist, ...segments) : resolvedDist;
+              const traversal =
+                segments.includes('..') ||
+                (candidate !== resolvedDist && !candidate.startsWith(resolvedDist + path.sep));
+              if (traversal) {
+                sendJson(res, 404, { ok: false, error: 'Preview asset not found.' });
+                return;
+              }
+              const relJoined = segments.join('/');
+              if (relJoined !== '' && relJoined !== 'index.html' && existsSync(candidate)) {
+                let realCandidate = null;
+                let realDist = null;
+                try {
+                  realDist = realpathSync(resolvedDist);
+                  realCandidate = realpathSync(candidate);
+                } catch {
+                  realCandidate = null;
+                }
+                if (
+                  realCandidate === null ||
+                  (realCandidate !== realDist && !realCandidate.startsWith(realDist + path.sep))
+                ) {
+                  sendJson(res, 404, { ok: false, error: 'Preview asset not found.' });
+                  return;
+                }
+                if (statSync(candidate).isFile()) {
+                  const extension = path.extname(candidate).toLowerCase();
+                  const contentType =
+                    PREVIEW_CONTENT_TYPES[extension] ?? 'application/octet-stream';
+                  const cacheControl =
+                    segments[0] === 'assets'
+                      ? 'public, max-age=31536000, immutable'
+                      : 'public, max-age=3600';
+                  const body = readFileSync(candidate);
+                  const acceptEncoding = String(
+                    firstHeaderValue(req.headers['accept-encoding']) ?? '',
+                  );
+                  if (PREVIEW_GZIP_EXTENSIONS.has(extension) && acceptEncoding.includes('gzip')) {
+                    const compressed = gzipSync(body);
+                    res.writeHead(200, {
+                      'Content-Type': contentType,
+                      'Cache-Control': cacheControl,
+                      'Content-Encoding': 'gzip',
+                      'Content-Length': compressed.length,
+                    });
+                    res.end(compressed);
+                  } else {
+                    res.writeHead(200, {
+                      'Content-Type': contentType,
+                      'Cache-Control': cacheControl,
+                      'Content-Length': body.length,
+                    });
+                    res.end(body);
+                  }
+                  return;
+                }
+              }
+              const html = readFileSync(path.join(resolvedDist, 'index.html'), 'utf8');
+              const bootstrapped = injectPreviewBootstrap(html, roundNum);
+              res.writeHead(200, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'Content-Length': Buffer.byteLength(bootstrapped),
+              });
+              res.end(bootstrapped);
+              return;
+            }
           }
 
           sendJson(res, 404, { ok: false, error: 'Not found.' });

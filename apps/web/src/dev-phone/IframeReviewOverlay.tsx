@@ -15,7 +15,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactElement, RefObject } from 'react';
 
 import {
-  additionBadgeText,
   applyDeletePreview,
   applyEditPreview,
   clearAllPreviews,
@@ -25,6 +24,8 @@ import {
   promoteSemanticTarget,
   snapValue,
 } from './elementInspector';
+import { getReviewStrings, useReviewLang } from './reviewI18n';
+import type { ReviewLang, ReviewStrings } from './reviewI18n';
 import type {
   AddedShape,
   BasicShapeKind,
@@ -40,6 +41,8 @@ import type {
 } from './reviewTypes';
 
 export interface IframeReviewOverlayProps {
+  /** Reviewer language; falls back to the stored choice when omitted. */
+  lang?: ReviewLang;
   iframeRef: RefObject<HTMLIFrameElement | null>;
   /** Current phone scale (Fit or 1); converts client coords to logical. */
   scale: number;
@@ -300,6 +303,34 @@ function isEmptyBackdropElement(el: Element, doc: Document): boolean {
   return false;
 }
 
+/** Localised label for a basic add-shape kind. */
+function shapeLabel(kind: BasicShapeKind, strings: ReviewStrings): string {
+  switch (kind) {
+    case 'box':
+      return strings.shapeBox;
+    case 'pill':
+      return strings.shapePill;
+    case 'circle':
+      return strings.shapeCircle;
+    case 'text':
+      return strings.shapeText;
+  }
+}
+
+/** Localised label for a pin category. */
+function pinCategoryLabel(category: PinCategory, strings: ReviewStrings): string {
+  switch (category) {
+    case 'change':
+      return strings.pinCategoryChange;
+    case 'remove':
+      return strings.pinCategoryRemove;
+    case 'keep':
+      return strings.pinCategoryKeep;
+    case 'note':
+      return strings.pinCategoryNote;
+  }
+}
+
 /** Hover label: `<ComponentName> .bm-card · 340×96`. */
 function hoverLabel(identity: ElementIdentity, rect: Rect): string {
   const name = identity.componentName ?? identity.tagName;
@@ -310,6 +341,7 @@ function hoverLabel(identity: ElementIdentity, rect: Rect): string {
 
 export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactElement | null {
   const {
+    lang: langProp,
     iframeRef,
     scale,
     reviewActive,
@@ -338,6 +370,9 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
     onUndo,
     onRedo,
   } = props;
+
+  const [storedLang] = useReviewLang();
+  const t = getReviewStrings(langProp ?? storedLang);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -1320,6 +1355,10 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           additionSel !== null && additionSel.id === addition.id ? additionSel.rect : addition.rect;
         const liveLabel =
           additionSel !== null && additionSel.id === addition.id ? additionLabel : addition.label;
+        const liveBadgeText =
+          liveLabel.trim() !== ''
+            ? `${t.addedBadge(shapeLabel(addition.shape, t))} · ${liveLabel}`
+            : t.addedBadge(shapeLabel(addition.shape, t));
         return (
           <div
             key={addition.id}
@@ -1333,9 +1372,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
               height: liveRect.height,
             }}
           >
-            <span className="bm-rev-added-badge">
-              {additionBadgeText({ ...addition, label: liveLabel })}
-            </span>
+            <span className="bm-rev-added-badge">{liveBadgeText}</span>
             {addition.shape === 'text' ? (
               <span className="bm-rev-added-text-bars" aria-hidden="true">
                 <span />
@@ -1402,16 +1439,16 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           </div>
           <div className="bm-rev-actions" style={{ left: actionsLeft, top: actionsTop }}>
             <button type="button" onClick={() => selectRelative('parent')}>
-              ↑ Parent
+              {t.parent}
             </button>
             <button type="button" onClick={() => selectRelative('child')}>
-              ↓ Child
+              {t.child}
             </button>
             <button type="button" onClick={toggleDeleteForSelection}>
-              {selDeleted ? 'Restore' : 'Remove'}
+              {selDeleted ? t.restoreElement : t.removeElement}
             </button>
             <button type="button" onClick={resetSelectionEdit}>
-              Reset
+              {t.resetElement}
             </button>
           </div>
         </>
@@ -1444,8 +1481,8 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
             <input
               type="text"
               value={additionLabel}
-              placeholder="What should the AI design here?"
-              aria-label="Added shape purpose"
+              placeholder={t.shapePurposePlaceholder}
+              aria-label={t.addedShapePurposeAria}
               onChange={(event) => setAdditionLabel(event.target.value)}
               onBlur={commitAdditionLabel}
               onKeyDown={(event) => {
@@ -1457,7 +1494,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
               }}
             />
             <button type="button" className="is-danger" onClick={deleteSelectedAddition}>
-              Delete
+              {t.deleteElement}
             </button>
           </div>
         </>
@@ -1470,7 +1507,7 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
           className="bm-rev-pin-badge"
           data-category={pin.category}
           style={{ left: pin.x, top: pin.y }}
-          aria-label={`Pin ${pin.number}: ${pin.category}`}
+          aria-label={t.pinAria(pin.number, pinCategoryLabel(pin.category, t))}
           onClick={() => {
             setSelection(null);
             setAdditionSel(null);
@@ -1489,10 +1526,10 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
               {popoverPin.number}
             </span>
             <span className="bm-rev-pin-popover-title">
-              {popoverPin.target?.componentName ?? popoverPin.target?.tagName ?? 'Pin'}
+              {popoverPin.target?.componentName ?? popoverPin.target?.tagName ?? t.pinFallback}
             </span>
           </div>
-          <div className="bm-rev-pin-cats" role="group" aria-label="Pin category">
+          <div className="bm-rev-pin-cats" role="group" aria-label={t.pinCategoryAria}>
             {PIN_CATEGORIES.map((category) => (
               <button
                 key={category}
@@ -1501,14 +1538,13 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
                 data-category={category}
                 onClick={() => onUpdatePin({ ...popoverPin, category })}
               >
-                {category[0]?.toUpperCase()}
-                {category.slice(1)}
+                {pinCategoryLabel(category, t)}
               </button>
             ))}
           </div>
           <textarea
             value={popoverComment}
-            placeholder="What should change here?"
+            placeholder={t.pinChangePlaceholder}
             rows={3}
             onChange={(event) => setPopoverComment(event.target.value)}
             onBlur={commitPopoverComment}
@@ -1523,10 +1559,10 @@ export function IframeReviewOverlay(props: IframeReviewOverlayProps): ReactEleme
                 if (selected?.kind === 'pin' && selected.id === popoverPin.id) onSelect(null);
               }}
             >
-              Delete
+              {t.deleteElement}
             </button>
             <button type="button" className="is-primary" onClick={closePopover}>
-              Done
+              {t.done}
             </button>
           </div>
         </div>

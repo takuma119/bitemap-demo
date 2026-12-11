@@ -173,13 +173,13 @@ function LocateButton({
   homeSheet?: boolean;
 }) {
   const engine = useMapEngine();
-  // Non-parity home embeds the nearby sheet at peek (~33% visible), so the
-  // locate button rests above the peek sheet instead of behind it. The
+  // Non-parity home embeds the nearby sheet at compact peek, so the
+  // locate button rests above the compact peek sheet instead of behind it. The
   // matching `.bm-locate-peek` rule in components.css carries the same
   // offset; parity keeps the v5 positioning untouched.
   const abovePeek = homeSheet && !isParity();
   const bottom = abovePeek
-    ? 'calc(var(--tab-h) + 204px)'
+    ? 'calc(var(--tab-h) + 52px)'
     : collapsed
       ? isParity()
         ? 'calc(var(--tab-h) + 42px)'
@@ -208,10 +208,10 @@ function MapIntentButton({
   const navigate = useNavigate();
   const myIntent = useMyIntent(signedIn);
   if (!signedIn) return null;
-  // Non-parity home rests above the peek sheet (see LocateButton); parity
+  // Non-parity home rests above the compact peek sheet (see LocateButton); parity
   // keeps the v5 offsets.
   const abovePeek = !isParity();
-  const openBottom = isParity() ? 'calc(var(--tab-h) + 153px)' : 'calc(var(--tab-h) + 204px)';
+  const openBottom = isParity() ? 'calc(var(--tab-h) + 153px)' : 'calc(var(--tab-h) + 52px)';
   return (
     <div
       className={`fl bm-map-fl-sheet${abovePeek ? ' bm-map-fl-peek' : ''}`}
@@ -219,7 +219,7 @@ function MapIntentButton({
         bottom: collapsed
           ? isParity()
             ? 'calc(var(--tab-h) + 42px)'
-            : 'calc(var(--tab-h) + 204px)'
+            : 'calc(var(--tab-h) + 52px)'
           : openBottom,
         left: 'max(16px, env(safe-area-inset-left, 0px))',
       }}
