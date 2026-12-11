@@ -32,6 +32,9 @@ import {
   labelLiftPx,
   make2DPin,
   MapOverlays,
+  ME_MARKER_2D_OFFSET,
+  ME_MARKER_2D_SIZE,
+  ME_MARKER_3D_OFFSET,
   ME_MARKER_SIZE,
   PITCH_2D_THRESHOLD,
   pinColorForCategory,
@@ -1019,6 +1022,131 @@ describe('MapOverlays me marker', () => {
     const me = liveMarkers(meOf)[0]?.element;
     expect(me?.querySelector('svg')?.getAttribute('class')).toContain('cr-a-walk');
   });
+
+  it('uses center anchor for me in both 3D and 2D, matching the heading arrow', async () => {
+    fakeMap.pitch = 50;
+    renderOverlays(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)).toHaveLength(1));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('3d'));
+
+    const arrow = createdMarkers(headingArrowOf)[0];
+    expect(liveMarkers(meOf)[0]?.anchor).toBe('center');
+    expect(liveMarkers(meOf)[0]?.offset).toEqual([...ME_MARKER_3D_OFFSET]);
+    expect(arrow?.anchor).toBe('center');
+    expect(liveMarkers(meOf)[0]?.anchor).toBe(arrow?.anchor);
+
+    fakeMap.pitch = 0;
+    act(() => {
+      fakeMap.emit('pitch');
+    });
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('2d'));
+
+    expect(liveMarkers(meOf)[0]?.anchor).toBe('center');
+    expect(liveMarkers(meOf)[0]?.offset).toEqual([...ME_MARKER_2D_OFFSET]);
+    expect(liveMarkers(meOf)[0]?.anchor).toBe(arrow?.anchor);
+  });
+
+  it('switches me from 3D 72px to the direct 2D 72px creature on pitch drop and back on pitch rise', async () => {
+    fakeMap.pitch = 50;
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('3d'));
+
+    const me3dMarker = liveMarkers(meOf)[0];
+    const me3d = me3dMarker?.element;
+    expect(ME_MARKER_SIZE).toBe(72);
+    expect(ME_MARKER_2D_SIZE).toBe(72);
+    expect(ME_MARKER_3D_OFFSET).toEqual([0, -12]);
+    expect(ME_MARKER_2D_OFFSET).toEqual([0, -12]);
+    expect(me3dMarker?.anchor).toBe('center');
+    expect(me3dMarker?.offset).toEqual([0, -12]);
+    expect(me3dMarker?.offset).toEqual([...ME_MARKER_3D_OFFSET]);
+    expect(me3d?.classList.contains('bm-me-2d')).toBe(false);
+    expect(me3d?.dataset.view).toBe('3d');
+    expect(me3d?.style.width).toBe('72px');
+    expect(me3d?.style.height).toBe('72px');
+    expect(me3d?.querySelector('.bm-me-2d-badge')).toBeNull();
+    expect(me3d?.querySelector('svg')?.getAttribute('width')).toBe('72');
+
+    fakeMap.pitch = 0;
+    act(() => {
+      fakeMap.emit('pitch');
+    });
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('2d'));
+
+    const me2dMarker = liveMarkers(meOf)[0];
+    const me2d = me2dMarker?.element;
+    expect(me2dMarker).not.toBe(me3dMarker);
+    expect(me3dMarker?.removed).toBe(1);
+    expect(me2dMarker?.anchor).toBe('center');
+    expect(me2dMarker?.offset).toEqual([0, -12]);
+    expect(me2dMarker?.offset).toEqual([...ME_MARKER_2D_OFFSET]);
+    expect(me2d?.classList.contains('pal')).toBe(true);
+    expect(me2d?.classList.contains('me')).toBe(true);
+    expect(me2d?.classList.contains('bm-me-2d')).toBe(true);
+    expect(me2d?.className).toBe('pal me bm-me-2d');
+    expect(me2d?.style.width).toBe('72px');
+    expect(me2d?.style.height).toBe('72px');
+    expect(me2d?.style.zIndex).toBe('1');
+    expect(me2d?.dataset.view).toBe('2d');
+    expect(me2d?.dataset.facing).toBe('front');
+    expect(me2d?.dataset.state).toBe('idle');
+    expect(me2d?.querySelector('.bm-me-2d-badge')).toBeNull();
+    expect(me2d?.querySelector('svg')?.getAttribute('width')).toBe('72');
+    // Front-facing art carries the front-face eye that the back view strips.
+    expect(me2d?.querySelector('svg circle[cx="25.8"]')).not.toBeNull();
+
+    fakeMap.pitch = 50;
+    act(() => {
+      fakeMap.emit('pitchend');
+    });
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('3d'));
+
+    const meBackMarker = liveMarkers(meOf)[0];
+    const meBack = meBackMarker?.element;
+    expect(meBackMarker).not.toBe(me2dMarker);
+    expect(me2dMarker?.removed).toBe(1);
+    expect(meBackMarker?.anchor).toBe('center');
+    expect(meBackMarker?.offset).toEqual([0, -12]);
+    expect(meBackMarker?.offset).toEqual([...ME_MARKER_3D_OFFSET]);
+    expect(meBack?.classList.contains('bm-me-2d')).toBe(false);
+    expect(meBack?.dataset.view).toBe('3d');
+    expect(meBack?.style.width).toBe('72px');
+    expect(meBack?.style.height).toBe('72px');
+    expect(meBack?.querySelector('.bm-me-2d-badge')).toBeNull();
+    expect(meBack?.querySelector('svg')?.getAttribute('width')).toBe('72');
+  });
+
+  it('does not recreate the me marker on heading changes in 2D, even crossing 90 degrees', async () => {
+    fakeMap.pitch = 0;
+    const { rerenderEngine } = renderOverlays(makeEngine({ heading: 0, snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(meOf)[0]?.element.dataset.view).toBe('2d'));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    const arrow = createdMarkers(headingArrowOf)[0];
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+
+    const meMarker = liveMarkers(meOf)[0];
+    const createdBefore = createdMarkers(meOf).length;
+    expect(meMarker?.element.dataset.facing).toBe('front');
+
+    // Heading 0 (back in 3D) to 180 (front in 3D) crosses the facing flip.
+    rerenderEngine(makeEngine({ heading: 180, snapshot: presence() }));
+    await waitFor(() => expect(arrow?.rotation).toBe(180));
+
+    expect(createdMarkers(meOf)).toHaveLength(createdBefore);
+    expect(liveMarkers(meOf)).toEqual([meMarker]);
+    expect(meMarker?.removed).toBe(0);
+    expect(meMarker?.element.dataset.facing).toBe('front');
+    expect(meMarker?.element.dataset.view).toBe('2d');
+
+    rerenderEngine(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() => expect(arrow?.rotation).toBe(90));
+    expect(createdMarkers(meOf)).toHaveLength(createdBefore);
+    expect(liveMarkers(meOf)).toEqual([meMarker]);
+    expect(meMarker?.removed).toBe(0);
+  });
 });
 
 describe('MapOverlays heading arrow', () => {
@@ -1034,6 +1162,7 @@ describe('MapOverlays heading arrow', () => {
       expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
     );
     expect(arrow?.rotation).toBe(90);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(arrow?.element.dataset.heading).toBe('90');
     expect(arrow?.lngLat).toEqual([FIX_A.lng, FIX_A.lat]);
     expect(arrow?.addToCalls).toHaveLength(1);
@@ -1051,6 +1180,7 @@ describe('MapOverlays heading arrow', () => {
     expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
     expect(arrow?.addToCalls).toHaveLength(1);
     expect(arrow?.removed).toBe(0);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(arrow?.element.dataset.heading).toBe('180');
     expect(createdMarkers(meOf)).toEqual([meMarker]);
     expect(meMarker?.removed).toBe(0);
@@ -1063,7 +1193,7 @@ describe('MapOverlays heading arrow', () => {
     expect(arrow?.element.dataset.heading).toBe('270');
   });
 
-  it('falls back to fix.heading and hides/removes when no heading is available', async () => {
+  it('falls back to fix.heading and keeps the ground ring when no heading is available', async () => {
     const gpsFix: GeoFix = { ...FIX_A, heading: 135 };
     const { rerenderEngine } = renderOverlays(makeEngine({ fix: gpsFix, snapshot: presence() }));
     await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
@@ -1072,24 +1202,30 @@ describe('MapOverlays heading arrow', () => {
       expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
     );
     expect(arrow?.rotation).toBe(135);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(arrow?.element.dataset.heading).toBe('135');
 
+    // No heading: the ground ring stays mounted under `me`, pointer hidden.
     rerenderEngine(
       makeEngine({ fix: { ...FIX_A, heading: null }, heading: null, snapshot: presence() }),
     );
-    expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
     expect(arrow?.element.dataset.heading).toBeUndefined();
-    expect(arrow?.removed).toBe(1);
+    expect(arrow?.element.dataset.view).toBe('3d');
+    expect(arrow?.removed).toBe(0);
     expect(arrow?.addToCalls).toHaveLength(1);
 
-    // A fresh heading remounts the same controller marker.
+    // A fresh heading shows the pointer again in place, without remounting.
     rerenderEngine(makeEngine({ heading: 45, snapshot: presence() }));
     await waitFor(() =>
-      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+      expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true),
     );
     expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
-    expect(arrow?.addToCalls).toHaveLength(2);
+    expect(arrow?.addToCalls).toHaveLength(1);
+    expect(arrow?.removed).toBe(0);
     expect(arrow?.rotation).toBe(45);
+    expect(arrow?.element.dataset.heading).toBe('45');
   });
 
   it('hides the heading arrow in night and away modes even with a heading', async () => {
@@ -1099,22 +1235,62 @@ describe('MapOverlays heading arrow', () => {
     await waitFor(() =>
       expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
     );
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(arrow?.addToCalls).toHaveLength(1);
 
     rerenderEngine(makeEngine({ mode: 'night', heading: 90, snapshot: presence() }));
     expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
     expect(arrow?.element.dataset.heading).toBeUndefined();
+    expect(arrow?.element.dataset.view).toBeUndefined();
     expect(arrow?.removed).toBe(1);
 
     rerenderEngine(makeEngine({ heading: 90, snapshot: presence() }));
     await waitFor(() =>
       expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
     );
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(arrow?.addToCalls).toHaveLength(2);
 
     rerenderEngine(makeEngine({ mode: 'away', town: TOWN, heading: 90, snapshot: presence() }));
     expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
     expect(arrow?.element.dataset.heading).toBeUndefined();
+    expect(arrow?.element.dataset.view).toBeUndefined();
     expect(arrow?.removed).toBe(2);
+  });
+
+  it('marks the heading arrow 2D in flat view and clears it back in 3D', async () => {
+    fakeMap.pitch = 50;
+    renderOverlays(makeEngine({ heading: 90, snapshot: presence() }));
+    await waitFor(() => expect(createdMarkers(headingArrowOf)).toHaveLength(1));
+    const arrow = createdMarkers(headingArrowOf)[0];
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--visible')).toBe(true),
+    );
+    expect(arrow?.anchor).toBe('center');
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(arrow?.element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(arrow?.element.dataset.view).toBe('3d');
+
+    fakeMap.pitch = 0;
+    act(() => {
+      fakeMap.emit('pitch');
+    });
+    await waitFor(() =>
+      expect(arrow?.element.classList.contains('bm-heading-arrow--2d')).toBe(true),
+    );
+    expect(arrow?.element.dataset.view).toBe('2d');
+    expect(arrow?.element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(arrow?.element.dataset.heading).toBe('90');
+    expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
+
+    fakeMap.pitch = 50;
+    act(() => {
+      fakeMap.emit('pitchend');
+    });
+    await waitFor(() => expect(arrow?.element.dataset.view).toBe('3d'));
+    expect(arrow?.element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
   });
 });

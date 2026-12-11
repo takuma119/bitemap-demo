@@ -89,43 +89,35 @@ describe('createHeadingArrowElement', () => {
     expect(element.classList.contains('bm-heading-arrow--visible')).toBe(false);
   });
 
-  it('draws the 144x144 SVG centred on (72, 72), pointing north', () => {
+  it('draws the 144x144 SVG with the ground ring and the pointer, no beam', () => {
     const element = createHeadingArrowElement();
     const svg = element.querySelector('svg.bm-heading-arrow-svg');
     expect(svg?.getAttribute('viewBox')).toBe('0 0 144 144');
     expect(svg?.getAttribute('width')).toBe('144');
     expect(svg?.getAttribute('height')).toBe('144');
 
-    const beam = element.querySelector('.bm-heading-beam');
-    expect(beam?.tagName.toLowerCase()).toBe('path');
-    expect(beam?.getAttribute('d')).toBe('M 72 72 L 39.14 19.42 A 62 62 0 0 1 104.86 19.42 Z');
-    expect(beam?.getAttribute('fill')).toBe('url(#bm-heading-beam-grad)');
+    const ring = element.querySelector('circle.bm-heading-ring');
+    expect(ring?.tagName.toLowerCase()).toBe('circle');
+    expect(ring?.getAttribute('cx')).toBe('72');
+    expect(ring?.getAttribute('cy')).toBe('72');
+    expect(ring?.getAttribute('r')).toBe('28');
 
     const pointer = element.querySelector('.bm-heading-pointer');
     expect(pointer?.tagName.toLowerCase()).toBe('path');
     expect(pointer?.getAttribute('d')).toBe('M 72 17 L 85 36 Q 72 30.5 59 36 Z');
 
-    // The beam sits behind the pointer in paint order.
+    expect(element.querySelector('.bm-heading-beam')).toBeNull();
+    expect(element.querySelector('radialGradient')).toBeNull();
+
+    // Only the ring and the pointer are rendered, ring painted first.
+    const circles = element.querySelectorAll('svg circle');
+    expect(circles).toHaveLength(1);
+    expect(circles[0]).toBe(ring);
     const paths = element.querySelectorAll('svg path');
-    expect(paths[0]).toBe(beam);
-    expect(paths[1]).toBe(pointer);
-  });
-
-  it('defines the beam gradient fading from the leaf token to transparent', () => {
-    const element = createHeadingArrowElement();
-    const gradient = element.querySelector('radialGradient');
-    expect(gradient?.getAttribute('id')).toBe('bm-heading-beam-grad');
-    expect(gradient?.getAttribute('cx')).toBe('72');
-    expect(gradient?.getAttribute('cy')).toBe('72');
-    expect(gradient?.getAttribute('r')).toBe('62');
-    expect(gradient?.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
-
-    const stops = [...element.querySelectorAll('stop')];
-    expect(stops.map((stop) => stop.getAttribute('offset'))).toEqual(['0%', '65%', '100%']);
-    expect(stops.map((stop) => stop.getAttribute('stop-opacity'))).toEqual(['0.36', '0.15', '0']);
-    for (const stop of stops) {
-      expect(stop.getAttribute('stop-color')).toBe('var(--bm-heading-beam-color)');
-    }
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toBe(pointer);
+    expect(svg?.firstElementChild).toBe(ring);
+    expect(svg?.lastElementChild).toBe(pointer);
   });
 });
 
@@ -141,14 +133,19 @@ describe('HeadingArrowController', () => {
     expect(controller.getElement().dataset.testid).toBe('heading-arrow');
   });
 
-  it('does not mount when the heading is null', () => {
+  it('mounts the ground ring without a heading when visible and heading is null', () => {
     const controller = new HeadingArrowController(fakeMap);
     controller.update({ lng: 121, lat: 25, heading: null, visible: true });
     const marker = onlyMarker();
-    expect(marker.addToCalls).toHaveLength(0);
+    expect(marker.addToCalls).toEqual([fakeMap]);
     expect(marker.removeCalls).toBe(0);
-    expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(false);
-    expect(controller.getElement().dataset.heading).toBeUndefined();
+    expect(marker.lngLat).toEqual([121, 25]);
+    expect(marker.rotation).toBeUndefined();
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+    expect(element.dataset.heading).toBeUndefined();
   });
 
   it('does not mount when not visible, even with a heading', () => {
@@ -157,8 +154,11 @@ describe('HeadingArrowController', () => {
     const marker = onlyMarker();
     expect(marker.addToCalls).toHaveLength(0);
     expect(marker.removeCalls).toBe(0);
-    expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(false);
-    expect(controller.getElement().dataset.heading).toBeUndefined();
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.heading).toBeUndefined();
+    expect(element.dataset.view).toBeUndefined();
   });
 
   it('mounts, positions, rotates and reveals on the first visible heading', () => {
@@ -169,6 +169,7 @@ describe('HeadingArrowController', () => {
     expect(marker.lngLat).toEqual([121.5, 25.05]);
     expect(marker.rotation).toBe(90);
     expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(controller.getElement().classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(controller.getElement().dataset.heading).toBe('90');
   });
 
@@ -213,17 +214,22 @@ describe('HeadingArrowController', () => {
     expect(controller.getElement().dataset.heading).toBe('0');
   });
 
-  it('unmounts and clears state when the heading becomes null, once only', () => {
+  it('keeps the ground ring mounted when the heading becomes null, once only', () => {
     const controller = new HeadingArrowController(fakeMap);
     controller.update({ lng: 121, lat: 25, heading: 90, visible: true });
     controller.update({ lng: 121, lat: 25, heading: null, visible: true });
     const marker = onlyMarker();
-    expect(marker.removeCalls).toBe(1);
-    expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(false);
-    expect(controller.getElement().dataset.heading).toBeUndefined();
+    expect(marker.removeCalls).toBe(0);
+    expect(marker.addToCalls).toHaveLength(1);
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+    expect(element.dataset.heading).toBeUndefined();
 
     controller.update({ lng: 121, lat: 25, heading: null, visible: true });
-    expect(marker.removeCalls).toBe(1);
+    expect(marker.removeCalls).toBe(0);
+    expect(marker.addToCalls).toHaveLength(1);
   });
 
   it('unmounts when visibility drops, even with a heading', () => {
@@ -233,29 +239,39 @@ describe('HeadingArrowController', () => {
     const marker = onlyMarker();
     expect(marker.removeCalls).toBe(1);
     expect(marker.addToCalls).toHaveLength(1);
-    expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(false);
-    expect(controller.getElement().dataset.heading).toBeUndefined();
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.heading).toBeUndefined();
+    expect(element.dataset.view).toBeUndefined();
   });
 
-  it('treats non-finite headings as no heading', () => {
+  it('treats non-finite headings as no heading but keeps the ground ring', () => {
     const controller = new HeadingArrowController(fakeMap);
     controller.update({ lng: 121, lat: 25, heading: Number.NaN, visible: true });
     const marker = onlyMarker();
-    expect(marker.addToCalls).toHaveLength(0);
+    expect(marker.addToCalls).toHaveLength(1);
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.heading).toBeUndefined();
 
     controller.update({ lng: 121, lat: 25, heading: 90, visible: true });
     expect(marker.addToCalls).toHaveLength(1);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(element.dataset.heading).toBe('90');
 
     controller.update({ lng: 121, lat: 25, heading: Number.POSITIVE_INFINITY, visible: true });
-    expect(marker.removeCalls).toBe(1);
-    expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(false);
-    expect(controller.getElement().dataset.heading).toBeUndefined();
+    expect(marker.removeCalls).toBe(0);
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.dataset.heading).toBeUndefined();
   });
 
   it('remounts cleanly after being hidden', () => {
     const controller = new HeadingArrowController(fakeMap);
     controller.update({ lng: 121, lat: 25, heading: 90, visible: true });
-    controller.update({ lng: 121, lat: 25, heading: null, visible: true });
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: false });
     controller.update({ lng: 121.2, lat: 25.2, heading: 270, visible: true });
     const marker = onlyMarker();
     expect(marker.addToCalls).toHaveLength(2);
@@ -263,7 +279,99 @@ describe('HeadingArrowController', () => {
     expect(marker.lngLat).toEqual([121.2, 25.2]);
     expect(marker.rotation).toBe(270);
     expect(controller.getElement().classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(controller.getElement().classList.contains('bm-heading-arrow--has-heading')).toBe(true);
     expect(controller.getElement().dataset.heading).toBe('270');
+  });
+
+  it('marks 2D view with the 2d class and data-view when is2D is true', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(true);
+    expect(element.dataset.view).toBe('2d');
+    expect(element.dataset.heading).toBe('90');
+  });
+
+  it('marks 3D view without the 2d class when is2D is false', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: false });
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+  });
+
+  it('defaults to 3D view when is2D is omitted', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true });
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+  });
+
+  it('toggles the 2d class and data-view as is2D changes', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    const element = controller.getElement();
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(true);
+    expect(element.dataset.view).toBe('2d');
+
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: false });
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true });
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(element.dataset.view).toBe('3d');
+
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(true);
+    expect(element.dataset.view).toBe('2d');
+  });
+
+  it('clears the 2d class and data-view when hidden', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: false, is2D: true });
+    const marker = onlyMarker();
+    const element = controller.getElement();
+    expect(marker.removeCalls).toBe(1);
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(false);
+    expect(element.dataset.heading).toBeUndefined();
+    expect(element.dataset.view).toBeUndefined();
+  });
+
+  it('keeps the ring and view but drops the heading when the heading becomes null', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    controller.update({ lng: 121, lat: 25, heading: null, visible: true, is2D: true });
+    const marker = onlyMarker();
+    const element = controller.getElement();
+    expect(marker.removeCalls).toBe(0);
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(true);
+    expect(element.dataset.view).toBe('2d');
+    expect(element.dataset.heading).toBeUndefined();
+  });
+
+  it('keeps the ring and view but drops the heading for a non-finite heading', () => {
+    const controller = new HeadingArrowController(fakeMap);
+    controller.update({ lng: 121, lat: 25, heading: 90, visible: true, is2D: true });
+    controller.update({ lng: 121, lat: 25, heading: Number.NaN, visible: true, is2D: true });
+    const element = controller.getElement();
+    expect(element.classList.contains('bm-heading-arrow--visible')).toBe(true);
+    expect(element.classList.contains('bm-heading-arrow--has-heading')).toBe(false);
+    expect(element.classList.contains('bm-heading-arrow--2d')).toBe(true);
+    expect(element.dataset.view).toBe('2d');
+    expect(element.dataset.heading).toBeUndefined();
   });
 
   it('destroy removes the marker once and ignores later updates', () => {

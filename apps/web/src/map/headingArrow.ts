@@ -1,10 +1,14 @@
 /**
- * Ground-aligned heading arrow under the user's character (`.pal.me`): a
- * subtle view-cone beam plus a direction pointer on the ground plane,
- * rotated with the compass/gyro heading. The SVG art points straight up
- * (0° = north), so `marker.setRotation(heading)` turns it clockwise to the
- * exact compass bearing. The marker mounts lazily on the first visible
- * update and unmounts as soon as the heading is gone.
+ * Unified ground-plane marker under the user's character (`.pal.me`): a
+ * green ground ring with a direction pointer, both centred on the user's
+ * lat/lng so they scale, tilt and move as one locked object in 2D and 3D.
+ * The SVG art points straight up (0° = north), so
+ * `marker.setRotation(heading)` turns the whole marker clockwise to the
+ * exact compass bearing — the ring is rotationally symmetric, so rotating
+ * it with the pointer is invisible. The marker mounts lazily on the first
+ * visible update and stays mounted (ring only, pointer hidden by CSS)
+ * while no finite heading is available; it unmounts only when the caller
+ * stops marking it visible.
  */
 import maplibregl from 'maplibre-gl';
 
@@ -16,6 +20,7 @@ export interface HeadingArrowUpdate {
   lat: number;
   heading: number | null;
   visible: boolean;
+  is2D?: boolean;
 }
 
 /** Normalizes a compass heading to `[0, 360)`, avoiding `-0`. */
@@ -30,10 +35,12 @@ function normalizeHeading(deg: number): number {
 }
 
 /**
- * Builds the heading-arrow DOM: a 144×144 container holding one SVG whose
- * beam (behind) and pointer (front) both point north from the centre
- * `(72, 72)`, which the `center` marker anchor aligns with the user's
- * lat/lng. Pointer colours come from the `.bm-heading-pointer` CSS tokens.
+ * Builds the heading-arrow DOM: a 144×144 container holding one SVG with
+ * two shapes centred on `(72, 72)` — the ground ring painted first
+ * (behind) and the direction pointer painted second, pointing north —
+ * which the `center` marker anchor aligns with the user's lat/lng.
+ * Colours come from the `.bm-heading-ring` / `.bm-heading-pointer` CSS
+ * tokens.
  */
 export function createHeadingArrowElement(): HTMLDivElement {
   const element = document.createElement('div');
@@ -47,37 +54,12 @@ export function createHeadingArrowElement(): HTMLDivElement {
   svg.setAttribute('height', '144');
   svg.setAttribute('class', 'bm-heading-arrow-svg');
 
-  const defs = document.createElementNS(SVG_NS, 'defs');
-  const gradient = document.createElementNS(SVG_NS, 'radialGradient');
-  gradient.setAttribute('id', 'bm-heading-beam-grad');
-  gradient.setAttribute('cx', '72');
-  gradient.setAttribute('cy', '72');
-  gradient.setAttribute('r', '62');
-  gradient.setAttribute('gradientUnits', 'userSpaceOnUse');
-
-  const stops: Array<readonly [offset: string, opacity: string]> = [
-    ['0%', '0.36'],
-    ['65%', '0.15'],
-    ['100%', '0'],
-  ];
-  for (const [offset, opacity] of stops) {
-    const stop = document.createElementNS(SVG_NS, 'stop');
-    stop.setAttribute('offset', offset);
-    stop.setAttribute('stop-color', 'var(--bm-heading-beam-color)');
-    stop.setAttribute('stop-opacity', opacity);
-    // `var()` is not resolved in presentation attributes, so the inline
-    // style carries the same colour for the ones that do apply it.
-    stop.setAttribute('style', 'stop-color: var(--bm-heading-beam-color)');
-    gradient.appendChild(stop);
-  }
-  defs.appendChild(gradient);
-  svg.appendChild(defs);
-
-  const beam = document.createElementNS(SVG_NS, 'path');
-  beam.setAttribute('class', 'bm-heading-beam');
-  beam.setAttribute('d', 'M 72 72 L 39.14 19.42 A 62 62 0 0 1 104.86 19.42 Z');
-  beam.setAttribute('fill', 'url(#bm-heading-beam-grad)');
-  svg.appendChild(beam);
+  const ring = document.createElementNS(SVG_NS, 'circle');
+  ring.setAttribute('class', 'bm-heading-ring');
+  ring.setAttribute('cx', '72');
+  ring.setAttribute('cy', '72');
+  ring.setAttribute('r', '28');
+  svg.appendChild(ring);
 
   const pointer = document.createElementNS(SVG_NS, 'path');
   pointer.setAttribute('class', 'bm-heading-pointer');
@@ -90,8 +72,10 @@ export function createHeadingArrowElement(): HTMLDivElement {
 
 /**
  * Owns the heading-arrow `maplibregl.Marker` for one map: created up front
- * but only added to the map while a finite heading is visible. Hidden or
- * heading-less updates unmount it, so it never lingers under the character.
+ * but only added to the map while visible. A visible update without a
+ * finite heading keeps the ground ring mounted (CSS hides the pointer
+ * until `--has-heading` is present); only `visible: false` unmounts it,
+ * so it never lingers under the character.
  */
 export class HeadingArrowController {
   private readonly map: maplibregl.Map;
@@ -114,20 +98,32 @@ export class HeadingArrowController {
   update(state: HeadingArrowUpdate): void {
     if (this.destroyed) return;
     const { lng, lat, heading, visible } = state;
-    if (!visible || heading === null || !Number.isFinite(heading)) {
+    if (!visible) {
       this.element.classList.remove('bm-heading-arrow--visible');
+      this.element.classList.remove('bm-heading-arrow--has-heading');
+      this.element.classList.remove('bm-heading-arrow--2d');
       delete this.element.dataset.heading;
+      delete this.element.dataset.view;
       if (this.mounted) {
         this.marker.remove();
         this.mounted = false;
       }
       return;
     }
-    const normalized = normalizeHeading(heading);
+    const is2D = state.is2D === true;
+    const hasHeading = heading !== null && Number.isFinite(heading);
     this.marker.setLngLat([lng, lat]);
-    this.marker.setRotation(normalized);
     this.element.classList.add('bm-heading-arrow--visible');
-    this.element.dataset.heading = String(Math.round(normalized));
+    this.element.classList.toggle('bm-heading-arrow--2d', is2D);
+    this.element.classList.toggle('bm-heading-arrow--has-heading', hasHeading);
+    this.element.dataset.view = is2D ? '2d' : '3d';
+    if (hasHeading) {
+      const normalized = normalizeHeading(heading);
+      this.marker.setRotation(normalized);
+      this.element.dataset.heading = String(Math.round(normalized));
+    } else {
+      delete this.element.dataset.heading;
+    }
     if (!this.mounted) {
       this.marker.addTo(this.map);
       this.mounted = true;

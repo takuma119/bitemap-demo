@@ -745,18 +745,26 @@
 .pal .cr {
   width: 100%;
 }
-.pal.me::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 3%;
-  width: 78%;
-  height: 22%;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  border: 3px solid var(--c-leaf);
-  background: rgb(42 137 86 / 0.16);
-  z-index: -1;
+.pal.me {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pal.me.bm-me-2d {
+  width: 72px;
+  height: 72px;
+}
+.pal.me.bm-me-2d .cr {
+  width: 72px;
+  height: 72px;
+  display: block;
+  filter: drop-shadow(0 0 2px var(--c-card)) drop-shadow(0 2px 4px rgb(21 43 50 / 0.24));
+}
+:root.dark .pal.me.bm-me-2d .cr {
+  filter: drop-shadow(0 0 2px var(--c-card)) drop-shadow(0 2px 5px rgb(0 0 0 / 0.5));
+}
+.pal.me.bm-me-2d .bm-say {
+  top: -50px !important;
 }
 .pal.shadow::before {
   content: '';
@@ -9354,7 +9362,6 @@ button.bm-podium-slot:active {
   animation: none !important;
 }
 .bm-heading-arrow {
-  --bm-heading-beam-color: var(--c-leaf);
   width: 144px;
   height: 144px;
   pointer-events: none;
@@ -9372,6 +9379,16 @@ button.bm-podium-slot:active {
 .bm-heading-arrow-svg {
   display: block;
   flex-shrink: 0;
+  transform-origin: 50% 50%;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.bm-heading-arrow--2d .bm-heading-arrow-svg {
+  transform: scale(1);
+}
+.bm-heading-arrow .bm-heading-ring {
+  fill: rgb(42 137 86 / 0.16);
+  stroke: var(--c-leaf);
+  stroke-width: 3;
 }
 .bm-heading-arrow .bm-heading-pointer {
   fill: var(--c-leaf);
@@ -9379,12 +9396,19 @@ button.bm-podium-slot:active {
   stroke-width: 2.8;
   stroke-linejoin: round;
   filter: drop-shadow(0 2px 4px rgb(21 43 50 / 0.25));
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.bm-heading-arrow--has-heading .bm-heading-pointer {
+  opacity: 1;
 }
 :root.dark .bm-heading-arrow .bm-heading-pointer {
   filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.45));
 }
 @media (prefers-reduced-motion: reduce) {
-  .bm-heading-arrow {
+  .bm-heading-arrow,
+  .bm-heading-arrow-svg,
+  .bm-heading-arrow .bm-heading-pointer {
     transition: none;
   }
 }

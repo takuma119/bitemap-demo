@@ -53,6 +53,7 @@ interface PeopleMarkerEntry {
   marker: maplibregl.Marker;
   sig: string;
   element: HTMLElement;
+  offset?: [number, number];
 }
 
 /** What one people marker should show after the next reconciliation. */
@@ -62,6 +63,7 @@ interface PeopleMarkerWant {
   lng: number;
   lat: number;
   anchor: MarkerAnchor;
+  offset?: [number, number];
   /** Ground truth (`data-lat`/`data-lng`/…) refreshed in place on reuse. */
   dataset?: Readonly<Record<string, string>>;
   create: () => HTMLElement;
@@ -102,6 +104,10 @@ function reconcilePeopleMarkers(
     const existing = store.entries.get(key);
     if (existing !== undefined && existing.sig === want.sig) {
       existing.marker.setLngLat([want.lng, want.lat]);
+      if (!sameOffset(existing.offset, want.offset)) {
+        existing.marker.setOffset(want.offset ?? [0, 0]);
+        existing.offset = want.offset !== undefined ? [...want.offset] : undefined;
+      }
       if (want.dataset !== undefined) {
         for (const [name, value] of Object.entries(want.dataset)) {
           existing.element.dataset[name] = value;
@@ -111,10 +117,19 @@ function reconcilePeopleMarkers(
     }
     existing?.marker.remove();
     const element = want.create();
-    const marker = new maplibregl.Marker({ element, anchor: want.anchor })
+    const marker = new maplibregl.Marker({
+      element,
+      anchor: want.anchor,
+      ...(want.offset !== undefined ? { offset: want.offset } : {}),
+    })
       .setLngLat([want.lng, want.lat])
       .addTo(map);
-    store.entries.set(key, { marker, sig: want.sig, element });
+    store.entries.set(key, {
+      marker,
+      sig: want.sig,
+      element,
+      offset: want.offset !== undefined ? [...want.offset] : undefined,
+    });
   }
 }
 
@@ -212,6 +227,17 @@ const LABEL_HEIGHT = 26;
 
 /** Size (px) of my own creature marker (`me`): deliberately larger than the 60 px pin it replaced. */
 export const ME_MARKER_SIZE = 72;
+/** Size (px) of my own creature marker in flat 2D view. */
+export const ME_MARKER_2D_SIZE = 72;
+/**
+ * Body-centre vertical offset (px) for the 3D `me` marker: `creatureParts(..., frame: 'visual')`
+ * centres the viewBox on the full rig bounds including headroom/flame above the head, so the
+ * geometric box centre sits near the character's eyes; shifting up 12px aligns the character's
+ * actual body centre with the heading arrow's origin at [lng, lat].
+ */
+export const ME_MARKER_3D_OFFSET: readonly [number, number] = [0, -12];
+/** Body-centre vertical offset (px) for the 2D `me` marker; see {@link ME_MARKER_3D_OFFSET}. */
+export const ME_MARKER_2D_OFFSET: readonly [number, number] = [0, -12];
 
 /**
  * Whether my creature shows its front or its back. `rel` is the absolute
@@ -825,6 +851,22 @@ export function MapOverlays(): null {
       map.off('moveend', syncBearing);
     };
   }, [map, mapReady]);
+  const [is2D, setIs2D] = useState(false);
+  useEffect(() => {
+    if (map === null || !mapReady) return undefined;
+    const syncIs2D = (): void => {
+      setIs2D(is2DMapView(map.getZoom(), typeof map.getPitch === 'function' ? map.getPitch() : 50));
+    };
+    syncIs2D();
+    map.on('pitch', syncIs2D);
+    map.on('pitchend', syncIs2D);
+    map.on('moveend', syncIs2D);
+    return () => {
+      map.off('pitch', syncIs2D);
+      map.off('pitchend', syncIs2D);
+      map.off('moveend', syncIs2D);
+    };
+  }, [map, mapReady]);
   const [meFacing, setMeFacing] = useState<CreatureFacing>(() =>
     resolveCharacterFacing(heading, 0, isNavigating, 'front'),
   );
@@ -1094,32 +1136,55 @@ export function MapOverlays(): null {
           create: () => makePrecisePin(share, now, onFriendTap),
         });
       }
+      const meView = is2D ? '2d' : '3d';
+      const effectiveMeFacing: CreatureFacing = is2D ? 'front' : meFacing;
       desired.set('me', {
         sig: [
           'me',
           meSpecies,
           meColour,
-          meFacing,
+          effectiveMeFacing,
           meState,
+          meView,
           myIntent !== null ? intentLabel(myIntent) : '',
         ].join('|'),
         lng: center.lng,
         lat: center.lat,
-        anchor: 'bottom',
+        anchor: 'center',
+        offset: is2D ? [...ME_MARKER_2D_OFFSET] : [...ME_MARKER_3D_OFFSET],
         // The e2e location tests read the marker's ground truth from the DOM.
         dataset: {
           lat: String(center.lat),
           lng: String(center.lng),
-          facing: meFacing,
+          facing: effectiveMeFacing,
           state: meState,
+          view: meView,
         },
         create: () => {
+          if (is2D) {
+            const meElement = creatureElement(meSpecies, ME_MARKER_2D_SIZE, {
+              className: 'me bm-me-2d',
+              colour: meColour,
+              state: meState,
+              facing: 'front',
+            });
+            meElement.style.height = `${ME_MARKER_2D_SIZE}px`;
+            meElement.style.zIndex = '1';
+            if (myIntent !== null) withMySay(meElement, myIntent);
+            meElement.dataset.lat = String(center.lat);
+            meElement.dataset.lng = String(center.lng);
+            meElement.dataset.facing = 'front';
+            meElement.dataset.state = meState;
+            meElement.dataset.view = '2d';
+            return meElement;
+          }
           const meElement = creatureElement(meSpecies, ME_MARKER_SIZE, {
             className: 'me',
             colour: meColour,
             state: meState,
             facing: meFacing,
           });
+          meElement.style.height = `${ME_MARKER_SIZE}px`;
           // Sit above the ground heading arrow (`.bm-heading-arrow`, z-index 0).
           meElement.style.zIndex = '1';
           if (myIntent !== null) withMySay(meElement, myIntent);
@@ -1127,6 +1192,7 @@ export function MapOverlays(): null {
           meElement.dataset.lng = String(center.lng);
           meElement.dataset.facing = meFacing;
           meElement.dataset.state = meState;
+          meElement.dataset.view = '3d';
           return meElement;
         },
       });
@@ -1174,6 +1240,7 @@ export function MapOverlays(): null {
     meFacing,
     meState,
     myIntent,
+    is2D,
     onGhostTap,
     onFriendTap,
   ]);
@@ -1205,9 +1272,10 @@ export function MapOverlays(): null {
       lng: headingCenter.lng,
       lat: headingCenter.lat,
       heading,
-      visible: mode === 'home' && heading !== null,
+      visible: mode === 'home',
+      is2D,
     });
-  }, [map, mapReady, mode, headingCenter.lng, headingCenter.lat, heading]);
+  }, [map, mapReady, mode, headingCenter.lng, headingCenter.lat, heading, is2D]);
 
   // Place labels, pins and stall bubbles need screen-space decluttering, so
   // this layer alone re-renders on `moveend`/`resize`/`pitchend`. The markers
