@@ -1,6 +1,7 @@
 /**
  * WP2.6 dice router: the pool honours open-now, the walk limit, the chips and
  * this session's exclusions, and the widen option admits 11–20-minute places.
+ * Viewport `bounds` instead scope the pool to the visible box, walk limit aside.
  */
 import {
   createFakeClock,
@@ -71,6 +72,21 @@ function closedHours(): HoursInterval[] {
 /** A point `meters` due north of the origin. */
 function northOf(meters: number): { lat: number; lng: number } {
   return { lat: ORIGIN.lat + meters / METERS_PER_DEG_LAT, lng: ORIGIN.lng };
+}
+
+/** A viewport box extending `halfMeters` around `center`. */
+function boundsAround(
+  center: { lat: number; lng: number },
+  halfMeters: number,
+): { minLat: number; maxLat: number; minLng: number; maxLng: number } {
+  const latDelta = halfMeters / METERS_PER_DEG_LAT;
+  const lngDelta = halfMeters / (METERS_PER_DEG_LAT * Math.cos((center.lat * Math.PI) / 180));
+  return {
+    minLat: center.lat - latDelta,
+    maxLat: center.lat + latDelta,
+    minLng: center.lng - lngDelta,
+    maxLng: center.lng + lngDelta,
+  };
 }
 
 function insertPlace(
@@ -195,5 +211,81 @@ describe('places.dice', () => {
     const caller = callerFor(h);
     const result = await caller.places.dice(diceInput);
     expect(result).toEqual({ place: null, poolSize: 0, widened: false });
+  });
+
+  it('with bounds, only picks eligible open stores inside the bounds', async () => {
+    const h = newDb();
+    const caller = callerFor(h);
+
+    const insideA = insertPlace(h, { at: northOf(100) });
+    const insideB = insertPlace(h, { at: northOf(150) });
+    const outside = insertPlace(h, { at: northOf(5000) });
+    const closedInside = insertPlace(h, { at: northOf(120), hours: closedHours() });
+    const unknownInside = insertPlace(h, { at: northOf(130), hours: null });
+    const excludedInside = insertPlace(h, { at: northOf(140) });
+
+    const allowed = new Set([insideA, insideB]);
+    const forbidden = new Set([outside, closedInside, unknownInside, excludedInside]);
+    const bounds = boundsAround(ORIGIN, 300);
+
+    for (let i = 0; i < 100; i += 1) {
+      const result = await caller.places.dice({
+        ...diceInput,
+        exclude: [excludedInside],
+        bounds,
+      });
+      expect(result.place).not.toBeNull();
+      expect(result.poolSize).toBe(2);
+      expect(result.widened).toBe(false);
+      const id = result.place?.id ?? '';
+      expect(forbidden.has(id)).toBe(false);
+      expect(allowed.has(id)).toBe(true);
+      expect(result.place?.open).toBe(true);
+    }
+  });
+
+  it('with bounds containing no eligible open stores, returns an empty pool', async () => {
+    const h = newDb();
+    const caller = callerFor(h);
+    const inside = insertPlace(h, { at: northOf(100) });
+
+    const emptyPatch = await caller.places.dice({
+      ...diceInput,
+      bounds: boundsAround(northOf(5000), 100),
+    });
+    expect(emptyPatch).toEqual({ place: null, poolSize: 0, widened: false });
+
+    const allExcluded = await caller.places.dice({
+      ...diceInput,
+      exclude: [inside],
+      bounds: boundsAround(ORIGIN, 300),
+    });
+    expect(allExcluded).toEqual({ place: null, poolSize: 0, widened: false });
+  });
+
+  it('with bounds, a store beyond the 10-minute walk limit is still eligible', async () => {
+    const h = newDb();
+    const caller = callerFor(h);
+    const far = insertPlace(h, { at: northOf(2000) });
+
+    const normal = await caller.places.dice(diceInput);
+    expect(normal).toEqual({ place: null, poolSize: 0, widened: false });
+
+    const inViewport = await caller.places.dice({
+      ...diceInput,
+      bounds: boundsAround(ORIGIN, 2500),
+    });
+    expect(inViewport.place?.id).toBe(far);
+    expect(inViewport.poolSize).toBe(1);
+    expect(inViewport.widened).toBe(false);
+    expect(inViewport.place?.walkMin ?? 0).toBeGreaterThan(10);
+
+    // `widen` takes the existing radius path: bounds are ignored there.
+    const widened = await caller.places.dice({
+      ...diceInput,
+      widen: true,
+      bounds: boundsAround(ORIGIN, 2500),
+    });
+    expect(widened).toEqual({ place: null, poolSize: 0, widened: true });
   });
 });

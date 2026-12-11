@@ -158,12 +158,22 @@ export const picksOutput = z.object({
 
 export type PicksOutput = z.infer<typeof picksOutput>;
 
+export const diceBounds = z.object({
+  minLat: latLng.shape.lat,
+  maxLat: latLng.shape.lat,
+  minLng: latLng.shape.lng,
+  maxLng: latLng.shape.lng,
+});
+
+export type DiceBounds = z.infer<typeof diceBounds>;
+
 /** §17 dice: the §15.1 filters plus this session's exclusions and the widen option. */
 export const diceInput = placeFilters.extend({
   lat: latLng.shape.lat,
   lng: latLng.shape.lng,
   exclude: z.array(id).max(100).default([]),
   widen: z.boolean().optional(),
+  bounds: diceBounds.optional(),
 });
 
 export type DiceInput = z.infer<typeof diceInput>;

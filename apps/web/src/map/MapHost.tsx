@@ -303,14 +303,15 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     map.setStyle(buildMapStyle(styleMode));
   }, [map, styleMode]);
 
-  // place-new, place-pin, home-zone and map-nav own the camera (they fly to
-  // their own point and pad the map), so the browse-preset ease must not fight
-  // them.
+  // place-new, place-pin, home-zone, map-nav and map-dice own the camera
+  // (they fly to their own point and pad the map), so the browse-preset ease
+  // must not fight them.
   const screenOwnsCamera =
     screenId === 'place-new' ||
     screenId === 'place-pin' ||
     screenId === 'home-zone' ||
-    screenId === 'map-nav';
+    screenId === 'map-nav' ||
+    screenId === 'map-dice';
 
   // A real drag/pinch/wheel gesture (an `originalEvent`, unlike our own
   // programmatic eases) means the user owns the camera: later GPS fixes must

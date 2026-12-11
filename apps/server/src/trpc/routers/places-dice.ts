@@ -59,12 +59,17 @@ export const placesDiceRouter = router({
     .query(({ ctx, input }) => {
       const now = ctx.clock.now();
       const point = { lat: input.lat, lng: input.lng };
-      // Always load the widened radius; filtering decides the active limit.
+      const useViewportBounds = input.bounds !== undefined && input.widen !== true;
+      // Without viewport bounds, load the widened radius; filtering decides
+      // the active limit. With bounds, the viewport itself is the box.
       const maxRadiusM = (DICE_WIDEN_WALK_MIN * WALK_SPEED_M_PER_MIN) / WALK_DETOUR_FACTOR;
-      const box = bboxAround(point, maxRadiusM);
+      const box =
+        useViewportBounds && input.bounds !== undefined
+          ? input.bounds
+          : bboxAround(point, maxRadiusM);
       const latCond = and(gte(places.lat, box.minLat), lte(places.lat, box.maxLat));
       const lngCond =
-        box.minLng <= box.maxLng
+        useViewportBounds || box.minLng <= box.maxLng
           ? and(gte(places.lng, box.minLng), lte(places.lng, box.maxLng))
           : undefined;
       const where =
@@ -85,7 +90,7 @@ export const placesDiceRouter = router({
       for (const row of rows) {
         if (excluded.has(row.id)) continue;
         const distanceM = haversineM(point, { lat: row.lat, lng: row.lng });
-        if (walkMinutes(distanceM) > walkLimit) continue;
+        if (!useViewportBounds && walkMinutes(distanceM) > walkLimit) continue;
         const entry = extras.get(row.id);
         if (entry === undefined) continue;
         // §17 keeps unknown hours out of the pool even when the chip is off.
