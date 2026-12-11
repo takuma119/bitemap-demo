@@ -84,7 +84,7 @@ test.describe.serial('meal flow', () => {
     await start.click();
 
     await expect(pageA).toHaveURL(/\/meal\?id=[^&]+/);
-    await pageA.getByRole('button', { name: '加朋友' }).click();
+    await pageA.getByRole('button', { name: '邀請成員' }).click();
     await pageA.locator('.modal .row').filter({ hasText: B_NAME }).click();
     await pageA.locator('.modal').getByRole('button', { name: '邀請', exact: true }).click();
     await pageA.getByRole('button', { name: 'LINE 連結' }).click();

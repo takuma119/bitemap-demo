@@ -17,8 +17,7 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
   await expect(page.getByRole('button', { name: '發起約飯' })).toBeVisible();
   await expect(page.getByText('約飯草稿', { exact: true })).toHaveCount(0);
 
-  // Unified feed: no separate tabs — my meals and nearby meals share one
-  // list, and the cuisine filter entry is visible right away.
+  // The cuisine filter entry is visible right away.
   await expect(page.getByRole('button', { name: '探索附近飯局' })).toHaveCount(0);
   // Nothing sits beside the trigger while no cuisine is selected.
   await expect(page.getByRole('button', { name: '重設', exact: true })).toHaveCount(0);
@@ -52,6 +51,26 @@ test('約飯三分頁分流、好友入口與個人頁登出確認框', async ({
   await expect(featured.locator('.bm-ticket-check-ic')).toBeVisible();
   await expect(page.getByText('私人飯局', { exact: true })).toHaveCount(0);
   await expect(page.getByText('公開飯局', { exact: true })).toHaveCount(0);
+
+  // Scope bar: 我的餐券 is the default tab; 附近餐券 shows only nearby
+  // public vouchers.
+  const scopeBar = page.getByRole('tablist', { name: '餐券分類' });
+  await expect(scopeBar).toBeVisible();
+  await expect(scopeBar.getByRole('tab', { name: '全部', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /我的餐券/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(featured).toBeVisible();
+  await expect(page.locator('.bm-voucher.is-public')).toHaveCount(0);
+  await page.getByRole('tab', { name: /附近餐券/ }).click();
+  await expect(page.getByRole('tab', { name: /附近餐券/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(featured).toHaveCount(0);
+  await page.getByRole('tab', { name: /我的餐券/ }).click();
+  await expect(featured).toBeVisible();
 
   await page.getByRole('button', { name: '聊天' }).click();
   await expect(page.getByRole('textbox', { name: '搜尋聊天室' })).toBeVisible();

@@ -16,7 +16,6 @@ import { isParity } from '../onboarding/parity';
 import {
   Badge,
   Button,
-  Chip,
   Creature,
   Field,
   Icon,
@@ -295,14 +294,8 @@ export function MealScreen(): ReactNode {
         meal.mode === 'swipe' && meal.state === 'choosing' ? (
           <div className="bm-meal-footer">
             <Button
-              variant="line"
-              onClick={() => void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`)}
-            >
-              <Icon name="msg" />
-              飯局聊天
-            </Button>
-            <Button
               variant="coral"
+              full
               disabled={!isHost || decide.isPending}
               onClick={() => decide.mutate({ id: meal.id })}
             >
@@ -322,50 +315,68 @@ export function MealScreen(): ReactNode {
       }
     >
       {meal.state === 'cancelled' || meal.state === 'expired' ? (
-        <div className="card st">
-          <Tag variant={stateTag.variant}>{stateTag.zh}</Tag>
-          <p className="muted">這個飯局已經結束了。</p>
+        <div className="card bm-meal-ended">
+          <div className="bm-meal-hero-meta bm-meal-ended-meta">
+            <Tag variant={stateTag.variant}>{stateTag.zh}</Tag>
+            <span className="bm-meal-when">
+              <span className="bm-meal-time">{chatClock(meal.meetAt)}</span>
+              <span className="bm-meal-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="bm-meal-loc">{meal.meet.label}</span>
+            </span>
+          </div>
+          <p className="muted bm-meal-ended-copy">這個飯局已經結束了。</p>
         </div>
       ) : (
         <>
-          <div className={`card st ${stateTag.card}`}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className={`card st bm-meal-hero ${stateTag.card}`}>
+            <div className="bm-meal-hero-meta">
               <Tag variant={stateTag.variant}>{stateTag.zh}</Tag>
-              <b style={{ fontSize: 16 }}>
-                {chatClock(meal.meetAt)} · {meal.meet.label}
-              </b>
               {meal.mode === 'swipe' ? (
-                <span className="ans">{meal.options.length} 家候選餐廳</span>
+                <span className="bm-meal-cand-pill">{meal.options.length} 家候選餐廳</span>
               ) : null}
             </div>
-            <div className="bm-meal-steps" aria-label="飯局進度">
-              <span data-step="done">
-                <i>
-                  <Icon name="check" />
-                </i>
-                <small>建立飯局</small>
+            <div className="bm-meal-when">
+              <span className="bm-meal-time">{chatClock(meal.meetAt)}</span>
+              <span className="bm-meal-sep" aria-hidden="true">
+                ·
               </span>
-              <b />
-              <span data-step={meal.state === 'choosing' ? 'current' : 'done'}>
-                <i>{meal.state === 'choosing' ? '2' : <Icon name="check" />}</i>
-                <small>{meal.state === 'choosing' ? '餐廳投票' : '餐廳已決定'}</small>
-              </span>
-              <b />
-              <span data-step={meal.state === 'choosing' ? 'next' : 'done'}>
-                <i>{meal.state === 'choosing' ? '3' : <Icon name="check" />}</i>
-                <small>確認餐廳</small>
-              </span>
+              <span className="bm-meal-loc">{meal.meet.label}</span>
             </div>
+            {meal.state === 'choosing' ? (
+              <div className="bm-meal-steps" aria-label="飯局進度">
+                <span data-step="done">
+                  <i>
+                    <Icon name="check" />
+                  </i>
+                  <small>建立飯局</small>
+                </span>
+                <b />
+                <span data-step="current">
+                  <i>2</i>
+                  <small>餐廳投票</small>
+                </span>
+                <b />
+                <span data-step="next">
+                  <i>3</i>
+                  <small>確認餐廳</small>
+                </span>
+              </div>
+            ) : null}
             {meal.place !== null ? (
-              <div className="card">
-                <b>{meal.place.name}</b>
-                <p className="muted">
+              <div
+                className={`bm-meal-place-panel${meal.state === 'done' ? ' is-done' : ''}`}
+              >
+                <span className="bm-meal-place-eyebrow">
                   {meal.mode === 'fixed' ? '已指定用餐餐廳' : '投票決定的餐廳'}
-                </p>
-                <div style={{ display: 'flex', gap: 8 }}>
+                </span>
+                <span className="bm-meal-place-name">{meal.place.name}</span>
+                <div className="bm-meal-place-actions">
                   <Button
-                    variant="line"
+                    variant="leaf"
                     sm
+                    className="bm-meal-primary-btn"
                     onClick={() =>
                       void navigate(`/map-place?id=${encodeURIComponent(meal.place!.id)}`)
                     }
@@ -384,69 +395,62 @@ export function MealScreen(): ReactNode {
                 </div>
               </div>
             ) : null}
-            <div
-              className="bm-meal-members"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(4, 1fr)',
-                gap: 4,
-                textAlign: 'center',
-                fontSize: 13,
-                fontWeight: 600,
-              }}
-            >
-              <div className="bm-meal-member-heading">
+          </div>
+
+          <div className="card bm-meal-members-card bm-meal-members">
+            <div className="bm-meal-card-head">
+              <span className="bm-meal-card-title">
                 <b>飯局成員</b>
-                <span>{meal.members.length} 人</span>
-                <button type="button" className="link" onClick={() => setPicking(true)}>
-                  管理成員 <Icon name="chev" />
-                </button>
-              </div>
+                <span className="bm-meal-count-pill">{meal.members.length} 人</span>
+              </span>
+              <button
+                type="button"
+                className="link bm-meal-manage-btn"
+                onClick={() => setPicking(true)}
+              >
+                管理成員 <Icon name="chev" className="ic-s" />
+              </button>
+            </div>
+            <div className="bm-meal-roster">
               {meal.members.map((member) => (
-                <span
-                  key={member.ref}
-                  style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}
-                >
-                  <Creature
-                    species={member.species}
-                    colour={member.colour}
-                    hat={member.hat}
-                    acc={member.acc}
-                    size={50}
-                  />
-                  {member.name}
+                <span key={member.ref} className="bm-meal-roster-item">
+                  <span className={`bm-meal-avatar-ring${member.me ? ' is-me' : ''}`}>
+                    <Creature
+                      species={member.species}
+                      colour={member.colour}
+                      hat={member.hat}
+                      acc={member.acc}
+                      size={44}
+                    />
+                  </span>
+                  <span className="bm-meal-roster-name">{member.name}</span>
                 </span>
               ))}
               {meal.members.length < meal.capacity ? (
                 <button
                   type="button"
-                  className="who"
+                  className="bm-meal-roster-btn"
                   onClick={() => setPicking(true)}
                   aria-label="邀請成員"
                 >
-                  <span className="who-f">
+                  <span className="bm-meal-action-ring">
                     <Icon name="plus" />
                   </span>
-                  邀請
+                  <span className="bm-meal-roster-name is-muted">邀請</span>
                 </button>
               ) : null}
-            </div>
-            {meal.state === 'choosing' || meal.state === 'decided' ? (
               <button
                 type="button"
-                className="bm-meal-browse-link"
-                onClick={() => void navigate(`/choose?id=${encodeURIComponent(meal.id)}`)}
+                className="bm-meal-roster-btn"
+                onClick={() => setShareOpen(true)}
+                aria-label="LINE 連結"
               >
-                <span className="tile">
-                  <Icon name="bowl" />
+                <span className="bm-meal-action-ring">
+                  <Icon name="link" />
                 </span>
-                <span>
-                  <b>一起滑</b>
-                  <small>快速瀏覽候選餐廳資訊</small>
-                </span>
-                <Icon name="chev" />
+                <span className="bm-meal-roster-name is-muted">LINE 連結</span>
               </button>
-            ) : null}
+            </div>
           </div>
 
           {meal.mode === 'swipe' && meal.state === 'choosing' ? (
@@ -466,11 +470,11 @@ export function MealScreen(): ReactNode {
                 </button>
               </div>
               {tiedTopCount >= 2 ? (
-                <small className="muted">
+                <p className="bm-meal-tie-banner">
                   目前 {tiedTopCount} 家同票平手，確認餐廳將啟動轉盤決定
-                </small>
+                </p>
               ) : null}
-              <div className="rows">
+              <div className="rows flat">
                 {meal.options
                   .filter((option) => !unvotedOnly || !option.myVote)
                   .map((option) => (
@@ -493,48 +497,59 @@ export function MealScreen(): ReactNode {
             </div>
           ) : null}
 
-          <div className="chips bm-meal-member-actions">
-            <Chip sm onClick={() => setPicking(true)}>
-              <Icon name="plus" className="ic-s" />
-              加朋友
-            </Chip>
-            <Chip sm onClick={() => setShareOpen(true)}>
-              <Icon name="link" className="ic-s" />
-              LINE 連結
-            </Chip>
-          </div>
-
-          {isHost ? <MealRequests meal={meal} /> : null}
-
-          <div className="card">
-            <div
-              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}
+          {meal.state === 'choosing' ? (
+            <button
+              type="button"
+              className="bm-meal-browse-link is-prominent"
+              onClick={() => void navigate(`/choose?id=${encodeURIComponent(meal.id)}`)}
             >
+              <span className="tile">
+                <Icon name="bowl" />
+              </span>
+              <span className="bm-meal-browse-copy">
+                <b>一起滑</b>
+                <small>快速瀏覽候選餐廳資訊</small>
+              </span>
+              <Icon name="chev" className="bm-meal-browse-chev" />
+            </button>
+          ) : null}
+
+          {isHost && meal.state !== 'done' ? <MealRequests meal={meal} /> : null}
+
+          <div className="card bm-meal-chat-card">
+            <div className="bm-meal-card-head">
               <b>飯局聊天</b>
-              <span className="muted bm-chat-time" style={{ fontSize: 13 }}>
+              <span className="muted bm-chat-time">
                 {lastPreview === undefined ? '' : chatClock(lastPreview.createdAt)}
               </span>
             </div>
-            <div className="chat">
-              {preview.map((message) => {
-                const member = message.mine
-                  ? meal.members.find((entry) => entry.me)
-                  : memberByName.get(message.senderName ?? '');
-                return (
-                  <div key={message.id} className={`msg${message.mine ? ' me' : ''}`}>
-                    <span className="n">
-                      {memberCreature(member)}
-                      {message.mine ? '你' : (message.senderName ?? '')}
-                    </span>
-                    <span className="bb">{message.body}</span>
-                  </div>
-                );
-              })}
-            </div>
+            {preview.length > 0 ? (
+              <div className="bm-meal-chat-preview">
+                <div className="chat">
+                  {preview.map((message) => {
+                    const member = message.mine
+                      ? meal.members.find((entry) => entry.me)
+                      : memberByName.get(message.senderName ?? '');
+                    return (
+                      <div key={message.id} className={`msg${message.mine ? ' me' : ''}`}>
+                        <span className="n">
+                          {memberCreature(member)}
+                          {message.mine ? '你' : (message.senderName ?? '')}
+                        </span>
+                        <span className="bb">{message.body}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="bm-meal-chat-empty">還沒有訊息，先打個招呼吧</p>
+            )}
             <Button
-              variant="line"
+              variant="soft"
               full
               sm
+              className="bm-meal-chat-btn"
               onClick={() => void navigate(`/meal-chat?id=${encodeURIComponent(meal.id)}`)}
             >
               <Icon name="msg" className="ic-s" />
@@ -542,6 +557,23 @@ export function MealScreen(): ReactNode {
               {unread > 0 ? <Badge flat>{unread}</Badge> : null}
             </Button>
           </div>
+
+          {meal.state === 'decided' ? (
+            <button
+              type="button"
+              className="bm-meal-browse-link is-secondary"
+              onClick={() => void navigate(`/choose?id=${encodeURIComponent(meal.id)}`)}
+            >
+              <span className="tile">
+                <Icon name="bowl" />
+              </span>
+              <span className="bm-meal-browse-copy">
+                <b>一起滑</b>
+                <small>快速瀏覽候選餐廳資訊</small>
+              </span>
+              <Icon name="chev" className="bm-meal-browse-chev" />
+            </button>
+          ) : null}
         </>
       )}
 

@@ -6,10 +6,31 @@ import { useNavigate } from 'react-router';
 
 import { useBack } from '../../app/useBack';
 import { useTRPC } from '../../lib/trpc';
+import { useMapEngine } from '../../map/MapContext';
 import { Button, Icon, Modal, Page, RoundButton } from '../../ui';
 import type { IconName } from '../../ui';
 import { announceIntentChanged } from '../map/useMyIntent';
 import { formatSafetyPhone } from './labels';
+
+export function normalizeSmsPhone(phone: string): string {
+  const trimmed = phone.trim();
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits === '') return '';
+  return hasPlus ? `+${digits}` : digits;
+}
+
+export function buildSosMessage(fix?: { lat: number; lng: number } | null): string {
+  const base = '【BiteMap 緊急求助】我目前在見面時遇到狀況，請儘快聯絡我！';
+  if (fix == null) return base;
+  return `${base}\n我的目前位置：https://maps.google.com/?q=${fix.lat.toFixed(6)},${fix.lng.toFixed(6)}`;
+}
+
+export function buildSosSmsHref(phones: readonly string[], body: string): string {
+  const recipients = phones.map(normalizeSmsPhone).filter((p) => p !== '');
+  if (recipients.length === 0) return '';
+  return `sms:${recipients.join(',')}?body=${encodeURIComponent(body)}`;
+}
 
 const EMERGENCY: ReadonlyArray<{ number: string; title: string; hint: string }> = [
   { number: '110', title: '報案', hint: '有立即危險，先離開現場再撥' },
@@ -48,8 +69,15 @@ export function SafetyScreen() {
   const navigate = useNavigate();
   const back = useBack('/me');
 
-  const [helpOpen, setHelpOpen] = useState<'emergency' | 'privacy' | null>(null);
+  const engine = useMapEngine();
+  const [helpOpen, setHelpOpen] = useState<'sos' | 'emergency' | 'privacy' | null>(null);
+  const [sosText, setSosText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+
+  const openSosModal = () => {
+    setSosText(buildSosMessage(engine?.fix ?? null));
+    setHelpOpen('sos');
+  };
   const [undoMode, setUndoMode] = useState<VisibilityMode | null>(null);
 
   const session = useQuery({ ...trpc.auth.session.queryOptions(), retry: false });
@@ -232,11 +260,15 @@ export function SafetyScreen() {
             ) : null}
           </>
         )}
-        <button className="sf-sos" type="button" onClick={() => setHelpOpen('emergency')}>
+        <button className="sf-sos" type="button" onClick={openSosModal}>
           <span className="sf-sos-badge">SOS</span>
           <span>
             <b>緊急求助</b>
-            <small>快速撥打緊急專線</small>
+            <small>
+              {items.length > 0
+                ? `傳送求助訊息給 ${items.length} 位緊急聯絡人`
+                : '設定緊急聯絡人，遇到狀況一鍵傳訊'}
+            </small>
           </span>
           <Icon name="chev" />
         </button>
@@ -330,10 +362,101 @@ export function SafetyScreen() {
         <Modal bot animUp className="bm-safety-help">
           <div className="m-hd">
             <RoundButton icon="x" label="關閉" onClick={() => setHelpOpen(null)} />
-            <div className="hd-t">{helpOpen === 'emergency' ? '緊急電話' : '隱私操作說明'}</div>
+            <div className="hd-t">
+              {helpOpen === 'sos'
+                ? '緊急求助訊息'
+                : helpOpen === 'emergency'
+                  ? '緊急電話'
+                  : '隱私操作說明'}
+            </div>
             <span />
           </div>
-          {helpOpen === 'emergency' ? (
+          {helpOpen === 'sos' ? (
+            items.length === 0 ? (
+              <div className="sf-sos-empty">
+                <span className="sf-sos-empty-icon" aria-hidden="true">
+                  <Icon name="msg" />
+                </span>
+                <b>尚未設定緊急聯絡人</b>
+                <p>請先新增至少一位信任的安全聯絡人，按下 SOS 即可一鍵傳送求助訊息。</p>
+                <Button
+                  variant="coral"
+                  full
+                  onClick={() => {
+                    setHelpOpen(null);
+                    void navigate('/safety-contact');
+                  }}
+                >
+                  <Icon name="plus" />
+                  新增緊急聯絡人
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="sf-sos-recipients">
+                  {items.map((contact) => (
+                    <div className="sf-sos-recipient" key={contact.id}>
+                      <span className="tile m sf-contact-avatar">
+                        {contact.name.slice(0, 1)}
+                      </span>
+                      <span className="tx">
+                        <b>{contact.name}</b>
+                        <small>{formatSafetyPhone(contact.phone)}</small>
+                      </span>
+                      <a
+                        className="sf-sos-send-one"
+                        href={buildSosSmsHref([contact.phone], sosText)}
+                        onClick={() => setToast(`已開啟簡訊傳送給 ${contact.name}`)}
+                      >
+                        傳簡訊
+                      </a>
+                    </div>
+                  ))}
+                </div>
+                <div className="sf-sos-msg-wrap">
+                  <div className="sf-sos-msg-head">
+                    <label htmlFor="sf-sos-msg">求助訊息內容</label>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(sosText);
+                        setToast('已複製求助訊息');
+                      }}
+                    >
+                      複製訊息
+                    </button>
+                  </div>
+                  <textarea
+                    id="sf-sos-msg"
+                    className="sf-sos-textarea"
+                    rows={3}
+                    value={sosText}
+                    onChange={(e) => setSosText(e.target.value)}
+                  />
+                </div>
+                <a
+                  className="b coral sf-sos-primary-send"
+                  href={buildSosSmsHref(
+                    items.map((contact) => contact.phone),
+                    sosText,
+                  )}
+                  onClick={() =>
+                    setToast(
+                      items.length === 1
+                        ? `已開啟簡訊通知 ${items[0]!.name}`
+                        : `已開啟簡訊通知 ${items.length} 位緊急聯絡人`,
+                    )
+                  }
+                >
+                  <Icon name="msg" />
+                  {items.length === 1
+                    ? `傳送求助訊息給 ${items[0]!.name}`
+                    : `一鍵傳送給全部聯絡人（${items.length} 人）`}
+                </a>
+              </>
+            )
+          ) : helpOpen === 'emergency' ? (
             <EmergencyRows />
           ) : (
             <div className="sf-help-copy">
