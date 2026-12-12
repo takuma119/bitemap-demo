@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { mapFilterStore } from '../../map/filters';
 import { SHEET_VELOCITY_PX_PER_MS, useSheetDrag } from '../map/useSheetDrag';
 import { isParity } from '../onboarding/parity';
 
@@ -120,6 +121,8 @@ export function MapSearchSheet() {
   const close = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    mapFilterStore.setSearchText('');
+    mapFilterStore.setAppliedQuery('');
     setClosing(true);
     const reducedMotion =
       typeof window !== 'undefined' &&

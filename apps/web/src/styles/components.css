@@ -6606,6 +6606,35 @@
   color: var(--c-ink);
   font-weight: 600;
 }
+.bm-home-search-clear {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: var(--c-inset);
+  color: var(--c-ink-2);
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.bm-home-search-clear:hover {
+  background: var(--c-line);
+  color: var(--c-ink);
+}
+.bm-home-search-clear:active {
+  transform: scale(0.92);
+}
+.bm-home-search-clear:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
 .bm-home-search-reel {
   display: inline-flex;
   align-items: center;

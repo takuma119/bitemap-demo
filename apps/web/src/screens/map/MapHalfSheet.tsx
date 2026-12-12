@@ -24,7 +24,9 @@ import { useTRPC } from '../../lib/trpc';
 import { useMapEngine } from '../../map/MapContext';
 import {
   activeAdvancedCount,
+  hasActiveMapSearch,
   toPlaceFilters,
+  toSearchPlaceFilters,
   useMapFilters,
   type AppliedAdvancedFilters,
   type MapFilters,
@@ -403,13 +405,41 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   const autoFocusSearch =
     new URLSearchParams(location.search).get('focus') === 'search' || stateFocusSearch;
   const favoritesView = new URLSearchParams(location.search).get('view') === 'favorites';
+  const stateOpenNearbyHalf =
+    typeof location.state === 'object' &&
+    location.state !== null &&
+    (location.state as { openNearbyHalf?: unknown }).openNearbyHalf === true;
+  const hasActiveSearch = !parity && hasActiveMapSearch(filters);
   // Three detents: peek (128 px from the bottom) is the default on `/` and
-  // `/map-half`; search and favorites enter at full. Under `?parity=1` the
-  // v5 half-sheet layout renders unchanged, so parity keeps the old
-  // non-full starting point and the drag hook stays disabled there.
+  // `/map-half`; search and favorites enter at full. On the embedded home
+  // sheet an active search (or a committed search/filter navigation) opens
+  // at half instead, so the map stays visible above the list. Under
+  // `?parity=1` the v5 half-sheet layout renders unchanged, so parity keeps
+  // the old non-full starting point and the drag hook stays disabled there.
   const [detent, setDetent] = useState<NearbyDetent>(() =>
-    parity ? 'half' : autoFocusSearch || favoritesView ? 'full' : 'peek',
+    parity
+      ? 'half'
+      : autoFocusSearch || favoritesView
+        ? 'full'
+        : embedded && (stateOpenNearbyHalf || hasActiveSearch)
+          ? 'half'
+          : 'peek',
   );
+  // Embedded detent follows the active search: committing one opens the
+  // half sheet, clearing it (the search-bar ×) collapses back to peek.
+  // Adjusted during render, like `wasSearchActive` below.
+  const [wasEmbeddedActive, setWasEmbeddedActive] = useState(embedded && hasActiveSearch);
+  if (embedded && hasActiveSearch !== wasEmbeddedActive) {
+    setWasEmbeddedActive(hasActiveSearch);
+    setDetent(hasActiveSearch ? 'half' : 'peek');
+  }
+  // A fresh navigation carrying `openNearbyHalf` reopens the half sheet
+  // even when this sheet stayed mounted across the route change.
+  const [prevLocationKey, setPrevLocationKey] = useState(location.key);
+  if (location.key !== prevLocationKey) {
+    setPrevLocationKey(location.key);
+    if (embedded && stateOpenNearbyHalf) setDetent('half');
+  }
   const [sheetHeight, setSheetHeight] = useState(DEFAULT_SHEET_HEIGHT_PX);
   const [picksOpen, setPicksOpen] = useState(true);
   const [advOpen, setAdvOpen] = useState(false);
@@ -420,6 +450,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
     quick: filters.quick,
     advanced: filters.advanced,
     sort: filters.sort,
+    appliedQuery: filters.appliedQuery,
   });
   const [prevFilterSig, setPrevFilterSig] = useState(filterSig);
   if (filterSig !== prevFilterSig) {
@@ -508,15 +539,21 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
     },
   });
 
-  const searchState = usePlacesSearch({ enabled: !parity, autoFocus: autoFocusSearch && !parity });
-  const typing = searchState.trimmed.length > 0;
-  const searchMode = autoFocusSearch || typing;
-  const focusedEmpty = searchState.focused && !typing;
+  // Live inline search is standalone-only: the embedded home sheet never
+  // swaps its list for `SearchResultsPanel`; a committed query shows there
+  // through the applied-query results below instead.
+  const searchState = usePlacesSearch({
+    enabled: !parity && !embedded,
+    autoFocus: autoFocusSearch && !parity,
+  });
+  const typing = !embedded && searchState.trimmed.length > 0;
+  const searchMode = !embedded && (autoFocusSearch || typing);
+  const focusedEmpty = !embedded && searchState.focused && !typing;
   // Entering search (focus or typing) expands any detent -> full.
   // Collapsing by hand while search stays active does not re-expand until
   // search is re-entered. Adjusted during render (the MapPlaceSheet
   // pattern; an effect trips react-hooks/set-state-in-effect).
-  const searchActive = !parity && (searchState.focused || typing);
+  const searchActive = !parity && !embedded && (searchState.focused || typing);
   const [wasSearchActive, setWasSearchActive] = useState(searchActive);
   if (searchActive !== wasSearchActive) {
     setWasSearchActive(searchActive);
@@ -538,6 +575,32 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
   });
 
   const pageSize = 10;
+  // A committed free-text query (`appliedQuery`) replaces the unfiltered
+  // nearby list with its own `places.search` hits, paged client-side.
+  const trimmedAppliedQuery = filters.appliedQuery.trim();
+  const usingQueryResults = !parity && !favoritesView && trimmedAppliedQuery.length > 0;
+  const querySearchFilters = toSearchPlaceFilters(filters);
+  const querySearchInput = {
+    q: trimmedAppliedQuery,
+    ...origin,
+    ...(Object.keys(querySearchFilters).length > 0 ? { filters: querySearchFilters } : {}),
+  };
+  const querySearch = useQuery({
+    ...trpc.places.search.queryOptions(querySearchInput),
+    enabled: usingQueryResults,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const queryPlaces = [...(querySearch.data?.places ?? [])];
+  if (filters.sort === 'distance') {
+    queryPlaces.sort((a, b) => a.distanceM - b.distanceM);
+  } else if (filters.sort === 'revisit') {
+    queryPlaces.sort((a, b) => (b.revisit?.rate ?? -1) - (a.revisit?.rate ?? -1));
+  } else if (filters.sort === 'price') {
+    queryPlaces.sort(
+      (a, b) => (a.priceMin ?? a.priceMax ?? Infinity) - (b.priceMin ?? b.priceMax ?? Infinity),
+    );
+  }
   const nearbyInput = {
     ...origin,
     ...toPlaceFilters(filters),
@@ -548,14 +611,34 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
     trpc.places.nearby.infiniteQueryOptions(nearbyInput, {
       getNextPageParam: (last) => last.nextCursor ?? undefined,
       placeholderData: keepPreviousData,
-      enabled: !favoritesView,
+      enabled: !favoritesView && !usingQueryResults,
     }),
   );
 
   const rows = nearby.data?.pages.flatMap((page) => page.items) ?? [];
-  const currentRows = parity ? rows : (nearby.data?.pages[pageIndex]?.items ?? []);
-  const total = nearby.data?.pages[0]?.total ?? 0;
+  const nearbyCurrentRows = parity ? rows : (nearby.data?.pages[pageIndex]?.items ?? []);
+  const nearbyTotal = nearby.data?.pages[0]?.total ?? 0;
+  const queryTotal = queryPlaces.length;
+  const queryCurrentRows = queryPlaces.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
+  const currentRows = usingQueryResults ? queryCurrentRows : nearbyCurrentRows;
+  const total = usingQueryResults ? queryTotal : nearbyTotal;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const countDisplay = usingQueryResults
+    ? querySearch.data === undefined
+      ? '…'
+      : total
+    : (nearby.data?.pages[0]?.total ?? '…');
+  const listLoading = usingQueryResults
+    ? querySearch.isPending && querySearch.data === undefined
+    : nearby.isPending && nearby.data === undefined;
+  const listError = usingQueryResults ? querySearch.isError : nearby.isError;
+  const refetchList = usingQueryResults
+    ? () => {
+        void querySearch.refetch();
+      }
+    : () => {
+        void nearby.refetch();
+      };
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const hasNextPage = nearby.hasNextPage;
@@ -665,7 +748,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
-  }, [parity, picksOpen]);
+  }, [parity, picksOpen, embedded, hasActiveSearch]);
 
   const picksRow = (
     <div
@@ -719,20 +802,27 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
         </>
       ) : (
         <>
-          <button
-            type="button"
-            className="sec-t bm-picks-toggle"
-            style={{ marginTop: 0 }}
-            aria-expanded={picksOpen}
-            onClick={() => setPicksOpen((current) => !current)}
-          >
-            <span>今日精選</span>
-            <span className="bm-picks-toggle-r">
-              {picks.data === undefined ? '' : `${picks.data.slotZh} · ${picks.data.header}`}
-              <Icon name="chev" className={picksOpen ? 'bm-picks-chev' : 'bm-picks-chev folded'} />
-            </span>
-          </button>
-          {picksOpen ? picksRow : null}
+          {embedded && hasActiveSearch ? null : (
+            <>
+              <button
+                type="button"
+                className="sec-t bm-picks-toggle"
+                style={{ marginTop: 0 }}
+                aria-expanded={picksOpen}
+                onClick={() => setPicksOpen((current) => !current)}
+              >
+                <span>今日精選</span>
+                <span className="bm-picks-toggle-r">
+                  {picks.data === undefined ? '' : `${picks.data.slotZh} · ${picks.data.header}`}
+                  <Icon
+                    name="chev"
+                    className={picksOpen ? 'bm-picks-chev' : 'bm-picks-chev folded'}
+                  />
+                </span>
+              </button>
+              {picksOpen ? picksRow : null}
+            </>
+          )}
           <div className="bm-list-sec-head">
             <h3 className="bm-list-sec-title">所有餐廳</h3>
             <span className="bm-list-sec-sort">
@@ -744,18 +834,12 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
         </>
       )}
 
-      {nearby.isPending && nearby.data === undefined ? (
+      {listLoading ? (
         <SkeletonRows />
-      ) : nearby.isError ? (
+      ) : listError ? (
         <div className="bm-empty">
           <span className="muted">載入失敗</span>
-          <button
-            type="button"
-            className="b line sm"
-            onClick={() => {
-              void nearby.refetch();
-            }}
-          >
+          <button type="button" className="b line sm" onClick={refetchList}>
             重試
           </button>
         </div>
@@ -825,10 +909,14 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
           <button
             type="button"
             className="bm-page-btn"
-            disabled={pageIndex + 1 >= totalPages || nearby.isFetchingNextPage}
+            disabled={
+              pageIndex + 1 >= totalPages || (!usingQueryResults && nearby.isFetchingNextPage)
+            }
             onClick={() => {
               scrollRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
-              if (nearby.data?.pages[pageIndex + 1]) {
+              if (usingQueryResults) {
+                setPageIndex((p) => p + 1);
+              } else if (nearby.data?.pages[pageIndex + 1]) {
                 setPageIndex((p) => p + 1);
               } else {
                 void nearby.fetchNextPage().then(() => setPageIndex((p) => p + 1));
@@ -1030,7 +1118,7 @@ export function MapHalfSheet({ embedded = false }: { embedded?: boolean } = {}) 
               <>
                 <div className="bm-nearby-meta">
                   <span className="bm-nearby-count" role="status">
-                    共 {nearby.data?.pages[0]?.total ?? '…'} 家符合條件
+                    共 {countDisplay} 家符合條件
                   </span>
                   <button
                     type="button"

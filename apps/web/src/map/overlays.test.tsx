@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppRouter } from '@bitemap/server';
 import type {
   AwayIntent,
+  FoodKey,
+  FriendIntent,
   FriendPin,
   Ghost,
   PreciseActiveOutput,
@@ -18,6 +20,7 @@ import type {
 } from '@bitemap/shared';
 
 import { TRPCProvider } from '../lib/trpc';
+import { mapFilterStore } from './filters';
 import type { GeoFix } from './geolocation';
 import {
   MapContext,
@@ -27,6 +30,8 @@ import {
   type MapViewMode,
 } from './MapContext';
 import {
+  friendIntentMatchesCuisines,
+  ghostMatchesCuisines,
   is2DMapView,
   is2DMapZoom,
   labelLiftPx,
@@ -1355,5 +1360,156 @@ describe('MapOverlays heading arrow', () => {
     await waitFor(() => expect(arrow?.element.dataset.view).toBe('3d'));
     expect(arrow?.element.classList.contains('bm-heading-arrow--2d')).toBe(false);
     expect(createdMarkers(headingArrowOf)).toEqual([arrow]);
+  });
+});
+
+describe('ghostMatchesCuisines', () => {
+  const untilAt = 1_700_003_600_000;
+  const ramenGhost = ghost({ intent: { foodKey: 'ramen', untilAt, seats: 2 } });
+  const dessertGhost = ghost({ intent: { foodKey: 'dessert', untilAt, seats: 2 } });
+  const anyGhost = ghost({ intent: { foodKey: 'any', untilAt, seats: 2 } });
+  const noIntentGhost = ghost();
+
+  it('matches every ghost when no cuisine is selected', () => {
+    for (const candidate of [ramenGhost, dessertGhost, anyGhost, noIntentGhost]) {
+      expect(ghostMatchesCuisines(candidate, [])).toBe(true);
+    }
+  });
+
+  it('keeps only ghosts wanting a selected cuisine while filtering', () => {
+    expect(ghostMatchesCuisines(ramenGhost, ['ramen'])).toBe(true);
+    expect(ghostMatchesCuisines(dessertGhost, ['ramen'])).toBe(false);
+    expect(ghostMatchesCuisines(anyGhost, ['ramen'])).toBe(false);
+    expect(ghostMatchesCuisines(noIntentGhost, ['ramen'])).toBe(false);
+  });
+
+  it('matches any selected cuisine from several', () => {
+    expect(ghostMatchesCuisines(dessertGhost, ['ramen', 'dessert'])).toBe(true);
+    expect(ghostMatchesCuisines(anyGhost, ['ramen', 'dessert'])).toBe(false);
+    expect(ghostMatchesCuisines(noIntentGhost, ['ramen', 'dessert'])).toBe(false);
+  });
+});
+
+describe('friendIntentMatchesCuisines', () => {
+  const untilAt = 1_700_003_600_000;
+  const ramenIntent: AwayIntent = { foodKey: 'ramen', untilAt, seats: 2 };
+  const dessertIntent: AwayIntent = { foodKey: 'dessert', untilAt, seats: 2 };
+  const anyIntent: AwayIntent = { foodKey: 'any', untilAt, seats: 2 };
+
+  it('is false without an intent, filtered or not', () => {
+    expect(friendIntentMatchesCuisines(null, [])).toBe(false);
+    expect(friendIntentMatchesCuisines(null, ['ramen'])).toBe(false);
+  });
+
+  it('matches every intent when no cuisine is selected', () => {
+    expect(friendIntentMatchesCuisines(ramenIntent, [])).toBe(true);
+    expect(friendIntentMatchesCuisines(dessertIntent, [])).toBe(true);
+    expect(friendIntentMatchesCuisines(anyIntent, [])).toBe(true);
+  });
+
+  it('matches the selected cuisine and any, but not another cuisine', () => {
+    expect(friendIntentMatchesCuisines(ramenIntent, ['ramen'])).toBe(true);
+    expect(friendIntentMatchesCuisines(anyIntent, ['ramen'])).toBe(true);
+    expect(friendIntentMatchesCuisines(dessertIntent, ['ramen'])).toBe(false);
+    expect(friendIntentMatchesCuisines(dessertIntent, ['ramen', 'dessert'])).toBe(true);
+  });
+});
+
+describe('MapOverlays cuisine filters', () => {
+  const untilAt = 1_700_003_600_000;
+  const RAMEN_GHOST_ID = 'b'.repeat(16);
+  const DESSERT_GHOST_ID = 'c'.repeat(16);
+  const NO_INTENT_GHOST_ID = 'd'.repeat(16);
+  const RAMEN_FRIEND_ID = '01900000-0000-7000-8000-000000000021';
+  const ANY_FRIEND_ID = '01900000-0000-7000-8000-000000000022';
+  const DESSERT_FRIEND_ID = '01900000-0000-7000-8000-000000000023';
+
+  const ghostIntent = (foodKey: FoodKey): AwayIntent => ({ foodKey, untilAt, seats: 2 });
+  const friendIntentFor = (foodKey: FoodKey): FriendIntent => ({
+    foodKey,
+    untilAt,
+    seats: 2,
+    audience: 'friends',
+  });
+
+  const ghostById =
+    (ghostId: string) =>
+    (marker: FakeMarker): boolean =>
+      marker.element.dataset.ghostId === ghostId;
+  const friendById =
+    (userId: string) =>
+    (marker: FakeMarker): boolean =>
+      marker.element.dataset.friendId === userId;
+  const friendSay = (userId: string): Element | null =>
+    liveMarkers(friendById(userId))[0]?.element.querySelector('.bm-say') ?? null;
+
+  beforeEach(() => {
+    mapFilterStore.reset();
+  });
+
+  afterEach(() => {
+    mapFilterStore.reset();
+  });
+
+  it('shows only ghosts wanting the selected cuisine while filtering', async () => {
+    const ramenGhost = ghost({ ghostId: RAMEN_GHOST_ID, intent: ghostIntent('ramen') });
+    const dessertGhost = ghost({ ghostId: DESSERT_GHOST_ID, intent: ghostIntent('dessert') });
+    const noIntentGhost = ghost({ ghostId: NO_INTENT_GHOST_ID });
+    renderOverlays(
+      makeEngine({ snapshot: presence({ ghosts: [ramenGhost, dessertGhost, noIntentGhost] }) }),
+    );
+    await waitFor(() => expect(liveMarkers(ghostById(RAMEN_GHOST_ID))).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(ghostById(DESSERT_GHOST_ID))).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(ghostById(NO_INTENT_GHOST_ID))).toHaveLength(1));
+
+    act(() => {
+      mapFilterStore.setCuisines(['ramen']);
+    });
+    await waitFor(() => expect(liveMarkers(ghostById(DESSERT_GHOST_ID))).toHaveLength(0));
+    await waitFor(() => expect(liveMarkers(ghostById(NO_INTENT_GHOST_ID))).toHaveLength(0));
+    expect(liveMarkers(ghostById(RAMEN_GHOST_ID))).toHaveLength(1);
+
+    act(() => {
+      mapFilterStore.setCuisines([]);
+    });
+    await waitFor(() => expect(liveMarkers(ghostById(DESSERT_GHOST_ID))).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(ghostById(NO_INTENT_GHOST_ID))).toHaveLength(1));
+    expect(liveMarkers(ghostById(RAMEN_GHOST_ID))).toHaveLength(1);
+  });
+
+  it('keeps friend pins while filtering, hiding only conflicting say bubbles', async () => {
+    const ramenFriend = friend({ userId: RAMEN_FRIEND_ID, intent: friendIntentFor('ramen') });
+    const anyFriend = friend({ userId: ANY_FRIEND_ID, intent: friendIntentFor('any') });
+    const dessertFriend = friend({
+      userId: DESSERT_FRIEND_ID,
+      intent: friendIntentFor('dessert'),
+    });
+    renderOverlays(
+      makeEngine({ snapshot: presence({ friends: [ramenFriend, anyFriend, dessertFriend] }) }),
+    );
+    await waitFor(() => expect(liveMarkers(friendById(RAMEN_FRIEND_ID))).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(friendById(ANY_FRIEND_ID))).toHaveLength(1));
+    await waitFor(() => expect(liveMarkers(friendById(DESSERT_FRIEND_ID))).toHaveLength(1));
+    expect(friendSay(RAMEN_FRIEND_ID)).not.toBeNull();
+    expect(friendSay(ANY_FRIEND_ID)).not.toBeNull();
+    expect(friendSay(DESSERT_FRIEND_ID)).not.toBeNull();
+
+    act(() => {
+      mapFilterStore.setCuisines(['ramen']);
+    });
+    // Every friend pin stays; only the conflicting bubble goes.
+    await waitFor(() => expect(friendSay(DESSERT_FRIEND_ID)).toBeNull());
+    expect(liveMarkers(friendById(RAMEN_FRIEND_ID))).toHaveLength(1);
+    expect(liveMarkers(friendById(ANY_FRIEND_ID))).toHaveLength(1);
+    expect(liveMarkers(friendById(DESSERT_FRIEND_ID))).toHaveLength(1);
+    expect(friendSay(RAMEN_FRIEND_ID)).not.toBeNull();
+    expect(friendSay(ANY_FRIEND_ID)).not.toBeNull();
+
+    act(() => {
+      mapFilterStore.setCuisines([]);
+    });
+    await waitFor(() => expect(friendSay(DESSERT_FRIEND_ID)).not.toBeNull());
+    expect(friendSay(RAMEN_FRIEND_ID)).not.toBeNull();
+    expect(friendSay(ANY_FRIEND_ID)).not.toBeNull();
   });
 });

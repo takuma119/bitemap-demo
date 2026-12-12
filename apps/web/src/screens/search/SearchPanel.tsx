@@ -46,6 +46,10 @@ function cuisineZh(category: string): string {
   return CUISINES.find((cuisine) => cuisine.key === category)?.zh ?? category;
 }
 
+function quickZh(key: QuickFilterKey): string {
+  return QUICK_FILTERS.find((filter) => filter.key === key)?.zh ?? key;
+}
+
 /** v5's price copy: `$120–200`, one value when the range is a point, else null. */
 function priceLabel(min: number | null, max: number | null): string | null {
   if (min === null && max === null) return null;
@@ -86,7 +90,7 @@ export function usePlacesSearch(options: UsePlacesSearchOptions = {}) {
   const queryClient = useQueryClient();
   const engine = useMapEngine();
   const mapFilters = useMapFilters();
-  const { setQuick, setCuisines, setSearchText } = mapFilters;
+  const { setQuick, setCuisines, setSearchText, setAppliedQuery } = mapFilters;
   const session = useSession();
   const signedIn = session.ready && session.session !== null;
 
@@ -167,13 +171,33 @@ export function usePlacesSearch(options: UsePlacesSearchOptions = {}) {
   /** Leave search mode: clear the query, drop focus, show the host list. */
   const cancelSearch = () => {
     setText('');
+    setAppliedQuery('');
     setFocused(false);
     inputRef.current?.blur();
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (trimmed.length === 0) return;
     remember(trimmed);
+    const directCuisine = CUISINES.find((c) => c.zh === trimmed);
+    const singleCuisine =
+      search.data !== undefined &&
+      search.data.cuisines.length === 1 &&
+      search.data.places.length === 0
+        ? search.data.cuisines[0]
+        : undefined;
+    const matchedCategory = directCuisine?.key ?? singleCuisine?.category;
+    if (matchedCategory !== undefined) {
+      setAppliedQuery('');
+      setCuisines([matchedCategory]);
+      setText(cuisineZh(matchedCategory));
+      void navigate('/', { state: { openNearbyHalf: true } });
+      return;
+    }
+    setAppliedQuery(trimmed);
+    setText(trimmed);
+    void navigate('/', { state: { openNearbyHalf: true } });
   };
 
   const openPlace = (place: PlaceSummary) => {
@@ -183,19 +207,25 @@ export function usePlacesSearch(options: UsePlacesSearchOptions = {}) {
 
   const openCuisine = (category: CuisineKey) => {
     remember(trimmed);
+    setAppliedQuery('');
     setCuisines([category]);
-    void navigate('/');
+    setText(cuisineZh(category));
+    void navigate('/', { state: { openNearbyHalf: true } });
   };
 
   const openLocation = (lat: number, lng: number) => {
     remember(trimmed);
+    setText('');
+    setAppliedQuery('');
     engine?.flyTo(lat, lng);
     void navigate('/');
   };
 
   const applyQuickFilter = (key: QuickFilterKey) => {
+    setAppliedQuery('');
     setQuick(key);
-    void navigate('/');
+    setText(quickZh(key));
+    void navigate('/', { state: { openNearbyHalf: true } });
   };
 
   const openNewPlace = () => {
@@ -407,6 +437,7 @@ export function SearchPanel({ placeholder = '想吃什麼？', autoFocus = true 
         onFocus={state.focusInput}
         showCancel
         onCancel={() => {
+          state.cancelSearch();
           void navigate('/');
         }}
         style={{ flex: 'none' }}

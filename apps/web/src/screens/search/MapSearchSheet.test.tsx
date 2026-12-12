@@ -152,7 +152,17 @@ const baseEngine: MapEngine = {
 
 function PathProbe() {
   const location = useLocation();
-  return <output data-testid="path">{location.pathname}</output>;
+  return (
+    <>
+      <output data-testid="path">{location.pathname}</output>
+      <output data-testid="loc-state">{JSON.stringify(location.state)}</output>
+    </>
+  );
+}
+
+function locState(): unknown {
+  const text = screen.getByTestId('loc-state').textContent;
+  return text === null || text.length === 0 ? null : JSON.parse(text);
 }
 
 function renderSheet(options: { link: TRPCLink<AppRouter>; engines?: Partial<MapEngine> }): void {
@@ -360,14 +370,18 @@ describe('<MapSearchSheet />', () => {
     );
   });
 
-  it('applies a quick filter and goes back to the map', async () => {
+  it('applies a quick filter, keeps its label as searchText and opens the nearby half sheet', async () => {
     const { link } = createLink({});
     renderSheet({ link });
 
+    mapFilterStore.setAppliedQuery('牛肉麵');
     fireEvent.click(screen.getByRole('button', { name: '宵夜' }));
 
     await waitFor(() => expect(mapFilterStore.getState().quick).toBe('late'));
+    expect(mapFilterStore.getState().searchText).toBe('宵夜');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
     expect(screen.getByTestId('path')).toHaveTextContent('/');
+    expect(locState()).toEqual({ openNearbyHalf: true });
   });
 
   it('renders a draggable sheet and its handle toggles full ⇄ half', () => {
@@ -419,6 +433,9 @@ describe('<MapSearchSheet />', () => {
     const { link } = createLink({});
     renderSheet({ link });
 
+    mapFilterStore.setSearchText('牛肉');
+    mapFilterStore.setAppliedQuery('牛肉');
+
     const sheet = document.querySelector<HTMLElement>('.sheet.srch');
     const metrics = computeSearchDetents(0);
     const handle = screen.getByRole('button', { name: '收合搜尋' });
@@ -433,6 +450,180 @@ describe('<MapSearchSheet />', () => {
 
     // It glides fully off-screen (the same close target as SearchPanel's ×).
     expect(sheet?.style.transform).toBe(`translateY(${metrics.height}px)`);
+    expect(mapFilterStore.getState().searchText).toBe('');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/), {
+      timeout: 2000,
+    });
+  });
+
+  it('clears searchText and appliedQuery and navigates home when the × button is clicked after typing', async () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    fireEvent.change(screen.getByLabelText('搜尋'), { target: { value: '牛肉麵' } });
+    expect(mapFilterStore.getState().searchText).toBe('牛肉麵');
+    mapFilterStore.setAppliedQuery('牛肉麵');
+
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+
+    expect(mapFilterStore.getState().searchText).toBe('');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+  });
+
+  it('keeps searchText, sets cuisines, clears appliedQuery, records the recent search and opens the nearby half sheet when a cuisine is selected', async () => {
+    const { link, calls } = createLink({
+      searchData: (q) =>
+        searchOutput({
+          query: q,
+          cuisines: [{ category: 'ramen', label: '拉麵', count: 3 }],
+        }),
+    });
+    renderSheet({ link });
+
+    // The recents heading only renders once signed in, which `remember` needs.
+    expect(await screen.findByText('最近搜尋')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('搜尋'), { target: { value: '拉麵' } });
+    expect(mapFilterStore.getState().searchText).toBe('拉麵');
+    mapFilterStore.setAppliedQuery('舊查詢');
+
+    fireEvent.click(await screen.findByRole('button', { name: /拉麵/ }));
+
+    expect(mapFilterStore.getState().searchText).toBe('拉麵');
+    expect(mapFilterStore.getState().cuisines).toEqual(['ramen']);
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: 'places.addRecentSearch', input: { q: '拉麵' } }),
+    );
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+    expect(locState()).toEqual({ openNearbyHalf: true });
+  });
+
+  it('clears searchText and appliedQuery and flies to a location when a location result is selected', async () => {
+    const flyTo = vi.fn();
+    const { link } = createLink({
+      searchData: (q) =>
+        searchOutput({
+          query: q,
+          locations: [
+            { kind: 'zone', id: 'loc-1', name: '中原夜市', lat: 24.96, lng: 121.24, openCount: 5 },
+          ],
+        }),
+    });
+    renderSheet({ link, engines: { flyTo } });
+
+    fireEvent.change(screen.getByLabelText('搜尋'), { target: { value: '中原' } });
+    expect(mapFilterStore.getState().searchText).toBe('中原');
+    mapFilterStore.setAppliedQuery('中原');
+
+    fireEvent.click(await screen.findByRole('button', { name: /中原夜市/ }));
+
+    expect(mapFilterStore.getState().searchText).toBe('');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    expect(flyTo).toHaveBeenCalledWith(24.96, 121.24);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+    expect(locState()).toBeNull();
+  });
+
+  it('sets searchText to the quick-filter label and clears appliedQuery when a quick filter is clicked', async () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    // A preserved searchText (e.g. after returning from a place detail) with
+    // the recents/quick panel showing: clicking a quick filter replaces it
+    // with the filter's label.
+    mapFilterStore.setSearchText('牛肉');
+    mapFilterStore.setAppliedQuery('牛肉');
+    expect(mapFilterStore.getState().searchText).toBe('牛肉');
+
+    fireEvent.click(screen.getByRole('button', { name: '宵夜' }));
+
+    expect(mapFilterStore.getState().searchText).toBe('宵夜');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    await waitFor(() => expect(mapFilterStore.getState().quick).toBe('late'));
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+    expect(locState()).toEqual({ openNearbyHalf: true });
+  });
+
+  it('submitting a free-text query sets appliedQuery, keeps searchText, records the recent search and opens the nearby half sheet', async () => {
+    const { link, calls } = createLink({});
+    renderSheet({ link });
+
+    // The recents heading only renders once signed in, which `remember` needs.
+    expect(await screen.findByText('最近搜尋')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('搜尋');
+    fireEvent.change(input, { target: { value: '牛肉麵' } });
+    const form = input.closest('form');
+    expect(form).not.toBeNull();
+    if (form === null) return;
+    fireEvent.submit(form);
+
+    expect(mapFilterStore.getState().appliedQuery).toBe('牛肉麵');
+    expect(mapFilterStore.getState().searchText).toBe('牛肉麵');
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: 'places.addRecentSearch', input: { q: '牛肉麵' } }),
+    );
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+    expect(locState()).toEqual({ openNearbyHalf: true });
+  });
+
+  it('submitting an exact cuisine name sets cuisines, keeps searchText, clears appliedQuery and opens the nearby half sheet', async () => {
+    const { link, calls } = createLink({
+      searchData: (q) =>
+        searchOutput({
+          query: q,
+          cuisines: [{ category: 'ramen', label: '拉麵', count: 3 }],
+        }),
+    });
+    renderSheet({ link });
+
+    // The recents heading only renders once signed in, which `remember` needs.
+    expect(await screen.findByText('最近搜尋')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('搜尋');
+    fireEvent.change(input, { target: { value: '拉麵' } });
+    mapFilterStore.setAppliedQuery('舊查詢');
+    const form = input.closest('form');
+    expect(form).not.toBeNull();
+    if (form === null) return;
+    fireEvent.submit(form);
+
+    expect(mapFilterStore.getState().cuisines).toEqual(['ramen']);
+    expect(mapFilterStore.getState().searchText).toBe('拉麵');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
+    await waitFor(() =>
+      expect(calls).toContainEqual({ path: 'places.addRecentSearch', input: { q: '拉麵' } }),
+    );
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/));
+    expect(locState()).toEqual({ openNearbyHalf: true });
+  });
+
+  it('clears searchText and appliedQuery when dismissed by dragging past the dismiss line', async () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    fireEvent.change(screen.getByLabelText('搜尋'), { target: { value: '牛肉' } });
+    expect(mapFilterStore.getState().searchText).toBe('牛肉');
+    mapFilterStore.setAppliedQuery('牛肉');
+
+    const sheet = document.querySelector<HTMLElement>('.sheet.srch');
+    const metrics = computeSearchDetents(0);
+    const handle = screen.getByRole('button', { name: '收合搜尋' });
+    const startY = 300;
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 0, clientY: startY });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: startY + 20 });
+    await new Promise((resolve) => setTimeout(resolve, SLOW_MOVE_MS));
+    const dismissed = startY + metrics.closeY + 24;
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: dismissed });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 0, clientY: dismissed });
+
+    expect(sheet?.style.transform).toBe(`translateY(${metrics.height}px)`);
+    expect(mapFilterStore.getState().searchText).toBe('');
+    expect(mapFilterStore.getState().appliedQuery).toBe('');
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/), {
       timeout: 2000,
     });

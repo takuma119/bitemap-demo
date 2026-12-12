@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTRPCClient, type TRPCLink } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,7 +77,11 @@ function searchOutput(overrides: Partial<SearchOutput> = {}): SearchOutput {
   };
 }
 
-function createLink(options: { picksItems?: PicksOutput['items']; nearbyItems?: PlaceSummary[] }): {
+function createLink(options: {
+  picksItems?: PicksOutput['items'];
+  nearbyItems?: PlaceSummary[];
+  searchItems?: SearchOutput['places'];
+}): {
   link: TRPCLink<AppRouter>;
   calls: Call[];
 } {
@@ -93,7 +97,9 @@ function createLink(options: { picksItems?: PicksOutput['items']; nearbyItems?: 
         observer.next({ result: { data: nearbyPage(options.nearbyItems ?? [], input) } });
       } else if (path === 'places.search') {
         const q = (input as { q?: string }).q ?? '';
-        observer.next({ result: { data: searchOutput({ query: q }) } });
+        observer.next({
+          result: { data: searchOutput({ query: q, places: options.searchItems ?? [] }) },
+        });
       } else if (path === 'places.recentSearches') {
         observer.next({ result: { data: [] } });
       } else if (path === 'places.favorites') {
@@ -174,6 +180,12 @@ function signedInFetch(): void {
 function nearbyCalls(calls: Call[]): Array<Record<string, unknown>> {
   return calls
     .filter((call) => call.path === 'places.nearby')
+    .map((call) => call.input as Record<string, unknown>);
+}
+
+function searchCalls(calls: Call[]): Array<Record<string, unknown>> {
+  return calls
+    .filter((call) => call.path === 'places.search')
     .map((call) => call.input as Record<string, unknown>);
 }
 
@@ -678,5 +690,78 @@ describe('<MapHalfSheet />', () => {
     renderSheet({ link });
     expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /返回地圖/ })).toBeInTheDocument();
+  });
+
+  it('embedded with cuisines and search text opens at half with the nearby list, no search panel, no picks', async () => {
+    mapFilterStore.setCuisines(['ramen']);
+    mapFilterStore.setSearchText('拉麵');
+    const { link, calls } = createLink({
+      picksItems: [{ place: place('精選小館'), hint: '附近好評' }],
+      nearbyItems: [place('巷口拉麵')],
+    });
+    renderSheet({ link, entry: '/', embedded: true });
+
+    const sheet = screen.getByRole('heading', { name: '附近餐廳' }).closest('.sheet');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.className).not.toContain('bm-half-full');
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(334px)');
+    expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();
+
+    expect(await screen.findByText('巷口拉麵')).toBeInTheDocument();
+    expect(screen.getByText('共 1 家符合條件')).toBeInTheDocument();
+    expect(screen.queryByLabelText('搜尋')).not.toBeInTheDocument();
+    expect(searchCalls(calls)).toEqual([]);
+    expect(screen.queryByRole('button', { name: /今日精選/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('精選小館')).not.toBeInTheDocument();
+  });
+
+  it('embedded collapses to peek and restores 今日精選 when the search is cleared', async () => {
+    mapFilterStore.setCuisines(['ramen']);
+    mapFilterStore.setSearchText('拉麵');
+    const { link } = createLink({
+      picksItems: [{ place: place('精選小館'), hint: '附近好評' }],
+      nearbyItems: [place('巷口拉麵')],
+    });
+    renderSheet({ link, entry: '/', embedded: true });
+
+    expect(await screen.findByText('巷口拉麵')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /今日精選/ })).not.toBeInTheDocument();
+
+    act(() => {
+      mapFilterStore.clearSearch();
+    });
+
+    const sheet = screen.getByRole('heading', { name: '附近餐廳' }).closest('.sheet');
+    await waitFor(() => expect((sheet as HTMLElement).style.transform).toBe('translateY(632px)'));
+    expect(screen.getByRole('button', { name: '展開一半' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /今日精選/ })).toBeInTheDocument();
+    expect(await screen.findByText('精選小館')).toBeInTheDocument();
+  });
+
+  it('embedded with an applied query searches places.search and lists the hits at half', async () => {
+    mapFilterStore.setAppliedQuery('牛肉麵');
+    const { link, calls } = createLink({
+      nearbyItems: [place('不應出現的附近店')],
+      searchItems: [
+        { ...place('巷口牛肉麵'), matchClass: 'exact' },
+        { ...place('牛肉麵館'), matchClass: 'exact' },
+      ],
+    });
+    renderSheet({ link, entry: '/', embedded: true });
+
+    const sheet = screen.getByRole('heading', { name: '附近餐廳' }).closest('.sheet');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.className).not.toContain('bm-half-full');
+    expect((sheet as HTMLElement).style.transform).toBe('translateY(334px)');
+    expect(screen.getByRole('button', { name: '收合為預覽' })).toBeInTheDocument();
+
+    expect(await screen.findByText('巷口牛肉麵')).toBeInTheDocument();
+    expect(screen.getByText('牛肉麵館')).toBeInTheDocument();
+    expect(screen.getByText('共 2 家符合條件')).toBeInTheDocument();
+    expect(screen.queryByText('不應出現的附近店')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /今日精選/ })).not.toBeInTheDocument();
+    expect(nearbyCalls(calls)).toEqual([]);
+    expect(searchCalls(calls).some((input) => input.q === '牛肉麵')).toBe(true);
+    expect(searchCalls(calls)[0]).toMatchObject({ q: '牛肉麵', lat: 24.957, lng: 121.24 });
   });
 });

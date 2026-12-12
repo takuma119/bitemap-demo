@@ -42,6 +42,8 @@ export interface MapFilterState {
   sort: NearbySortKey;
   /** The half sheet's search text; preserved across place details. */
   searchText: string;
+  /** Committed free-text search query applied to the map and nearby list. */
+  appliedQuery: string;
 }
 
 /** What the advanced modal applies in one commit. */
@@ -66,6 +68,7 @@ export function defaultMapFilters(): MapFilterState {
     advanced: defaultAdvancedFilters(),
     sort: 'recommended',
     searchText: '',
+    appliedQuery: '',
   };
 }
 
@@ -132,6 +135,10 @@ export function parseMapFilters(raw: string | null): MapFilterState {
     sort: isSortKey(record.sort) ? record.sort : 'recommended',
     searchText:
       typeof record.searchText === 'string' ? record.searchText.slice(0, MAP_SEARCH_TEXT_MAX) : '',
+    appliedQuery:
+      typeof record.appliedQuery === 'string'
+        ? record.appliedQuery.slice(0, MAP_SEARCH_TEXT_MAX)
+        : '',
   };
 }
 
@@ -164,6 +171,8 @@ export interface MapFilterStore {
   setAdvancedFilters: (next: AppliedAdvancedFilters) => void;
   setSort: (sort: NearbySortKey) => void;
   setSearchText: (text: string) => void;
+  setAppliedQuery: (query: string) => void;
+  clearSearch: () => void;
   reset: () => void;
 }
 
@@ -219,6 +228,20 @@ export function createMapFilterStore(
       const clamped = text.slice(0, MAP_SEARCH_TEXT_MAX);
       if (state.searchText !== clamped) commit({ ...state, searchText: clamped });
     },
+    setAppliedQuery: (query) => {
+      const clamped = query.slice(0, MAP_SEARCH_TEXT_MAX);
+      if (state.appliedQuery !== clamped) commit({ ...state, appliedQuery: clamped });
+    },
+    clearSearch: () => {
+      if (
+        state.searchText !== '' ||
+        state.appliedQuery !== '' ||
+        state.cuisines.length > 0 ||
+        state.quick !== null
+      ) {
+        commit({ ...state, searchText: '', appliedQuery: '', cuisines: [], quick: null });
+      }
+    },
     reset: () => {
       commit(defaultMapFilters());
     },
@@ -258,6 +281,17 @@ export function toSearchPlaceFilters(state: PlaceFilterFields): PlaceFilters {
   return filters;
 }
 
+export function hasActiveMapSearch(
+  state: Pick<MapFilterState, 'searchText' | 'appliedQuery' | 'cuisines' | 'quick'>,
+): boolean {
+  return (
+    state.searchText.trim().length > 0 ||
+    state.appliedQuery.trim().length > 0 ||
+    state.cuisines.length > 0 ||
+    state.quick !== null
+  );
+}
+
 /** How many advanced selections are active (budget, walk, each tag). */
 export function activeAdvancedCount(state: PlaceFilterFields): number {
   return (
@@ -275,6 +309,8 @@ export interface MapFilters extends MapFilterState {
   setAdvancedFilters: MapFilterStore['setAdvancedFilters'];
   setSort: MapFilterStore['setSort'];
   setSearchText: MapFilterStore['setSearchText'];
+  setAppliedQuery: MapFilterStore['setAppliedQuery'];
+  clearSearch: MapFilterStore['clearSearch'];
   reset: MapFilterStore['reset'];
 }
 
@@ -294,6 +330,8 @@ export function useMapFilters(): MapFilters {
     setAdvancedFilters: mapFilterStore.setAdvancedFilters,
     setSort: mapFilterStore.setSort,
     setSearchText: mapFilterStore.setSearchText,
+    setAppliedQuery: mapFilterStore.setAppliedQuery,
+    clearSearch: mapFilterStore.clearSearch,
     reset: mapFilterStore.reset,
   };
 }

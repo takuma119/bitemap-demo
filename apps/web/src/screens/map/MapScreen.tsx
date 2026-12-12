@@ -27,7 +27,12 @@ import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { Coin, Creature, Icon, MePill, Tile, foodIconUrl } from '../../ui';
 import type { IconName } from '../../ui';
 import { useMapEngine } from '../../map/MapContext';
-import { activeAdvancedCount, useMapFilters, type MapFilters } from '../../map/filters';
+import {
+  activeAdvancedCount,
+  hasActiveMapSearch,
+  useMapFilters,
+  type MapFilters,
+} from '../../map/filters';
 import { readShowGhosts, writeShowGhosts } from '../../map/ghost-layer';
 import { browseOrigin } from './browse';
 import { MapDiceSheet } from './MapDiceSheet';
@@ -471,16 +476,25 @@ function HomeTopCardInner({
   onToggleGhosts: () => void;
 }) {
   const navigate = useNavigate();
-  const searchText = filters.searchText;
-  const hasSearchText = searchText.trim().length > 0;
+  const activeLabel: string =
+    filters.searchText.trim().length > 0
+      ? filters.searchText.trim()
+      : filters.appliedQuery.trim().length > 0
+        ? filters.appliedQuery.trim()
+        : filters.cuisines.length > 0
+          ? filters.cuisines.map((key) => CUISINES.find((c) => c.key === key)?.zh ?? key).join('・')
+          : filters.quick !== null
+            ? (QUICK_FILTERS.find((q) => q.key === filters.quick)?.zh ?? '')
+            : '';
+  const hasActiveSearch = hasActiveMapSearch(filters);
   const [promptIndex, setPromptIndex] = useState(0);
   useEffect(() => {
-    if (hasSearchText) return undefined;
+    if (hasActiveSearch) return undefined;
     const timer = window.setInterval(() => {
       setPromptIndex((current) => (current + 1) % SEARCH_PROMPTS.length);
     }, 3200);
     return () => window.clearInterval(timer);
-  }, [hasSearchText]);
+  }, [hasActiveSearch]);
   const showAvatar = me !== null || signedIn;
   return (
     <div className="bm-home-top-stack">
@@ -500,12 +514,12 @@ function HomeTopCardInner({
             type="button"
             className="bm-home-search"
             aria-label="搜尋"
-            style={showAvatar ? { paddingRight: 28 } : undefined}
+            style={showAvatar && !hasActiveSearch ? { paddingRight: 28 } : undefined}
             onClick={() => void navigate('/map-search')}
           >
             <Icon name="search" className="ic-s" />
-            {hasSearchText ? (
-              <span className="bm-home-search-q has-q">{searchText}</span>
+            {hasActiveSearch ? (
+              <span className="bm-home-search-q has-q">{activeLabel}</span>
             ) : (
               <span className="bm-home-search-reel">
                 <span key={promptIndex} className="bm-home-search-q bm-home-search-prompt">
@@ -514,6 +528,16 @@ function HomeTopCardInner({
               </span>
             )}
           </button>
+          {hasActiveSearch ? (
+            <button
+              type="button"
+              className="bm-home-search-clear"
+              aria-label="清除搜尋"
+              onClick={() => filters.clearSearch()}
+            >
+              <Icon name="x" className="ic-s" />
+            </button>
+          ) : null}
         </div>
         {signedIn ? (
           <button

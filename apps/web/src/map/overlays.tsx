@@ -19,6 +19,7 @@ import {
   type AwayIntent,
   type ColourKey,
   type CreatureFacing,
+  type CuisineKey,
   type FoodKey,
   type FriendPin,
   type Ghost,
@@ -38,6 +39,7 @@ import { useMyIntent } from '../screens/map/useMyIntent';
 import { useActiveMealPlaces, type PlaceMealGroup } from '../screens/meals/useActiveMealPlaces';
 import { foodIconUrl } from '../ui/food';
 import { shortestAngleDelta } from './compass';
+import { useMapFilters } from './filters';
 import { GHOSTS_CHANGED_EVENT, readShowGhosts } from './ghost-layer';
 import { HeadingArrowController } from './headingArrow';
 import { useMapEngine, type MapPlace } from './MapContext';
@@ -363,6 +365,35 @@ function intentLabel(intent: AwayIntent): string {
 function awayBubbleLabel(intent: AwayIntent): string {
   if (intent.foodKey === 'any') return '想找人吃飯';
   return `${intentLabel(intent)}・還差 ${intent.seats} 人`;
+}
+
+/**
+ * Whether a stranger ghost stays visible under cuisine filtering: with no
+ * cuisine selected every ghost shows; while filtering, only ghosts wanting
+ * a selected cuisine stay, so matching restaurants are easy to see.
+ */
+export function ghostMatchesCuisines(
+  ghost: Pick<Ghost, 'intent'>,
+  cuisines: readonly CuisineKey[],
+): boolean {
+  if (cuisines.length === 0) return true;
+  const intent = ghost.intent;
+  return intent !== null && intent.foodKey !== 'any' && cuisines.includes(intent.foodKey);
+}
+
+/**
+ * Whether a friend's intent bubble stays visible under cuisine filtering:
+ * friends keep their location pins either way, but a bubble naming another
+ * cuisine is hidden while filtering. A 隨便 (any) intent always shows.
+ */
+export function friendIntentMatchesCuisines(
+  intent: AwayIntent | null,
+  cuisines: readonly CuisineKey[],
+): boolean {
+  if (intent === null) return false;
+  if (cuisines.length === 0) return true;
+  if (intent.foodKey === 'any') return true;
+  return cuisines.includes(intent.foodKey);
 }
 
 let markerSerial = 0;
@@ -716,7 +747,11 @@ function makeGhost(ghost: Ghost, withSay: boolean, onTap: (ghost: Ghost) => void
 }
 
 /** A friend's named creature with the 「{name} 在 {place}」 pill and a 想約飯 bubble. */
-function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLElement {
+function makeFriend(
+  friend: FriendPin,
+  onTap: (userId: string) => void,
+  showIntent = true,
+): HTMLElement {
   const element = creatureElement(friend.species, 46, {
     className: 'bm-friend',
     name:
@@ -727,7 +762,7 @@ function makeFriend(friend: FriendPin, onTap: (userId: string) => void): HTMLEle
   });
   element.dataset.friendId = friend.userId;
   element.addEventListener('click', () => onTap(friend.userId));
-  if (friend.intent !== null) {
+  if (showIntent && friend.intent !== null) {
     const say = document.createElement('span');
     say.className = 'say show bm-say';
     say.textContent = intentLabel(friend.intent);
@@ -831,6 +866,16 @@ export function MapOverlays(): null {
   const presence = engine?.presence ?? null;
   const ghosts = useMemo(() => presence?.ghosts ?? [], [presence]);
   const friends = useMemo(() => presence?.friends ?? [], [presence]);
+  // While a cuisine filter is active, only strangers wanting a selected
+  // cuisine stay on the map, so matching restaurants are easy to see.
+  const { cuisines } = useMapFilters();
+  const visibleGhosts = useMemo(
+    () =>
+      cuisines.length === 0
+        ? ghosts
+        : ghosts.filter((ghost) => ghostMatchesCuisines(ghost, cuisines)),
+    [ghosts, cuisines],
+  );
   const zones = useMemo(() => presence?.zones ?? [], [presence]);
   const awayIntent = presence?.awayIntent ?? null;
 
@@ -945,7 +990,7 @@ export function MapOverlays(): null {
   }, []);
 
   // v5 rotates one intent bubble at a time through strangers that have one.
-  const intentGhosts = ghosts.filter((ghost) => ghost.intent !== null);
+  const intentGhosts = visibleGhosts.filter((ghost) => ghost.intent !== null);
   const intentGhostCount = intentGhosts.length;
   const canSay = mode === 'home' && showGhosts && intentGhostCount > 0;
   const [sayIndex, setSayIndex] = useState<number | null>(null);
@@ -1078,7 +1123,7 @@ export function MapOverlays(): null {
       });
     } else if (mode === 'home') {
       if (showGhosts) {
-        for (const ghost of ghosts.slice(0, MAX_GHOSTS)) {
+        for (const ghost of visibleGhosts.slice(0, MAX_GHOSTS)) {
           const withSay = ghost.ghostId === sayGhostId;
           const sayText = withSay && ghost.intent !== null ? intentLabel(ghost.intent) : '';
           desired.set(`ghost:${ghost.ghostId}`, {
@@ -1097,6 +1142,7 @@ export function MapOverlays(): null {
       const shared = new Set(livePrecise.map((share) => share.sharerId));
       for (const friend of friends) {
         if (shared.has(friend.userId)) continue;
+        const showFriendSay = friendIntentMatchesCuisines(friend.intent, cuisines);
         desired.set(`friend:${friend.userId}`, {
           sig: [
             'friend',
@@ -1107,12 +1153,12 @@ export function MapOverlays(): null {
             friend.displayName,
             friend.place?.id ?? '',
             friend.place?.name ?? '',
-            friend.intent !== null ? intentLabel(friend.intent) : '',
+            showFriendSay && friend.intent !== null ? intentLabel(friend.intent) : '',
           ].join('|'),
           lng: friend.lng,
           lat: friend.lat,
           anchor: 'bottom',
-          create: () => makeFriend(friend, onFriendTap),
+          create: () => makeFriend(friend, onFriendTap, showFriendSay),
         });
       }
       for (const share of livePrecise) {
@@ -1231,7 +1277,8 @@ export function MapOverlays(): null {
     mode,
     fix,
     town,
-    ghosts,
+    visibleGhosts,
+    cuisines,
     friends,
     livePrecise,
     zones,

@@ -7,6 +7,7 @@ import {
   createMapFilterStore,
   defaultAdvancedFilters,
   defaultMapFilters,
+  hasActiveMapSearch,
   parseMapFilters,
   toPlaceFilters,
   toSearchPlaceFilters,
@@ -53,6 +54,7 @@ describe('map filter store', () => {
       advanced: { priceMax: 250, walkMaxMin: 10, tags: ['long_stay', 'socket'] },
       sort: 'distance',
       searchText: '牛肉麵',
+      appliedQuery: '',
     });
   });
 
@@ -83,6 +85,7 @@ describe('map filter store', () => {
       advanced: defaultAdvancedFilters(),
       sort: 'recommended',
       searchText: '',
+      appliedQuery: '',
     });
   });
 
@@ -96,6 +99,7 @@ describe('map filter store', () => {
       advanced: defaultAdvancedFilters(),
       sort: 'recommended',
       searchText: '',
+      appliedQuery: '',
     });
   });
 
@@ -148,6 +152,7 @@ describe('map filter store', () => {
       advanced: { priceMax: null, walkMaxMin: null, tags: [] },
       sort: 'recommended',
       searchText: '',
+      appliedQuery: '',
     });
   });
 
@@ -227,6 +232,7 @@ describe('map filter store', () => {
       advanced: defaultAdvancedFilters(),
       sort: 'distance',
       searchText: '牛',
+      appliedQuery: '',
     });
     // Lacks `sort` only.
     expect(parseMapFilters(JSON.stringify({ advanced, searchText: '牛' })).sort).toBe(
@@ -253,6 +259,204 @@ describe('map filter store', () => {
     unsubscribe();
     store.setOpenNow(true);
     expect(calls).toBe(1);
+  });
+
+  it('parses appliedQuery from stored state, clamping it to 50 chars', () => {
+    expect(parseMapFilters(JSON.stringify({ appliedQuery: '牛肉麵' })).appliedQuery).toBe('牛肉麵');
+    expect(parseMapFilters(JSON.stringify({ appliedQuery: '麵'.repeat(80) })).appliedQuery).toBe(
+      '麵'.repeat(50),
+    );
+    expect(
+      parseMapFilters(JSON.stringify({ appliedQuery: '麵'.repeat(80) })).appliedQuery,
+    ).toHaveLength(50);
+    expect(
+      parseMapFilters(JSON.stringify({ appliedQuery: '麵'.repeat(50) })).appliedQuery,
+    ).toHaveLength(50);
+    expect(
+      parseMapFilters(JSON.stringify({ appliedQuery: '麵'.repeat(51) })).appliedQuery,
+    ).toHaveLength(50);
+  });
+
+  it('falls back to an empty appliedQuery when missing or invalid', () => {
+    // Existing stored payloads without appliedQuery.
+    expect(parseMapFilters(JSON.stringify({ searchText: '牛' })).appliedQuery).toBe('');
+    expect(parseMapFilters(JSON.stringify({})).appliedQuery).toBe('');
+    expect(parseMapFilters(null).appliedQuery).toBe('');
+    for (const appliedQuery of [42, null, true, ['牛'], { text: '牛' }]) {
+      expect(
+        parseMapFilters(JSON.stringify({ appliedQuery })).appliedQuery,
+        JSON.stringify(appliedQuery),
+      ).toBe('');
+    }
+    // Other fields still parse alongside an invalid appliedQuery.
+    const parsed = parseMapFilters(JSON.stringify({ appliedQuery: 42, searchText: '牛' }));
+    expect(parsed.searchText).toBe('牛');
+    expect(parsed.appliedQuery).toBe('');
+  });
+
+  it('persists setAppliedQuery to storage, clamping to 50 chars', () => {
+    const storage = fakeStorage();
+    const first = createMapFilterStore(storage);
+    first.setAppliedQuery('牛肉麵');
+    expect(first.getState().appliedQuery).toBe('牛肉麵');
+    expect(createMapFilterStore(storage).getState().appliedQuery).toBe('牛肉麵');
+
+    first.setAppliedQuery('麵'.repeat(80));
+    expect(first.getState().appliedQuery).toBe('麵'.repeat(50));
+    expect(first.getState().appliedQuery).toHaveLength(50);
+    expect(createMapFilterStore(storage).getState().appliedQuery).toBe('麵'.repeat(50));
+
+    // Re-setting the same (clamped) value does not notify again.
+    let calls = 0;
+    const unsubscribe = first.subscribe(() => {
+      calls += 1;
+    });
+    first.setAppliedQuery('麵'.repeat(80));
+    expect(calls).toBe(0);
+    first.setAppliedQuery('');
+    expect(calls).toBe(1);
+    expect(first.getState().appliedQuery).toBe('');
+    expect(createMapFilterStore(storage).getState().appliedQuery).toBe('');
+    unsubscribe();
+  });
+
+  it('clearSearch clears search fields while preserving openNow, advanced and sort', () => {
+    const storage = fakeStorage();
+    const store = createMapFilterStore(storage);
+    store.setOpenNow(false);
+    store.setAdvancedFilters({
+      openNow: false,
+      priceMax: 250,
+      walkMaxMin: 10,
+      tags: ['socket'],
+    });
+    store.setSort('distance');
+    store.setSearchText('牛');
+    store.setAppliedQuery('牛肉麵');
+    store.setCuisines(['ramen']);
+    store.setQuick('late');
+    expect(store.getState()).toEqual({
+      openNow: false,
+      cuisines: ['ramen'],
+      quick: 'late',
+      advanced: { priceMax: 250, walkMaxMin: 10, tags: ['socket'] },
+      sort: 'distance',
+      searchText: '牛',
+      appliedQuery: '牛肉麵',
+    });
+
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => {
+      calls += 1;
+    });
+    store.clearSearch();
+    expect(calls).toBe(1);
+    expect(store.getState()).toEqual({
+      openNow: false,
+      cuisines: [],
+      quick: null,
+      advanced: { priceMax: 250, walkMaxMin: 10, tags: ['socket'] },
+      sort: 'distance',
+      searchText: '',
+      appliedQuery: '',
+    });
+    // The cleared state is persisted too.
+    expect(createMapFilterStore(storage).getState()).toEqual(store.getState());
+    unsubscribe();
+  });
+
+  it('clearSearch is a no-op when there is nothing to clear', () => {
+    const store = createMapFilterStore(fakeStorage());
+    store.setOpenNow(false);
+    store.setSort('price');
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => {
+      calls += 1;
+    });
+    store.clearSearch();
+    expect(calls).toBe(0);
+    expect(store.getState().openNow).toBe(false);
+    expect(store.getState().sort).toBe('price');
+    unsubscribe();
+  });
+
+  it('clearSearch clears when only one search field is set', () => {
+    const setters: Array<(store: ReturnType<typeof createMapFilterStore>) => void> = [
+      (store) => store.setSearchText('牛'),
+      (store) => store.setAppliedQuery('牛'),
+      (store) => store.setCuisines(['ramen']),
+      (store) => store.setQuick('late'),
+    ];
+    for (const set of setters) {
+      const store = createMapFilterStore(fakeStorage());
+      set(store);
+      store.clearSearch();
+      expect(store.getState()).toEqual(defaultMapFilters());
+    }
+  });
+});
+
+describe('hasActiveMapSearch', () => {
+  const empty: Pick<MapFilterState, 'searchText' | 'appliedQuery' | 'cuisines' | 'quick'> = {
+    searchText: '',
+    appliedQuery: '',
+    cuisines: [],
+    quick: null,
+  };
+
+  it('is false when no search field is active', () => {
+    expect(hasActiveMapSearch(empty)).toBe(false);
+    expect(hasActiveMapSearch({ ...empty, cuisines: [] })).toBe(false);
+  });
+
+  it('is false for whitespace-only search text and applied query', () => {
+    expect(hasActiveMapSearch({ ...empty, searchText: '   ' })).toBe(false);
+    expect(hasActiveMapSearch({ ...empty, appliedQuery: '  ' })).toBe(false);
+    expect(hasActiveMapSearch({ ...empty, searchText: ' ', appliedQuery: '\t\n' })).toBe(false);
+  });
+
+  it('is true when searchText alone is non-empty', () => {
+    expect(hasActiveMapSearch({ ...empty, searchText: '牛' })).toBe(true);
+    expect(hasActiveMapSearch({ ...empty, searchText: ' 牛 ' })).toBe(true);
+  });
+
+  it('is true when appliedQuery alone is non-empty', () => {
+    expect(hasActiveMapSearch({ ...empty, appliedQuery: '牛肉麵' })).toBe(true);
+    expect(hasActiveMapSearch({ ...empty, appliedQuery: ' 牛 ' })).toBe(true);
+  });
+
+  it('is true when cuisines alone are selected', () => {
+    expect(hasActiveMapSearch({ ...empty, cuisines: ['ramen'] })).toBe(true);
+  });
+
+  it('is true when quick alone is set', () => {
+    for (const quick of QUICK_FILTER_KEYS) {
+      expect(hasActiveMapSearch({ ...empty, quick }), quick).toBe(true);
+    }
+  });
+
+  it('is true for every combination with at least one active field', () => {
+    const cases: Array<Pick<MapFilterState, 'searchText' | 'appliedQuery' | 'cuisines' | 'quick'>> =
+      [
+        { ...empty, searchText: '牛', appliedQuery: '牛肉麵' },
+        { ...empty, searchText: '牛', cuisines: ['ramen'] },
+        { ...empty, searchText: '牛', quick: 'late' },
+        { ...empty, appliedQuery: '牛', cuisines: ['ramen'] },
+        { ...empty, appliedQuery: '牛', quick: 'late' },
+        { ...empty, cuisines: ['ramen'], quick: 'late' },
+        {
+          searchText: '牛',
+          appliedQuery: '牛肉麵',
+          cuisines: ['ramen'],
+          quick: 'late',
+        },
+      ];
+    for (const state of cases) {
+      expect(hasActiveMapSearch(state), JSON.stringify(state)).toBe(true);
+    }
+    // Whitespace in one field does not mask a real value in another.
+    expect(hasActiveMapSearch({ ...empty, searchText: ' ', appliedQuery: '牛' })).toBe(true);
+    expect(hasActiveMapSearch({ ...empty, searchText: '牛', appliedQuery: ' ' })).toBe(true);
   });
 });
 

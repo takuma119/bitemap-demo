@@ -6,6 +6,7 @@ import {
   haversineM,
   isNight,
   type JoystickKnob,
+  type PlaceSummary,
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -32,7 +33,7 @@ import {
   type MapTown,
   type MapViewMode,
 } from './MapContext';
-import { toPlaceFilters, useMapFilters } from './filters';
+import { toPlaceFilters, toSearchPlaceFilters, useMapFilters } from './filters';
 import { DemoLocationSource, type DemoLocationState } from './demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from './geolocation';
 import { useNavState } from './navState';
@@ -109,11 +110,33 @@ function mapCenter(fix: GeoFix | null, town: MapTown | null, mode: MapViewMode) 
   return fix === null ? { ...DEFAULT_MAP_CENTER } : { lat: fix.lat, lng: fix.lng };
 }
 
+function parseClosesAtMinute(hhmm: string | null): number | null {
+  if (hhmm === null) return null;
+  const parts = hhmm.split(':');
+  const h = Number.parseInt(parts[0] ?? '', 10);
+  const m = Number.parseInt(parts[1] ?? '', 10);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+}
+
+function placeSummaryToMapPlace(summary: PlaceSummary): MapPlace {
+  return {
+    id: summary.id,
+    name: summary.name,
+    category: summary.category,
+    lat: summary.lat,
+    lng: summary.lng,
+    open: summary.open === true,
+    closesAt: parseClosesAtMinute(summary.closesAt),
+    score: summary.score,
+    walkMin: summary.walkMin,
+  };
+}
+
 export function MapHost({ visible, screenId, children }: MapHostProps) {
   const trpc = useTRPC();
   const theme = useTheme();
   const location = useLocation();
-  const { openNow, cuisines, quick, advanced } = useMapFilters();
+  const { openNow, cuisines, quick, advanced, appliedQuery } = useMapFilters();
   const webgl = useMemo(() => webglSupported(), []);
   const allPlaces = useMemo(() => readAllPlaces(), []);
   const queryClient = useQueryClient();
@@ -190,10 +213,37 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     placeholderData: keepPreviousData,
   });
 
+  const trimmedQuery = appliedQuery.trim();
+  const searchPlacesInput = useMemo(() => {
+    const searchFilters = toSearchPlaceFilters({ openNow, cuisines, quick, advanced });
+    const filterSpread = Object.keys(searchFilters).length > 0 ? { filters: searchFilters } : {};
+    return {
+      q: trimmedQuery,
+      lat: placesFix?.lat ?? DEFAULT_MAP_CENTER.lat,
+      lng: placesFix?.lng ?? DEFAULT_MAP_CENTER.lng,
+      ...filterSpread,
+    };
+  }, [trimmedQuery, placesFix?.lat, placesFix?.lng, openNow, cuisines, quick, advanced]);
+
+  const searchPlacesQuery = useQuery({
+    ...trpc.places.search.queryOptions(searchPlacesInput),
+    enabled: visible && trimmedQuery.length > 0,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
   const nightWindow = isNight(now);
   const inTown = placesQuery.data?.inTown ?? null;
   const town = placesQuery.data?.town ?? null;
-  const places = (placesQuery.data?.items ?? EMPTY_PLACES) as MapPlace[];
+  const places: MapPlace[] =
+    trimmedQuery.length > 0 && searchPlacesQuery.data !== undefined
+      ? searchPlacesQuery.data.places.map((p) => {
+          const existing = (placesQuery.data?.items ?? EMPTY_PLACES).find(
+            (item) => item.id === p.id,
+          );
+          return existing ?? placeSummaryToMapPlace(p);
+        })
+      : (placesQuery.data?.items ?? EMPTY_PLACES);
 
   const mode: MapViewMode =
     screenId === 'map-night'
