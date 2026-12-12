@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { useBack } from '../../app/useBack';
 import { useSession } from '../../app/useSession';
 import { useTRPC } from '../../lib/trpc';
-import { Creature, Icon, Modal, Page, RoundButton, Tag, Tip } from '../../ui';
+import { Creature, Icon, Modal, Page, RoundButton, Skeleton, Tag, Tip } from '../../ui';
 import { queueIntentToast } from '../map/useMyIntent';
 import { colourZh, intentFoodTime, speciesZh, tasteZh, titleZh } from './labels';
 
@@ -76,13 +76,9 @@ function ConnectedGhostCard() {
     <>
       <Modal bot animUp className="bm-ghost-card">
         {ghost === undefined ? (
-          <div className="m-hd">
-            <span />
-            <div className="hd-t">匿名食靈卡</div>
-            <span />
-          </div>
+          <GhostCardSkeleton isEatOnly={location.pathname === '/ghost-eat'} />
         ) : (
-          <>
+          <div className="bm-ghost-card-body">
             <div
               style={{
                 display: 'flex',
@@ -187,7 +183,7 @@ function ConnectedGhostCard() {
                 <p className="cap">見面約在店裡 · 對方答應後才看得到彼此的名字</p>
               </>
             )}
-          </>
+          </div>
         )}
       </Modal>
       {message === null ? null : (
@@ -196,5 +192,42 @@ function ConnectedGhostCard() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Layout-matched cold-load placeholder: opens the modal at the loaded card's
+ * height so it does not jump when `people.ghost` resolves.
+ */
+function GhostCardSkeleton({ isEatOnly }: { isEatOnly: boolean }) {
+  return (
+    <Skeleton className="bm-ghost-card-skel">
+      <div className="bm-ghost-skel-head">
+        <div className="bm-ghost-skel-title-col">
+          <span className="bm-skel bm-ghost-skel-alias" aria-hidden="true" />
+          <span className="bm-skel bm-ghost-skel-subtitle" aria-hidden="true" />
+        </div>
+        <span className="bm-skel bm-ghost-skel-dots" aria-hidden="true" />
+      </div>
+
+      <div className="bm-ghost-skel-creature">
+        <span className="bm-skel bm-ghost-skel-avatar" aria-hidden="true" />
+        <span className="bm-skel bm-ghost-skel-species" aria-hidden="true" />
+      </div>
+
+      <div className="bm-ghost-skel-chips">
+        <span className="bm-skel bm-ghost-skel-chip" aria-hidden="true" />
+        <span className="bm-skel bm-ghost-skel-chip" aria-hidden="true" />
+        <span className="bm-skel bm-ghost-skel-chip" aria-hidden="true" />
+      </div>
+
+      <span className="bm-skel bm-ghost-skel-banner" aria-hidden="true" />
+      {isEatOnly ? null : (
+        <>
+          <span className="bm-skel bm-ghost-skel-cta" aria-hidden="true" />
+          <span className="bm-skel bm-ghost-skel-cap" aria-hidden="true" />
+        </>
+      )}
+    </Skeleton>
   );
 }
