@@ -6364,6 +6364,29 @@
   gap: 8px;
   pointer-events: none;
 }
+/* Place sheet top chrome: sits above the place sheet (z-index 33) and its
+   action dock (34) so row-2 popovers stay reachable; expanding the sheet
+   hides it and drops it below both so descendants cannot steal taps. */
+.bm-place-top {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.2s ease,
+    visibility 0.2s ease;
+}
+.bm-place-top.bm-place-top-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 32;
+}
+.bm-place-top.bm-place-top-hidden * {
+  pointer-events: none !important;
+}
 .bm-home-top-row1 {
   display: flex;
   align-items: center;

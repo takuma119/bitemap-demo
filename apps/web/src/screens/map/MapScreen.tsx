@@ -578,6 +578,45 @@ function ConnectedHomeTopCard({
   );
 }
 
+/** The non-parity home top card for the place sheet's chrome: the connected
+ * card when a QueryClient is mounted, the plain inner card otherwise
+ * (provider-free tests). Mirrors the top card HomeSheet draws on home. */
+function NonParityHomeTopBar({ signedIn, me }: { signedIn: boolean; me: MapMe | null }) {
+  const queryClient = useContext(QueryClientContext);
+  const filters = useMapFilters();
+  const people = useNearbyPeopleCount();
+  const [showGhosts, setShowGhosts] = useState(readShowGhosts);
+  const toggleGhosts = () => {
+    const next = !showGhosts;
+    setShowGhosts(next);
+    writeShowGhosts(next);
+  };
+  if (queryClient === undefined) {
+    return (
+      <HomeTopCardInner
+        signedIn={signedIn}
+        me={me}
+        unread={me?.unread.notifications ?? 0}
+        showMeals={false}
+        filters={filters}
+        people={people}
+        showGhosts={showGhosts}
+        onToggleGhosts={toggleGhosts}
+      />
+    );
+  }
+  return (
+    <ConnectedHomeTopCard
+      signedIn={signedIn}
+      me={me}
+      filters={filters}
+      people={people}
+      showGhosts={showGhosts}
+      onToggleGhosts={toggleGhosts}
+    />
+  );
+}
+
 /** Non-parity right-side 地圖篩選 FAB plus its anchored filter popover. */
 function MapFilterFab({ filters }: { filters: MapFilters }) {
   const navigate = useNavigate();
@@ -1195,13 +1234,14 @@ function MapPlaceChrome({ signedIn, me }: { signedIn: boolean; me: MapMe | null 
   return (
     <>
       <div
-        style={
-          hideTop
-            ? { opacity: 0, pointerEvents: 'none', transition: 'opacity 0.2s ease' }
-            : { opacity: 1, transition: 'opacity 0.2s ease' }
-        }
+        className={hideTop ? 'bm-place-top bm-place-top-hidden' : 'bm-place-top'}
+        aria-hidden={hideTop || undefined}
       >
-        <MapTop signedIn={signedIn} me={me} />
+        {isParity() ? (
+          <MapTop signedIn={signedIn} me={me} />
+        ) : (
+          <NonParityHomeTopBar signedIn={signedIn} me={me} />
+        )}
       </div>
       <MapPlaceSheet onExpandedChange={setPlaceExpanded} />
     </>
