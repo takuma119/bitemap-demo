@@ -101,6 +101,12 @@ const envSchema = z.object({
   /** In-process mock driver (`rules.md` §20.3); inert when `MOCK_WORLD=off`. */
   MOCK_DRIVER: z.enum(['on', 'off']).default('on'),
   /**
+   * Staging-only stage-demo scenario (`DEMO_SCENARIO=on`): the `demo.resetScenario`
+   * 1-tap reset, the automatic 8 s dwell and the 24/7 rehearsal guard. Strictly
+   * opt-in; never enabled by default.
+   */
+  DEMO_SCENARIO: z.enum(['on', 'off']).default('off'),
+  /**
    * Freezes the injected server clock at this epoch-ms instant. Dev/test only,
    * honoured only with DEV_AUTH=1; the server refuses to start otherwise.
    */
@@ -144,6 +150,8 @@ export interface Env {
   TRUST_PROXY: boolean;
   mockWorld: boolean;
   mockDriver: boolean;
+  /** Stage-demo scenario switch (`DEMO_SCENARIO`); false unless explicitly `on`. */
+  demoScenario: boolean;
   FIXED_NOW_MS: number | null;
   VAPID_PUBLIC_KEY: string | null;
   VAPID_PRIVATE_KEY: string | null;
@@ -217,6 +225,7 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     TRUST_PROXY: value.TRUST_PROXY === '1',
     mockWorld: value.MOCK_WORLD === 'on',
     mockDriver: value.MOCK_DRIVER === 'on',
+    demoScenario: value.DEMO_SCENARIO === 'on',
     FIXED_NOW_MS: value.FIXED_NOW_MS ?? null,
     VAPID_PUBLIC_KEY: value.VAPID_PUBLIC_KEY ?? null,
     VAPID_PRIVATE_KEY: value.VAPID_PRIVATE_KEY ?? null,

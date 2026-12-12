@@ -17,7 +17,7 @@ import {
   MOCK_WAVE_MIN_MS,
 } from '@bitemap/shared';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { DbHandle } from '../../db';
 import { num, one, str } from '../../db/test-fixtures';
@@ -59,6 +59,10 @@ beforeAll(() => {
 
 afterAll(() => {
   if (h.sqlite.open) h.close();
+});
+
+afterEach(() => {
+  delete process.env.DEMO_SCENARIO;
 });
 
 function newRig(startMs = NOW): DriverRig {
@@ -508,5 +512,110 @@ describe('§20.3 ignored triggers', () => {
     expect(reactJobs(h)).toHaveLength(0);
     // The request itself is untouched; the driver simply never reacts.
     expect(activeRequests(stranger.userId, friend.userId)).toBe(1);
+  }, 60_000);
+});
+
+describe('B5 demo wave fast lane (害羞的蛋餅)', () => {
+  async function insertWave(personaHandle: string): Promise<{
+    r: ReactionRig;
+    personaId: string;
+    requestAt: number;
+  }> {
+    const r = await reactionRig(1);
+    deleteJobs(h);
+    const persona = personaByHandle(h, personaHandle);
+    const requestAt = r.rig.clock.now();
+    addMessageRequest(h, {
+      from: r.userId,
+      to: persona.userId,
+      body: '嗨！我也想吃拉麵，一起嗎？',
+      createdAt: requestAt,
+    });
+    return { r, personaId: persona.userId, requestAt };
+  }
+
+  function onlyWaveJob(personaId: string): { runAt: number; payload: Record<string, unknown> } {
+    // Other pending driver jobs (e.g. meal walks) may share the table;
+    // the wave job for this persona must be exactly one.
+    const waves = reactJobs(h)
+      .map((job) => ({
+        runAt: num(job['run_at']),
+        payload: JSON.parse(str(job['payload'])) as Record<string, unknown>,
+      }))
+      .filter((job) => job.payload['kind'] === 'wave' && job.payload['personaId'] === personaId);
+    expect(waves).toHaveLength(1);
+    const job = waves[0];
+    if (job === undefined) throw new Error('wave job missing');
+    return job;
+  }
+
+  it('accepts within exactly 2.5 s, replies with the ramen line and banners it', async () => {
+    process.env.DEMO_SCENARIO = 'on';
+    const { r, personaId, requestAt } = await insertWave('danbing');
+    expect(personaByHandle(h, 'danbing').displayName).toBe('害羞的蛋餅');
+    const spy = spyPublishes();
+    try {
+      await r.rig.app.mockDriver!.tick();
+      const job = onlyWaveJob(personaId);
+      expect(job.payload['kind']).toBe('wave');
+      expect(job.runAt - requestAt).toBe(2_500);
+
+      r.rig.clock.advance(2_499);
+      await r.rig.app.mockDriver!.tick();
+      expect(friendshipCount(r.userId, personaId)).toBe(0);
+
+      r.rig.clock.advance(1);
+      await r.rig.app.mockDriver!.tick();
+      expect(friendshipCount(r.userId, personaId)).toBe(1);
+
+      const conversationId = dmConversation(h, r.userId, personaId);
+      if (conversationId === null) throw new Error('DM missing after demo accept');
+      expect(countPersonaMessages(h, conversationId, personaId)).toBe(1);
+      expect(newestPersonaMessage(h, conversationId, personaId)).toBe(
+        '好呀！我也想吃拉麵～校門口見！',
+      );
+
+      const banners = eventsOfType(spy, r.userId, 'notification').map(
+        (event) => event.notification,
+      );
+      expect(banners).toHaveLength(1);
+      expect(banners[0]?.title).toBe('害羞的蛋餅 接受了你的打招呼！');
+      expect(banners[0]?.body).toBe('好呀！我也想吃拉麵～校門口見！');
+      expect(banners[0]?.href).toBe(`/dm?id=${conversationId}`);
+
+      // Continuing the DM afterwards works exactly as before the demo.
+      await mutate(r.rig, r.cookie, 'conversations.send', {
+        conversationId,
+        body: '那校門口見！',
+        clientId: randomUUID(),
+      });
+      const extra = await stepUntil(
+        r.rig,
+        1_000,
+        MOCK_DM_REPLY_MAX_MS,
+        () => countPersonaMessages(h, conversationId, personaId) > 1,
+      );
+      expect(extra.ok, 'the follow-up DM got no reply').toBe(true);
+      expectWindow(extra.elapsed, MOCK_DM_REPLY_MIN_MS, MOCK_DM_REPLY_MAX_MS, 1_000, 1);
+    } finally {
+      spy.restore();
+    }
+  }, 60_000);
+
+  it('keeps the seeded 30–90 s wave window for 害羞的蛋餅 when demo is off', async () => {
+    const { r, personaId, requestAt } = await insertWave('danbing');
+    await r.rig.app.mockDriver!.tick();
+    const job = onlyWaveJob(personaId);
+    expect(job.runAt - requestAt).toBeGreaterThanOrEqual(MOCK_WAVE_MIN_MS);
+    expect(job.runAt - requestAt).toBeLessThanOrEqual(MOCK_WAVE_MAX_MS);
+  }, 60_000);
+
+  it('keeps the normal wave window for other ghosts in demo mode', async () => {
+    process.env.DEMO_SCENARIO = 'on';
+    const { r, personaId, requestAt } = await insertWave('zhennai');
+    await r.rig.app.mockDriver!.tick();
+    const job = onlyWaveJob(personaId);
+    expect(job.runAt - requestAt).toBeGreaterThanOrEqual(MOCK_WAVE_MIN_MS);
+    expect(job.runAt - requestAt).toBeLessThanOrEqual(MOCK_WAVE_MAX_MS);
   }, 60_000);
 });

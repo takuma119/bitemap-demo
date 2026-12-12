@@ -50,8 +50,10 @@ import {
   users,
   visits,
 } from '../db/schema';
+import { demoScenarioEnabled } from '../demo/dwell';
 import { coldStartScore } from '../stats/revisit';
 import { matchesPlaceFilters, openRank, type TagVoteCounts } from './filters';
+import { stageDemoHoursForPlace, stageDemoOpenState } from './stage-demo';
 
 /** The columns of a place the browse API needs. */
 export interface PlaceRow {
@@ -177,6 +179,22 @@ export function loadPlaceExtras(h: DbHandle, ids: readonly string[]): ExtrasById
     entry.stats = statsByPlace.get(id);
     entry.tagVotes = votesByPlace.get(id) ?? {};
   }
+
+  // Stage-demo rehearsal guard: hero shops report all-day hours so every
+  // caller above (summaries, filters, map open state) sees them open.
+  if (demoScenarioEnabled()) {
+    const nameRows = h.db
+      .select({ id: places.id, name: places.name })
+      .from(places)
+      .where(inArray(places.id, [...ids]))
+      .all();
+    for (const row of nameRows) {
+      const entry = byId.get(row.id);
+      if (entry !== undefined) {
+        entry.hours = stageDemoHoursForPlace(row.name, entry.hours);
+      }
+    }
+  }
   return byId;
 }
 
@@ -217,7 +235,7 @@ export function summarisePlace(
   social: string | null,
 ): PlaceSummary {
   const { place, extras, distanceM } = source;
-  const state = openState(extras.hours, now);
+  const state = stageDemoOpenState(place.name, extras.hours, now);
   const open = state?.open ?? null;
   const closesAt =
     state !== null && state.open && state.closesAt !== null

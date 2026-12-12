@@ -18,6 +18,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEV_APP_SECRET, deriveAppKeys } from '../secrets';
+import { isDemoScenario, pinDemoRouletteWinner } from './decisions';
 import { nodeHmacSha256 } from './hmac';
 import {
   GATE,
@@ -44,6 +45,7 @@ import {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  delete process.env.DEMO_SCENARIO;
   await closeMealRigs();
 });
 
@@ -570,5 +572,132 @@ describe('meals decision', () => {
         .all(created.id) as Array<{ body: string }>
     ).map((row) => row.body);
     expect(bodies).toContain('附近找不到符合的店，飯局取消了');
+  });
+});
+
+describe('B3 demo roulette pin', () => {
+  const NAMES = new Map([
+    ['id-ramen', '拉麵職人'],
+    ['id-curry', '巷口咖哩'],
+    ['id-bento', '阿嬤便當'],
+  ]);
+  const nameOf = (placeId: string): string | null => NAMES.get(placeId) ?? null;
+  // The HMAC winner is the curry place; only the pin may move it to ramen.
+  const rawRoulette: Decision = {
+    kind: 'roulette',
+    placeId: 'id-curry',
+    tied: ['id-curry', 'id-ramen', 'id-bento'],
+    winnerIndex: 0,
+  };
+
+  it('reads DEMO_SCENARIO from the environment unless overridden', () => {
+    delete process.env.DEMO_SCENARIO;
+    expect(isDemoScenario()).toBe(false);
+    expect(isDemoScenario(true)).toBe(true);
+    process.env.DEMO_SCENARIO = 'on';
+    expect(isDemoScenario()).toBe(true);
+    expect(isDemoScenario(false)).toBe(false);
+    process.env.DEMO_SCENARIO = 'off';
+    expect(isDemoScenario()).toBe(false);
+  });
+
+  it('pins 拉麵職人 on the lunch meal in demo mode, keeping the tied set', () => {
+    const pinned = pinDemoRouletteWinner(rawRoulette, '午餐四人組', nameOf, true);
+    expect(pinned).toEqual({
+      kind: 'roulette',
+      placeId: 'id-ramen',
+      tied: ['id-curry', 'id-ramen', 'id-bento'],
+      winnerIndex: 1,
+    });
+  });
+
+  it('leaves the HMAC winner alone when demo is off or the title differs', () => {
+    expect(pinDemoRouletteWinner(rawRoulette, '午餐四人組', nameOf, false)).toBe(rawRoulette);
+    expect(pinDemoRouletteWinner(rawRoulette, '宵夜團', nameOf, true)).toBe(rawRoulette);
+    expect(pinDemoRouletteWinner(rawRoulette, '晚餐四人組', nameOf, true)).toBe(rawRoulette);
+  });
+
+  it('leaves non-roulette decisions and ties without 拉麵職人 alone', () => {
+    const most: Decision = { kind: 'most', placeId: 'id-ramen' };
+    expect(pinDemoRouletteWinner(most, '午餐四人組', nameOf, true)).toBe(most);
+    const noRamen: Decision = {
+      kind: 'roulette',
+      placeId: 'id-curry',
+      tied: ['id-curry', 'id-bento'],
+      winnerIndex: 0,
+    };
+    expect(pinDemoRouletteWinner(noRamen, '午餐四人組', nameOf, true)).toBe(noRamen);
+  });
+
+  async function playDemoTie(opts: {
+    rig: MealRig;
+    demo: boolean;
+    title: string;
+  }): Promise<{ crew: Crew; ramenId: string; otherId: string }> {
+    const { rig, title } = opts;
+    if (opts.demo) process.env.DEMO_SCENARIO = 'on';
+    else delete process.env.DEMO_SCENARIO;
+    const ids = seedDessert(rig, 6);
+    const ramenId = ids[0] ?? '';
+    rig.h.sqlite.prepare('UPDATE places SET name = ? WHERE id = ?').run('拉麵職人', ramenId);
+    const crew = await makeCrew(rig, { memberCount: 4, guest: false });
+    rig.h.sqlite.prepare('UPDATE meals SET title = ? WHERE id = ?').run(title, crew.mealId);
+    const deck = await getDeck(rig, crew.hostCookie, crew.mealId);
+    const cards = deck.cards.map((entry) => entry.placeId);
+    expect(cards).toContain(ramenId);
+    const otherId = cards.find((placeId) => placeId !== ramenId) ?? '';
+    const cookies = [crew.hostCookie, ...crew.members.map((member) => member.cookie)];
+    for (const [index, cookie] of cookies.entries()) {
+      const likedId = index % 2 === 0 ? ramenId : otherId;
+      await swipeEveryCard(rig, cookie, crew.mealId, (placeId) => placeId === likedId);
+    }
+    return { crew, ramenId, otherId };
+  }
+
+  it('stores 拉麵職人 as the winner on a demo tie in 午餐四人組, spin timing intact', async () => {
+    const rig = makeMealRig();
+    const spy = spyPublishes();
+    try {
+      const { crew, ramenId } = await playDemoTie({ rig, demo: true, title: '午餐四人組' });
+      const decidedAt = rig.clock.now();
+      const oracle = oracleFor(rig, crew.mealId, 'all_finished', 1, decidedAt);
+      if (oracle.kind === 'redeal') throw new Error('expected a final decision');
+      expect(oracle.kind).toBe('roulette');
+      await expectStoredDecision(
+        rig,
+        crew.mealId,
+        crew.hostCookie,
+        { ...oracle, placeId: ramenId },
+        decidedAt,
+      );
+      const decided = eventsOfType(spy, crew.host, 'meal.decided');
+      expect(decided).toHaveLength(1);
+      expect(decided[0]?.placeId).toBe(ramenId);
+      expect(decided[0]?.roulette?.winnerId).toBe(ramenId);
+      expect(decided[0]?.roulette?.placeIds).toContain(ramenId);
+      expect(decided[0]?.roulette?.spinStartAt).toBe(decidedAt + SPIN_START_DELAY_MS);
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('keeps the standard HMAC winner when demo is off', async () => {
+    const rig = makeMealRig();
+    const { crew } = await playDemoTie({ rig, demo: false, title: '午餐四人組' });
+    const decidedAt = rig.clock.now();
+    const oracle = oracleFor(rig, crew.mealId, 'all_finished', 1, decidedAt);
+    if (oracle.kind === 'redeal') throw new Error('expected a final decision');
+    expect(oracle.kind).toBe('roulette');
+    await expectStoredDecision(rig, crew.mealId, crew.hostCookie, oracle, decidedAt);
+  });
+
+  it('keeps the standard HMAC winner on a demo tie under another title', async () => {
+    const rig = makeMealRig();
+    const { crew } = await playDemoTie({ rig, demo: true, title: '宵夜團' });
+    const decidedAt = rig.clock.now();
+    const oracle = oracleFor(rig, crew.mealId, 'all_finished', 1, decidedAt);
+    if (oracle.kind === 'redeal') throw new Error('expected a final decision');
+    expect(oracle.kind).toBe('roulette');
+    await expectStoredDecision(rig, crew.mealId, crew.hostCookie, oracle, decidedAt);
   });
 });

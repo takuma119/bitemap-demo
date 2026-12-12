@@ -39,11 +39,11 @@ import {
   type FoodKey,
   type MockIntentSlot,
 } from '@bitemap/shared';
-import { and, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 
 import type { DbHandle } from '../../db';
-import { intents, jobs, mockPersonas, places, towns } from '../../db/schema';
+import { intents, jobs, mockPersonas, places, profiles, towns } from '../../db/schema';
 import { createRuntimeIds } from '../../ids';
 import type { JobRunner } from '../../jobs/runner';
 import { slotForMinute } from '../../places/browse';
@@ -57,6 +57,7 @@ import type { Context } from '../../trpc/context';
 import { appRouter } from '../../trpc/root';
 import type { VisitService } from '../../visits/service';
 import {
+  DEMO_MEAL_CHAT_DELAY_MS,
   MEAL_DELAY_RANGES,
   executeMealJob,
   scanMealTriggers,
@@ -66,8 +67,10 @@ import { MealWalkRunner } from './meal-walks';
 import {
   buildItinerary,
   hashString,
+  isStageDemoPinnedGhost,
   mixSeed,
   positionIn,
+  stageDemoGhostPosition,
   walkWindow,
   type Itinerary,
   type PlacePoint,
@@ -85,6 +88,12 @@ export interface MockDriverOptions {
   visits?: VisitService;
   routing?: RoutingProvider;
   mockWorld: boolean;
+  /**
+   * Stage-demo scenario (`DEMO_SCENARIO`): the featured ghost
+   * (handle `danbing`) stays pinned near 校門口 with her seeded ramen
+   * intent, day and night. Defaults to the process env.
+   */
+  demoScenario?: boolean;
   /** Defaults to `MOCK_DRIVER_SEED`. */
   seed?: number;
   /** Optional logger; the driver never logs coordinates or phone numbers. */
@@ -125,6 +134,8 @@ interface StaticWorld {
   vertices: Point[];
   centre: Point;
   radiusM: number;
+  /** The stage-demo featured ghost's user id (handle `danbing`), or null. */
+  featuredGhostUserId: string | null;
 }
 
 interface StreetsFile {
@@ -193,6 +204,18 @@ function foodLabel(foodKey: string | null): string | null {
   return CUISINES.find((cuisine) => cuisine.key === foodKey)?.zh ?? null;
 }
 
+/** Demo scenario switch (`DEMO_SCENARIO=on`); overridable for tests. */
+export function isDemoScenario(override?: boolean): boolean {
+  return override ?? process.env.DEMO_SCENARIO === 'on';
+}
+
+/** The demo stranger whose wave accept + reply are fast-tracked (B5). */
+export const DEMO_DANBING_NAME = '害羞的蛋餅';
+/** Deterministic demo wave delay: 2.5 s from the request's `created_at`. */
+export const DEMO_WAVE_DELAY_MS = 2_500;
+/** The exact demo reply 害羞的蛋餅 sends right after accepting (B5). */
+export const DEMO_WAVE_REPLY = '好呀！我也想吃拉麵～校門口見！';
+
 /** Deterministic delay drawn from the seeded RNG for one trigger key. */
 function delayFor(seed: number, payload: ReactPayload): number {
   const range: Record<ReactPayload['kind'], readonly [number, number]> = {
@@ -244,6 +267,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     mockWorld,
     log,
   } = options;
+  const demoScenario = options.demoScenario ?? process.env.DEMO_SCENARIO === 'on';
   const seed = options.seed ?? MOCK_DRIVER_SEED;
 
   let running = false;
@@ -291,8 +315,16 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     for (const way of streets.ways) {
       for (const [lat, lng] of way.coords) vertices.push({ lat, lng });
     }
+    const featuredGhostUserId = demoScenario
+      ? (h.db
+          .select({ userId: profiles.userId })
+          .from(profiles)
+          .where(eq(profiles.handle, 'danbing'))
+          .get()?.userId ?? null)
+      : null;
     staticWorld = {
       personas,
+      featuredGhostUserId,
       strangers: strangerRows.map((persona) => ({
         userId: persona.userId,
         homeLat: persona.homeLat,
@@ -310,6 +342,10 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
 
   function positionFor(persona: StrangerPersona, t: number): Point | null {
     const world = loadWorld();
+    // Stage-demo: the featured ghost never walks and never sleeps — she
+    // stays pinned near 校門口 at any hour (the engine mirrors this).
+    const pinned = stageDemoGhostPosition(persona.userId, world.featuredGhostUserId, demoScenario);
+    if (pinned !== null) return pinned;
     if (world.centre.lat === 0 && world.centre.lng === 0) return null;
     const dayStart = taipeiDayStart(t);
     const window = walkWindow(dayStart);
@@ -352,9 +388,16 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
   }
 
   function advanceMovement(now: number): void {
-    if (!isDaytime(now)) return;
     const world = loadWorld();
+    const daytime = isDaytime(now);
     for (const persona of world.strangers) {
+      // At night only the pinned stage-demo ghost keeps recording fixes.
+      if (
+        !daytime &&
+        !isStageDemoPinnedGhost(persona.userId, world.featuredGhostUserId, demoScenario)
+      ) {
+        continue;
+      }
       if (mealWalks.isWalking(persona.userId)) continue;
       const previous = lastFixAt.get(persona.userId);
       if (previous !== undefined && now - previous < MOCK_FIX_INTERVAL_MS) continue;
@@ -448,7 +491,10 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     const candidates: StrangerPersona[] = [];
     for (const persona of world.strangers) {
       if (active.has(persona.userId)) count += 1;
-      else candidates.push(persona);
+      // The stage-demo ghost keeps her seeded ramen intent; never re-roll it.
+      else if (!isStageDemoPinnedGhost(persona.userId, world.featuredGhostUserId, demoScenario)) {
+        candidates.push(persona);
+      }
     }
     const target = intentTarget(now);
     if (count >= target) return;
@@ -495,6 +541,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       jobs: jobRunner,
       visits,
       mockWorld,
+      demoScenario,
     };
     return appRouter.createCaller(ctx);
   }
@@ -522,6 +569,27 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
     return found !== undefined;
   }
 
+  function personaDisplayName(personaId: string): string | null {
+    const row = h.sqlite
+      .prepare('SELECT display_name AS name FROM profiles WHERE user_id = ?')
+      .get(personaId) as { name: string } | undefined;
+    return row?.name ?? null;
+  }
+
+  function isDemoDanbing(personaId: string): boolean {
+    return isDemoScenario() && personaDisplayName(personaId) === DEMO_DANBING_NAME;
+  }
+
+  /** Demo delays replace the seeded jitter wholesale (B5/B6, unscaled). */
+  function demoDelayFor(payload: ReactPayload): number | null {
+    if (!isDemoScenario()) return null;
+    if (payload.kind === 'wave' && isDemoDanbing(payload.personaId)) return DEMO_WAVE_DELAY_MS;
+    if (payload.kind === 'mealChat' && payload.prompt !== undefined) {
+      return DEMO_MEAL_CHAT_DELAY_MS;
+    }
+    return null;
+  }
+
   function enqueue(payload: ReactPayload, triggerAt: number): void {
     if (hasKey(payload.key)) return;
     const now = clock.now();
@@ -530,7 +598,7 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       .values({
         id: createRuntimeIds(clock).next(),
         kind: 'mock.react',
-        runAt: triggerAt + delayFor(seed, payload),
+        runAt: triggerAt + (demoDelayFor(payload) ?? delayFor(seed, payload)),
         payload,
         status: 'pending',
         attempts: 0,
@@ -733,8 +801,10 @@ export function createMockDriver(options: MockDriverOptions): MockDriver {
       if (row === undefined || textOf(row, 'status') !== 'pending') return;
       const { conversationId } = await caller.requests.accept({ id: payload.requestId });
       const food = foodLabel(payload.foodKey);
-      const body =
-        WAVE_REPLIES[hashString(payload.key) % WAVE_REPLIES.length]?.(food) ?? '好呀！一起去吃～';
+      const body = isDemoDanbing(payload.personaId)
+        ? DEMO_WAVE_REPLY
+        : (WAVE_REPLIES[hashString(payload.key) % WAVE_REPLIES.length]?.(food) ??
+          '好呀！一起去吃～');
       await caller.conversations.send({
         conversationId,
         body,

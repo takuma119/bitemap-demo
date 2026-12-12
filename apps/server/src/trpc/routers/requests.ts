@@ -44,6 +44,16 @@ import { blockedEitherWaySet, dmKey, pairKey } from '../../social/relations';
 import type { Context } from '../context';
 import { router, userProcedure } from '../init';
 
+/** Demo scenario switch (`DEMO_SCENARIO=on`); overridable for tests. */
+export function isDemoScenario(override?: boolean): boolean {
+  return override ?? process.env.DEMO_SCENARIO === 'on';
+}
+
+/** The demo stranger whose fast reply is previewed in the accept banner. */
+export const DEMO_DANBING_NAME = '害羞的蛋餅';
+/** The exact demo reply the mock driver sends right after accepting. */
+export const DEMO_DANBING_REPLY = '好呀！我也想吃拉麵～校門口見！';
+
 function keysOf(ctx: Context) {
   const keys = ctx.keys;
   if (keys === undefined) {
@@ -323,6 +333,39 @@ export const requestsRouter = router({
       ctx.hub.publishToUser(senderId, { type: 'friend', kind: 'accepted', userId });
       publishBadge(ctx, userId, now);
       publishBadge(ctx, senderId, now);
+
+      // The requester gets a real bell notification (SSE `notification`):
+      // accepting a wave is worth a floating banner, not just a badge bump.
+      // `message.dm` deep-links to the new DM (`/dm?id=…`); in the demo the
+      // body previews the driver's ramen reply, which lands in the same DM
+      // moments later through `conversations.send` (bell off, so the banner
+      // appears once and already carries the reply text).
+      const accepterRow = ctx.h.db
+        .select({ displayName: profiles.displayName })
+        .from(profiles)
+        .where(eq(profiles.userId, userId))
+        .get();
+      const accepterName = accepterRow?.displayName ?? '有人';
+      const demoReply =
+        isDemoScenario() && accepterName === DEMO_DANBING_NAME ? DEMO_DANBING_REPLY : null;
+      void notify(
+        {
+          h: ctx.h,
+          hub: ctx.hub,
+          clock: ctx.clock,
+          push: ctx.push ?? null,
+          mockWorld: ctx.mockWorld ?? true,
+        },
+        {
+          userId: senderId,
+          actorId: userId,
+          kind: 'message.dm',
+          refType: 'conversation',
+          refId: conversationId,
+          title: `${accepterName} 接受了你的打招呼！`,
+          body: demoReply ?? '你們已經是好友了，去打個招呼吧！',
+        },
+      );
       return { conversationId };
     }),
 

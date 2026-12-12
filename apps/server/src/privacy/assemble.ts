@@ -36,6 +36,7 @@ import {
   users,
   visits,
 } from '../db/schema';
+import { demoScenarioEnabled } from '../demo/dwell';
 import { hidesMock } from '../mock/visibility';
 import type { PresenceFix, PresenceStore } from '../presence/store';
 import { blockedEitherWaySet, friendIds } from '../social/relations';
@@ -65,7 +66,16 @@ export interface AssembleInput {
   keys: EngineKeys;
   /** The global mock switch; `undefined` counts as on. */
   mockWorld?: boolean;
+  /**
+   * Stage-demo scenario (`DEMO_SCENARIO`); when on (or the env is on), the
+   * featured ghost (handle `danbing`) is assembled as pinned so she stays
+   * visible at night near 校門口 during rehearsals.
+   */
+  demoScenario?: boolean;
 }
+
+/** The featured stage-demo ghost's profile handle. */
+export const STAGE_DEMO_GHOST_HANDLE = 'danbing';
 
 export interface SnapshotInput extends AssembleInput {
   bbox: Bbox;
@@ -286,6 +296,14 @@ export function assembleEntries(input: AssembleInput): Entry[] {
     fixesByUser.set(userId, toEngineFixes(presence.recent(userId, now)));
   }
 
+  const featuredGhostId = demoScenarioEnabled(input.demoScenario)
+    ? (h.db
+        .select({ userId: profiles.userId })
+        .from(profiles)
+        .where(eq(profiles.handle, STAGE_DEMO_GHOST_HANDLE))
+        .get()?.userId ?? null)
+    : null;
+
   const blocked = blockedEitherWaySet(h, viewer.userId);
   const friends = friendIds(h, viewer.userId);
   const restricted = shadowRestrictedSet(h, subjectIds, now);
@@ -320,6 +338,7 @@ export function assembleEntries(input: AssembleInput): Entry[] {
       eatingAtDelayed: candidates.some((visit) =>
         visitMatches(visit, delayed, now - STRANGER_DELAY_MS),
       ),
+      stageDemoPinned: featuredGhostId !== null && row.userId === featuredGhostId,
     };
     entries.push({
       subject,

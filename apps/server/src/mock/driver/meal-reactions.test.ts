@@ -23,7 +23,7 @@ import {
   type MealView,
 } from '@bitemap/shared';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { DbHandle } from '../../db';
 import { num, str } from '../../db/test-fixtures';
@@ -56,7 +56,11 @@ import {
   tickAt,
   windowBounds,
 } from './meal-driver-rig.fixture';
-import { MEAL_CHAT_REPLIES } from './meal-reactions';
+import {
+  DEMO_MEAL_CHAT_ROTATE_REPLIES,
+  MEAL_CHAT_REPLIES,
+  demoMealChatReply,
+} from './meal-reactions';
 
 const SPEEDS = [1, 16] as const;
 
@@ -68,6 +72,10 @@ beforeAll(() => {
 
 afterAll(() => {
   if (h.sqlite.open) h.close();
+});
+
+afterEach(() => {
+  delete process.env.DEMO_SCENARIO;
 });
 
 let sharedRig: DriverRig | null = null;
@@ -624,4 +632,134 @@ describe('E. Starter 四人組 completes (§20.3)', () => {
       expect(MEAL_CHAT_REPLIES).toContain(newPersonaMsgs[0]?.body);
     },
   );
+});
+
+describe('F. Demo fast lunch-chat replies (B6)', () => {
+  it('picks context replies in order: 幫我點, then 在門口, then 5 分/五分, else rotation', () => {
+    expect(demoMealChatReply('幫我點豚骨拉麵', 'k1')).toBe(
+      '收到！我已經先幫大家點好豚骨拉麵了，快來～',
+    );
+    // 幫我點 wins over 在門口 when both appear.
+    expect(demoMealChatReply('我在門口，幫我點', 'k2')).toBe(
+      '收到！我已經先幫大家點好豚骨拉麵了，快來～',
+    );
+    expect(demoMealChatReply('我到在門口了', 'k3')).toBe('太好了！我就在靠窗那桌，直接進來～');
+    expect(demoMealChatReply('等我 5 分鐘', 'k4')).toBe('沒問題慢慢來，我先幫你留位子！');
+    expect(demoMealChatReply('五分後到', 'k5')).toBe('沒問題慢慢來，我先幫你留位子！');
+    const rotated = demoMealChatReply('今天天氣不錯', 'some-message-key');
+    expect(DEMO_MEAL_CHAT_ROTATE_REPLIES).toContain(rotated);
+    expect(demoMealChatReply('今天天氣不錯', 'some-message-key')).toBe(rotated);
+  });
+
+  interface DemoChat {
+    rig: DriverRig;
+    userId: string;
+    cookie: string;
+    mealId: string;
+    conversationId: string;
+    azheId: string;
+  }
+
+  async function demoLunchChat(): Promise<DemoChat> {
+    const { rig, userId, cookie } = await setupRig(1);
+    deleteJobs(h);
+    const starter = starterMealByTitleLike(userId, '%四人組%');
+    // The demo fast lane is pinned to the lunch title whatever the slot was.
+    h.sqlite.prepare(`UPDATE meals SET title = '午餐四人組' WHERE id = ?`).run(starter.id);
+    const azhe = personaByHandle(h, 'azhe');
+    expect(azhe.displayName).toBe('阿哲');
+    return {
+      rig,
+      userId,
+      cookie,
+      mealId: starter.id,
+      conversationId: starter.conversationId,
+      azheId: azhe.userId,
+    };
+  }
+
+  function azheBodies(ctx: DemoChat): string[] {
+    return mealChatMessages(h, ctx.conversationId)
+      .filter((m) => m.senderKey === `u:${ctx.azheId}`)
+      .map((m) => m.body);
+  }
+
+  async function sendHuman(ctx: DemoChat, body: string): Promise<number> {
+    const sentAt = ctx.rig.clock.now();
+    await mutate(ctx.rig, ctx.cookie, 'conversations.send', {
+      conversationId: ctx.conversationId,
+      body,
+      clientId: randomUUID(),
+    });
+    await tickAt(ctx.rig, sentAt);
+    return sentAt;
+  }
+
+  it('阿哲 answers every human turn in about 1.8 s with context replies, then stops', async () => {
+    process.env.DEMO_SCENARIO = 'on';
+    const ctx = await demoLunchChat();
+    const baseline = azheBodies(ctx).length;
+
+    // 幫我點: scheduled at exactly +1800 ms, silent before, ramen line at due.
+    const firstAt = await sendHuman(ctx, '幫我點豚骨拉麵');
+    const firstJobs = reactJobsByPrefix(h, `mealChat:${ctx.mealId}:${ctx.userId}:`);
+    expect(firstJobs).toHaveLength(1);
+    expect(firstJobs[0]?.runAt).toBe(firstAt + 1_800);
+    await tickAt(ctx.rig, firstAt + 1_799);
+    expect(azheBodies(ctx)).toHaveLength(baseline);
+    await tickAt(ctx.rig, firstAt + 1_800);
+    expect(azheBodies(ctx)).toEqual([
+      ...azheBodies(ctx).slice(0, baseline),
+      '收到！我已經先幫大家點好豚骨拉麵了，快來～',
+    ]);
+
+    // 在門口 turn.
+    const secondAt = await sendHuman(ctx, '我在門口了');
+    await tickAt(ctx.rig, secondAt + 1_800);
+    expect(azheBodies(ctx).at(-1)).toBe('太好了！我就在靠窗那桌，直接進來～');
+
+    // 5 分 turn.
+    const thirdAt = await sendHuman(ctx, '等我 5 分鐘');
+    await tickAt(ctx.rig, thirdAt + 1_800);
+    expect(azheBodies(ctx).at(-1)).toBe('沒問題慢慢來，我先幫你留位子！');
+
+    // Free text turn: one of the rotating replies (no cap after one reply).
+    const fourthAt = await sendHuman(ctx, '今天天氣不錯');
+    await tickAt(ctx.rig, fourthAt + 1_800);
+    expect(DEMO_MEAL_CHAT_ROTATE_REPLIES).toContain(azheBodies(ctx).at(-1));
+
+    // A further human turn still gets an answer (五分 wording).
+    const fifthAt = await sendHuman(ctx, '五分後到');
+    await tickAt(ctx.rig, fifthAt + 1_800);
+    expect(azheBodies(ctx).at(-1)).toBe('沒問題慢慢來，我先幫你留位子！');
+    expect(azheBodies(ctx)).toHaveLength(baseline + 5);
+
+    // The persona's own replies never retrigger more replies.
+    const settled = azheBodies(ctx).length;
+    await tickAt(ctx.rig, ctx.rig.clock.now() + 10_000);
+    expect(azheBodies(ctx)).toHaveLength(settled);
+  });
+
+  it('keeps the single earliest-persona reply from MEAL_CHAT_REPLIES when demo is off', async () => {
+    delete process.env.DEMO_SCENARIO;
+    const ctx = await demoLunchChat();
+    const beforePersona = mealChatMessages(h, ctx.conversationId).filter(
+      (m) => m.senderKey !== `u:${ctx.userId}`,
+    ).length;
+    const sentAt = await sendHuman(ctx, '幫我點豚骨拉麵');
+
+    const jobs = reactJobsByKey(h, `mealChat:${ctx.mealId}:${ctx.userId}`);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.runAt).toBeGreaterThanOrEqual(sentAt + MOCK_DM_REPLY_MIN_MS);
+    expect(jobs[0]?.runAt).toBeLessThanOrEqual(sentAt + MOCK_DM_REPLY_MAX_MS);
+
+    await tickAt(ctx.rig, sentAt + MOCK_DM_REPLY_MAX_MS + 1_000);
+    const personaMsgs = mealChatMessages(h, ctx.conversationId).filter(
+      (m) => m.senderKey !== `u:${ctx.userId}`,
+    );
+    expect(personaMsgs).toHaveLength(beforePersona + 1);
+    const reply = personaMsgs.at(-1);
+    expect(MEAL_CHAT_REPLIES).toContain(reply?.body);
+    expect(reply?.body).not.toBe('收到！我已經先幫大家點好豚骨拉麵了，快來～');
+  });
 });

@@ -32,6 +32,8 @@ export type DemoSetLocationInput = z.infer<typeof demoSetLocationInput>;
 /** The settings screen's view of 示範位置 and 計時加快. */
 export const demoState = z.object({
   available: z.boolean(),
+  /** True only on a `DEMO_SCENARIO=on` staging deployment, where the 1-tap scenario reset exists. */
+  scenarioAvailable: z.boolean(),
   on: z.boolean(),
   lat: z.number().nullable(),
   lng: z.number().nullable(),
@@ -65,3 +67,11 @@ export type DemoSetClockSpeedInput = z.infer<typeof demoSetClockSpeedInput>;
 export const demoSetClockSpeedOutput = demoSetClockSpeedInput;
 
 export type DemoSetClockSpeedOutput = z.infer<typeof demoSetClockSpeedOutput>;
+
+/** `demo.resetScenario` result: the stage-demo scenario was restored to its pristine state. */
+export const demoResetScenarioOutput = z.object({
+  ok: z.literal(true),
+  scenarioAvailable: z.literal(true),
+});
+
+export type DemoResetScenarioOutput = z.infer<typeof demoResetScenarioOutput>;

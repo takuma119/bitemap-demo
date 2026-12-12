@@ -43,6 +43,7 @@ export function resolveGhost(ctx: Context, ghostId: string): ResolvedGhost | nul
     now,
     keys: engineKeys,
     mockWorld: ctx.mockWorld,
+    demoScenario: ctx.demoScenario,
   });
 
   for (const entry of entries) {

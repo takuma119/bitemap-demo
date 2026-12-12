@@ -58,6 +58,7 @@ export const presenceRouter = router({
         now,
         keys: { alias: keys.alias, ghost: keys.ghost, jitter: keys.jitter },
         mockWorld: ctx.mockWorld,
+        demoScenario: ctx.demoScenario,
         bbox: input.bbox,
         townId: input.townId,
       });

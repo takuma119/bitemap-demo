@@ -57,6 +57,7 @@ import { PhotoError } from './photos/errors';
 import { DiskMediaStore, type MediaStore } from './photos/media-store';
 import { uploadPhoto } from './photos/upload';
 import { PresenceStore } from './presence/store';
+import { resetStageDemoScenario } from './seed/stage-demo';
 import { serverEventSchema } from './realtime/events';
 import { EventHub } from './realtime/hub';
 import { RouteCache } from './routing/cache';
@@ -103,6 +104,11 @@ export interface BuildAppOptions {
   /** Global mock world (`MOCK_WORLD`); defaults to on. */
   mockWorld?: boolean;
   /**
+   * Stage-demo scenario (`DEMO_SCENARIO`); defaults to the process env. When
+   * on, a fresh database is seeded with the pristine stage-demo scenario.
+   */
+  demoScenario?: boolean;
+  /**
    * Mock driver mode (`rules.md` §20.3): `off` (default) creates no driver,
    * `manual` creates one tests tick by hand, `auto` also starts it on ready.
    */
@@ -148,6 +154,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   // it in place so the presence store sees the same instant as every router.
   const clock = offsetClock(opts.clock ?? realClock);
   const mockWorld = opts.mockWorld ?? true;
+  const demoScenario = opts.demoScenario ?? process.env.DEMO_SCENARIO === 'on';
   const cookieSecure = opts.cookieSecure ?? nodeEnv === 'production';
   const ownDb = opts.db === undefined;
   if (ownDb && nodeEnv === 'production') {
@@ -186,6 +193,21 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const jobsMode = opts.jobs ?? 'manual';
   const jobs = createJobRunner({ h, clock, log: app.log });
   app.decorate('jobs', jobs);
+  if (demoScenario) {
+    // Staging boot on a fresh database: seed the pristine stage-demo scenario
+    // once. An already-seeded database keeps its state (the 1-tap reset in
+    // Settings is how a rehearsal restarts).
+    try {
+      const stageUser = h.db
+        .select({ userId: profiles.userId })
+        .from(profiles)
+        .where(eq(profiles.handle, 'xiaoqing'))
+        .get();
+      if (stageUser === undefined) resetStageDemoScenario(h, presence, clock.now());
+    } catch (err) {
+      app.log.warn({ err }, 'stage-demo boot seed failed');
+    }
+  }
 
   const visits = new VisitService({
     h,
@@ -263,6 +285,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
           visits,
           routing,
           mockWorld,
+          demoScenario,
           log: app.log,
         });
   app.decorate('mockDriver', mockDriver);
@@ -563,6 +586,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
         mockWorld,
         mockDriverMode,
         mockDriver,
+        demoScenario,
         push: opts.push ?? null,
         vapidPublicKey: opts.vapidPublicKey ?? null,
         jobs,

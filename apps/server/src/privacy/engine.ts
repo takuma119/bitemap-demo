@@ -89,6 +89,14 @@ export interface EngineSubject {
   placeNow: EnginePlace | null;
   /** A dwelling or counted visit at `now - 10 min` (stranger state). */
   eatingAtDelayed: boolean;
+  /**
+   * Stage-demo only (`DEMO_SCENARIO=on`): this subject is the featured
+   * pinned ghost (害羞的蛋餅 near 校門口). Set by the assembler, never by a
+   * client. A pinned subject bypasses the night and home-zone hiding so a
+   * late-night rehearsal matches daytime; blocked/hidden/restricted rules
+   * still apply.
+   */
+  stageDemoPinned?: boolean;
 }
 
 /** `fix` is the viewer's latest fix, with no delay. */
@@ -221,6 +229,11 @@ export function displayPoint(
   return destination(centre, jitter.bearingDeg, jitter.distanceM);
 }
 
+/** True for the stage-demo featured ghost (see `EngineSubject.stageDemoPinned`). */
+function isStageDemoPinned(subject: EngineSubject): boolean {
+  return subject.stageDemoPinned === true;
+}
+
 function isInsideHomeZone(fix: EngineFix, homeZone: { lat: number; lng: number } | null): boolean {
   return homeZone !== null && haversineM(fix, homeZone) <= HOME_ZONE_RADIUS_M;
 }
@@ -251,11 +264,14 @@ export function viewFor(
   keys: EngineKeys,
 ): { kind: 'ghost'; ghost: Ghost } | { kind: 'friend'; friend: FriendPin } | null {
   const { subject, relation } = entry;
-  if (relation === 'blocked' || subject.mode === 'hidden' || isNight(now)) return null;
+  const pinned = isStageDemoPinned(subject);
+  if (relation === 'blocked' || subject.mode === 'hidden' || (!pinned && isNight(now))) {
+    return null;
+  }
 
   if (relation === 'friend') {
     const fix = latestFix(subject.fixes, now);
-    if (fix === null || isInsideHomeZone(fix, subject.homeZone)) return null;
+    if (fix === null || (!pinned && isInsideHomeZone(fix, subject.homeZone))) return null;
 
     const place = subject.placeNow;
     const point = place === null ? displayPoint(fix, subject.userId, now, keys.jitter) : place;
@@ -278,7 +294,7 @@ export function viewFor(
 
   if (subject.mode !== 'anon' || subject.restricted) return null;
   const fix = delayedFix(subject.fixes, now);
-  if (fix === null || isInsideHomeZone(fix, subject.homeZone)) return null;
+  if (fix === null || (!pinned && isInsideHomeZone(fix, subject.homeZone))) return null;
 
   const point = displayPoint(fix, subject.userId, now, keys.jitter);
   const day = taipeiDay(now);
@@ -310,10 +326,11 @@ function countableSubject(viewer: EngineViewer, entry: Entry, now: number): bool
   const { subject, relation } = entry;
   if (relation === 'blocked') return false;
   if (subject.userId === viewer.userId) return false;
-  if (subject.mode === 'hidden' || isNight(now)) return false;
+  const pinned = isStageDemoPinned(subject);
+  if (subject.mode === 'hidden' || (!pinned && isNight(now))) return false;
 
   const fix = delayedFix(subject.fixes, now);
-  return fix !== null && !isInsideHomeZone(fix, subject.homeZone);
+  return fix !== null && (pinned || !isInsideHomeZone(fix, subject.homeZone));
 }
 
 /** §3.5: may this subject count towards `viewer`'s 「附近 N 人」? */
@@ -373,7 +390,7 @@ export function awayIntent(
   now: number,
 ): AwayIntent | null {
   void viewer;
-  if (isNight(now)) return null;
+  const night = isNight(now);
   interface Group {
     foodKey: FoodKey;
     count: number;
@@ -384,12 +401,14 @@ export function awayIntent(
 
   for (const entry of entries) {
     const { subject, relation } = entry;
+    const pinned = isStageDemoPinned(subject);
+    if (night && !pinned) continue;
     if (relation === 'blocked' || subject.mode !== 'anon' || subject.restricted) continue;
     const intent = subject.intent;
     if (intent === null || intent.audience !== 'nearby' || intent.untilAt <= now) continue;
 
     const fix = delayedFix(subject.fixes, now);
-    if (fix === null || isInsideHomeZone(fix, subject.homeZone)) continue;
+    if (fix === null || (!pinned && isInsideHomeZone(fix, subject.homeZone))) continue;
     if (haversineM(cellCentre(fix), town) > town.radiusM) continue;
 
     const existing = groups.get(intent.foodKey);

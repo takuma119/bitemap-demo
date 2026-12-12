@@ -52,6 +52,8 @@ export interface Context {
   mockWorld?: boolean;
   /** Configured mock driver mode (`off` | `manual` | `auto`). */
   mockDriverMode?: 'off' | 'manual' | 'auto';
+  /** Stage-demo scenario switch (`DEMO_SCENARIO`); absent counts as off. */
+  demoScenario?: boolean;
   /** In-process mock driver instance, or `null` when mode is `off`. */
   mockDriver?: MockDriver | null;
   /** Web Push transport; `null` when push is unconfigured. */
@@ -96,6 +98,8 @@ export interface CreateContextDeps {
   mockWorld?: boolean;
   mockDriverMode?: 'off' | 'manual' | 'auto';
   mockDriver?: MockDriver | null;
+  /** Stage-demo scenario switch (`DEMO_SCENARIO`); absent counts as off. */
+  demoScenario?: boolean;
   push?: PushTransport | null;
   vapidPublicKey?: string | null;
   jobs?: JobRunner;
@@ -142,6 +146,7 @@ export function createContextFactory(deps: CreateContextDeps) {
       mockWorld: deps.mockWorld,
       mockDriverMode: deps.mockDriverMode,
       mockDriver: deps.mockDriver,
+      demoScenario: deps.demoScenario ?? false,
       push: deps.push,
       vapidPublicKey: deps.vapidPublicKey,
       jobs: deps.jobs,

@@ -578,6 +578,8 @@ export const DEMO_CLOCK_SPEED_X = 16;
 export const DEMO_CLOCK_NORMAL_X = 1;
 /** Dwell time for a user on the ×16 demo clock (180 s / 16). */
 export const DEMO_DWELL_MS = DWELL_MS / DEMO_CLOCK_SPEED_X;
+/** Automatic dwell time on a `DEMO_SCENARIO=on` staging deployment (no ×16 toggle needed). */
+export const STAGE_DEMO_DWELL_MS = 8_000;
 /** Knob radius fraction below which the demo joystick is idle. */
 export const DEMO_JOYSTICK_DEADZONE = 0.15;
 /** Knob radius fraction at or above which the demo joystick is at the rim. */

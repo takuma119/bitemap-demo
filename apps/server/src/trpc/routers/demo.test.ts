@@ -26,6 +26,7 @@ import { dwellMsForUser } from '../../demo/dwell';
 import { PresenceStore } from '../../presence/store';
 import { EventHub } from '../../realtime/hub';
 import { seedBase } from '../../seed/base';
+import { seedStageDemo } from '../../seed/stage-demo';
 import type { Context } from '../context';
 import { appRouter } from '../root';
 
@@ -54,7 +55,10 @@ interface TestServer {
   caller: (userId: string | null) => Caller;
 }
 
-function makeServer(h: DbHandle, opts: { now?: number; mockWorld?: boolean } = {}): TestServer {
+function makeServer(
+  h: DbHandle,
+  opts: { now?: number; mockWorld?: boolean; demoScenario?: boolean } = {},
+): TestServer {
   const clock = createFakeClock(opts.now ?? NOW);
   const presence = new PresenceStore({ clock });
   const caller = (userId: string | null): Caller => {
@@ -69,6 +73,7 @@ function makeServer(h: DbHandle, opts: { now?: number; mockWorld?: boolean } = {
       presence,
       clock,
       mockWorld: opts.mockWorld,
+      demoScenario: opts.demoScenario,
     };
     return appRouter.createCaller(ctx);
   };
@@ -150,6 +155,7 @@ describe('demo.get', () => {
 
     const state = await server.caller(userId).demo.get();
     expect(state.available).toBe(true);
+    expect(state.scenarioAvailable).toBe(false);
     expect(state.on).toBe(false);
     expect(state.clockSpeed).toBe(1);
     expect(state.lat).toBeNull();
@@ -467,4 +473,50 @@ describe('presence.update: joystick replay', () => {
     expect(sends).toBeGreaterThan(1);
     expectPosition(await server.caller(userId).demo.get(), lastSent);
   });
+});
+
+describe('demo.resetScenario', () => {
+  it('advertises scenarioAvailable only when the scenario flag is on', async () => {
+    const h = newDb();
+    const userId = createPerson(h);
+    const off = await makeServer(h).caller(userId).demo.get();
+    expect(off.scenarioAvailable).toBe(false);
+    const on = await makeServer(h, { demoScenario: true }).caller(userId).demo.get();
+    expect(on.scenarioAvailable).toBe(true);
+  });
+
+  it('rejects with FORBIDDEN while DEMO_SCENARIO is off', async () => {
+    const h = newDb();
+    const userId = createPerson(h);
+    await expect(makeServer(h).caller(userId).demo.resetScenario()).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(
+      makeServer(h, { demoScenario: false }).caller(userId).demo.resetScenario(),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('restores the pristine stage-demo state for the signed-in demo user', async () => {
+    const h = newDb();
+    seedStageDemo(h, NOW);
+    const server = makeServer(h, { demoScenario: true });
+    const meRow = h.sqlite
+      .prepare(`SELECT user_id AS userId FROM profiles WHERE handle = 'xiaoqing'`)
+      .get() as { userId: string } | undefined;
+    expect(meRow).toBeDefined();
+    if (meRow === undefined) return;
+
+    h.sqlite.prepare('UPDATE profiles SET total_xp = 0 WHERE user_id = ?').run(meRow.userId);
+    const result = await server.caller(meRow.userId).demo.resetScenario();
+    expect(result).toEqual({ ok: true, scenarioAvailable: true });
+
+    const restored = h.sqlite
+      .prepare(
+        `SELECT total_xp AS totalXp, demo_location_on AS demoOn
+           FROM profiles WHERE user_id = ?`,
+      )
+      .get(meRow.userId) as { totalXp: number; demoOn: number } | undefined;
+    expect(restored?.totalXp).toBe(9_270);
+    expect(restored?.demoOn).toBe(1);
+  }, 120_000);
 });

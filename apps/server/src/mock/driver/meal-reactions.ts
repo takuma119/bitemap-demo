@@ -59,6 +59,36 @@ export function personaDeckLikes(
   return liked;
 }
 
+/** Demo scenario switch (`DEMO_SCENARIO=on`); overridable for tests. */
+export function isDemoScenario(override?: boolean): boolean {
+  return override ?? process.env.DEMO_SCENARIO === 'on';
+}
+
+/** The seeded meal whose chat gets the fast demo replies (B6). */
+export const DEMO_MEAL_TITLE = '午餐四人組';
+/** The demo replier inside that meal. */
+export const DEMO_REPLIER_NAME = '阿哲';
+/** Deterministic demo meal-chat delay: 1.8 s, inside the 1.5–2 s window. */
+export const DEMO_MEAL_CHAT_DELAY_MS = 1_800;
+
+/** Context-aware demo replies for the lunch meal's group chat (B6). */
+export const DEMO_MEAL_CHAT_ROTATE_REPLIES: readonly string[] = [
+  '收到！位子已經佔好了，快過來～',
+  '沒問題～店裡現在不用排隊！',
+  '好喔！我先幫你拿餐具和水～',
+] as const;
+
+/** Picks the demo reply for one human message; rotation is keyed per message. */
+export function demoMealChatReply(prompt: string, key: string): string {
+  if (prompt.includes('幫我點')) return '收到！我已經先幫大家點好豚骨拉麵了，快來～';
+  if (prompt.includes('在門口')) return '太好了！我就在靠窗那桌，直接進來～';
+  if (prompt.includes('5 分') || prompt.includes('五分')) return '沒問題慢慢來，我先幫你留位子！';
+  return (
+    DEMO_MEAL_CHAT_ROTATE_REPLIES[hashString(key) % DEMO_MEAL_CHAT_ROTATE_REPLIES.length] ??
+    DEMO_MEAL_CHAT_ROTATE_REPLIES[0]!
+  );
+}
+
 /** Canned meal-chat replies: the persona lines of v5's meal-chat screen. */
 export const MEAL_CHAT_REPLIES: readonly string[] = [
   '我先去佔位子',
@@ -102,6 +132,8 @@ export interface MealChatPayload {
   userId: string;
   personaId: string;
   clockSpeed: 1 | 16;
+  /** The human message being answered; demo (B6) jobs only. */
+  prompt?: string;
 }
 
 export type MealReactPayload =
@@ -275,7 +307,75 @@ function scanMealDeckTriggers({ h, enqueue }: MealScanDeps): void {
   }
 }
 
-function scanMealChatTriggers({ h, enqueue }: MealScanDeps): void {
+/**
+ * B6 demo scan: in `午餐四人組`, every human message gets its own fast
+ * 阿哲 reply. The job key carries the answered message id, so the driver's
+ * key dedupe blocks re-sends for the same message but never caps later
+ * turns; mock senders are excluded, so replies never trigger more replies.
+ */
+function scanDemoMealChatTriggers(deps: MealScanDeps): void {
+  const { h, enqueue } = deps;
+  const rows = h.sqlite
+    .prepare(
+      `SELECT m.id AS meal_id,
+              c.id AS conversation_id,
+              su.id AS user_id,
+              msg.id AS message_id,
+              msg.body AS body,
+              msg.created_at AS created_at,
+              p.clock_speed AS clock_speed,
+              az.id AS persona_id
+         FROM conversations c
+         JOIN meals m ON m.id = c.meal_id AND m.state IN ('choosing', 'decided')
+           AND m.title = ?
+         JOIN messages msg ON msg.conversation_id = c.id AND msg.kind = 'text'
+         JOIN users su ON msg.sender_key = ('u:' || su.id) AND su.is_mock = 0
+         JOIN profiles p ON p.user_id = su.id AND p.mock_visible = 1
+         JOIN meal_members mm ON mm.meal_id = m.id AND mm.status = 'joined'
+         JOIN users az ON az.id = mm.user_id AND az.is_mock = 1
+         JOIN mock_personas mp ON mp.user_id = az.id
+         JOIN profiles azp ON azp.user_id = az.id AND azp.display_name = ?
+        WHERE c.kind = 'meal'`,
+    )
+    .all(DEMO_MEAL_TITLE, DEMO_REPLIER_NAME) as DbRow[];
+  const latest = new Map<string, DbRow>();
+  for (const row of rows) {
+    const group = `${textOf(row, 'meal_id')}:${textOf(row, 'conversation_id')}:${textOf(row, 'user_id')}`;
+    const held = latest.get(group);
+    if (
+      held === undefined ||
+      numberOf(row, 'created_at') > numberOf(held, 'created_at') ||
+      (numberOf(row, 'created_at') === numberOf(held, 'created_at') &&
+        textOf(row, 'message_id') > textOf(held, 'message_id'))
+    ) {
+      latest.set(group, row);
+    }
+  }
+  for (const row of latest.values()) {
+    const mealId = textOf(row, 'meal_id');
+    const userId = textOf(row, 'user_id');
+    const messageId = textOf(row, 'message_id');
+    if (mealId === '' || userId === '' || messageId === '') continue;
+    enqueue(
+      {
+        kind: 'mealChat',
+        key: `mealChat:${mealId}:${userId}:${messageId}`,
+        mealId,
+        conversationId: textOf(row, 'conversation_id'),
+        userId,
+        personaId: textOf(row, 'persona_id'),
+        clockSpeed: clockSpeedOf(row, 'clock_speed'),
+        prompt: textOf(row, 'body'),
+      },
+      numberOf(row, 'created_at'),
+    );
+  }
+}
+
+function scanMealChatTriggers(deps: MealScanDeps): void {
+  const { h, enqueue } = deps;
+  const demo = isDemoScenario();
+  if (demo) scanDemoMealChatTriggers(deps);
   const rows = h.sqlite
     .prepare(
       `SELECT m.id AS meal_id,
@@ -283,6 +383,7 @@ function scanMealChatTriggers({ h, enqueue }: MealScanDeps): void {
               su.id AS user_id,
               MIN(msg.created_at) AS first_at,
               MAX(p.clock_speed) AS clock_speed,
+              m.title AS title,
               (SELECT mm.user_id
                  FROM meal_members mm
                  JOIN users mu ON mu.id = mm.user_id AND mu.is_mock = 1
@@ -300,6 +401,8 @@ function scanMealChatTriggers({ h, enqueue }: MealScanDeps): void {
     )
     .all() as DbRow[];
   for (const row of rows) {
+    // The demo scan owns the lunch meal in demo mode; never double-reply.
+    if (demo && textOf(row, 'title') === DEMO_MEAL_TITLE) continue;
     const personaId = textOf(row, 'persona_id');
     if (personaId === '') continue;
     const mealId = textOf(row, 'meal_id');
@@ -424,7 +527,10 @@ export async function executeMealJob(payload: MealReactPayload, deps: MealExecDe
   const state = textOf(meal, 'state');
   if (state !== 'choosing' && state !== 'decided') return;
   const body =
-    MEAL_CHAT_REPLIES[hashString(payload.key) % MEAL_CHAT_REPLIES.length] ?? MEAL_CHAT_REPLIES[0]!;
+    payload.prompt !== undefined && isDemoScenario()
+      ? demoMealChatReply(payload.prompt, payload.key)
+      : (MEAL_CHAT_REPLIES[hashString(payload.key) % MEAL_CHAT_REPLIES.length] ??
+        MEAL_CHAT_REPLIES[0]!);
   try {
     await caller.conversations.send({
       conversationId: payload.conversationId,

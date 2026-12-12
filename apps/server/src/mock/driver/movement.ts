@@ -25,6 +25,48 @@ export interface PlacePoint extends Point {
   id: string;
 }
 
+/**
+ * The stage-demo featured ghost (`害羞的蛋餅`): on a `DEMO_SCENARIO=on`
+ * deployment she stays pinned ~45 m from 校門口 with a ramen intent, day
+ * and night, so late-night rehearsals match daytime ones. The driver passes
+ * her user id as `featuredUserId` to the helpers below.
+ */
+export const STAGE_DEMO_EGG_GHOST_POINT: Point = { lat: 24.95755, lng: 121.2407 };
+/** The featured ghost's intent food on a stage-demo deployment. */
+export const STAGE_DEMO_EGG_INTENT_FOOD_KEY = 'ramen' as const;
+
+function stageDemoEnabled(demoScenario?: boolean): boolean {
+  return demoScenario ?? process.env.DEMO_SCENARIO === 'on';
+}
+
+/** True when this persona is the pinned stage-demo ghost right now. */
+export function isStageDemoPinnedGhost(
+  personaUserId: string,
+  featuredUserId: string | null | undefined,
+  demoScenario?: boolean,
+): boolean {
+  return (
+    stageDemoEnabled(demoScenario) &&
+    featuredUserId !== null &&
+    featuredUserId !== undefined &&
+    personaUserId === featuredUserId
+  );
+}
+
+/**
+ * The pinned position for the featured ghost, or null for everyone else.
+ * A non-null result bypasses the 07:00–23:00 walk window entirely.
+ */
+export function stageDemoGhostPosition(
+  personaUserId: string,
+  featuredUserId: string | null | undefined,
+  demoScenario?: boolean,
+): Point | null {
+  return isStageDemoPinnedGhost(personaUserId, featuredUserId, demoScenario)
+    ? STAGE_DEMO_EGG_GHOST_POINT
+    : null;
+}
+
 /** Farthest a single walking leg may go. */
 export const MOCK_WALK_MAX_M = 600;
 /** Closest the next place may be, so a walk is real movement. */
@@ -174,8 +216,27 @@ export function buildItinerary(options: {
   radiusM: number;
   seed: number;
   dayStart: number;
+  /**
+   * Stage-demo only: when set (and the scenario is enabled), the persona
+   * stays at this point for the whole Taipei day instead of walking.
+   */
+  pinnedPoint?: Point | null;
+  demoScenario?: boolean;
 }): Itinerary {
   const { persona, places, vertices, centre, radiusM, dayStart } = options;
+  if (options.pinnedPoint != null && stageDemoEnabled(options.demoScenario)) {
+    return {
+      dayStart,
+      segments: [
+        {
+          kind: 'pause',
+          start: dayStart,
+          end: dayStart + 24 * HOUR_MS,
+          point: options.pinnedPoint,
+        },
+      ],
+    };
+  }
   const dayIndex = Math.floor(dayStart / (24 * HOUR_MS));
   const rng = mulberry32(mixSeed(options.seed, hashString(persona.userId), dayIndex, 0x6974696e));
   const pace = paceOf(persona);
@@ -267,8 +328,12 @@ export function positionIn(itinerary: Itinerary, t: number): Point {
   return walkPoint(segment.path, segment.lengthM * fraction);
 }
 
-/** The window's start and end for the Taipei day containing `t`. */
-export function walkWindow(dayStart: number): { start: number; end: number } {
+/**
+ * The window's start and end for the Taipei day containing `t`. The pinned
+ * stage-demo ghost (`pinned`) is visible for the whole day instead.
+ */
+export function walkWindow(dayStart: number, pinned = false): { start: number; end: number } {
+  if (pinned) return { start: dayStart, end: dayStart + 24 * HOUR_MS };
   return {
     start: dayStart + MOCK_MOVE_START_HOUR * HOUR_MS,
     end: dayStart + MOCK_MOVE_END_HOUR * HOUR_MS,

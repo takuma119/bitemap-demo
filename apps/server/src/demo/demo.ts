@@ -19,6 +19,8 @@ import { asc, eq } from 'drizzle-orm';
 import type { DbHandle } from '../db';
 import { profiles, towns, townSpots } from '../db/schema';
 import type { PresenceStore } from '../presence/store';
+import { resetStageDemoScenario } from '../seed/stage-demo';
+import { demoScenarioEnabled } from './dwell';
 
 interface SpotRow {
   id: string;
@@ -117,7 +119,12 @@ function requireMockWorld(mockWorld: boolean | undefined): void {
 }
 
 /** The settings screen's view of 示範位置 and 計時加快. */
-export function demoState(h: DbHandle, userId: string, mockWorld: boolean | undefined): DemoState {
+export function demoState(
+  h: DbHandle,
+  userId: string,
+  mockWorld: boolean | undefined,
+  demoScenario?: boolean,
+): DemoState {
   const profile = readDemoProfile(h, userId);
   const point =
     profile.demoLat !== null && profile.demoLng !== null
@@ -126,6 +133,7 @@ export function demoState(h: DbHandle, userId: string, mockWorld: boolean | unde
   const spotName = profile.demoLocationOn && point !== null ? nearestSpotName(h, point) : null;
   return {
     available: mockWorld !== false,
+    scenarioAvailable: demoScenarioEnabled(demoScenario),
     on: profile.demoLocationOn,
     lat: profile.demoLat,
     lng: profile.demoLng,
@@ -176,6 +184,7 @@ export function setDemoLocation(
   now: number,
   mockWorld: boolean | undefined,
   input: DemoSetLocationInput,
+  demoScenario?: boolean,
 ): DemoState {
   requireMockWorld(mockWorld);
 
@@ -187,7 +196,7 @@ export function setDemoLocation(
       .run().changes;
     if (changed === 0) return profileNotFound();
     presence.clearSpoofBaseline(userId);
-    return demoState(h, userId, mockWorld);
+    return demoState(h, userId, mockWorld, demoScenario);
   }
 
   const point = resolvePoint(h, input);
@@ -198,7 +207,7 @@ export function setDemoLocation(
     .run().changes;
   if (changed === 0) return profileNotFound();
   presence.setSpoofBaseline(userId, { lat: point.lat, lng: point.lng, at: now });
-  return demoState(h, userId, mockWorld);
+  return demoState(h, userId, mockWorld, demoScenario);
 }
 
 /** Writes the demo clock speed and returns it. */
@@ -272,4 +281,22 @@ export function acceptSpoofedFix(
     .set({ demoLat: point.lat, demoLng: point.lng })
     .where(eq(profiles.userId, userId))
     .run();
+}
+
+/**
+ * The stage-demo 1-tap reset: staging only (`DEMO_SCENARIO=on`). Restores the
+ * pristine `stage-demo` scenario relative to `now`, clears the in-memory
+ * presence store and re-seeds the demo position and the featured ghost.
+ */
+export function resetDemoScenario(
+  h: DbHandle,
+  presence: PresenceStore,
+  now: number,
+  demoScenario?: boolean,
+): { ok: true; scenarioAvailable: true } {
+  if (!demoScenarioEnabled(demoScenario)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'demo-scenario-off' });
+  }
+  resetStageDemoScenario(h, presence, now);
+  return { ok: true, scenarioAvailable: true };
 }

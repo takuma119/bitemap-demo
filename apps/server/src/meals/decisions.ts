@@ -41,6 +41,38 @@ import { MealFanout } from './fanout';
 import { nodeHmacSha256 } from './hmac';
 import { fanoutSystemLine, insertSystemLine, memberRules } from './membership';
 
+/** Demo scenario switch (`DEMO_SCENARIO=on`); overridable for tests. */
+export function isDemoScenario(override?: boolean): boolean {
+  return override ?? process.env.DEMO_SCENARIO === 'on';
+}
+
+/** The seeded meal whose demo roulette winner is pinned. */
+export const DEMO_MEAL_TITLE = '午餐四人組';
+/** The place pinned as the demo roulette winner. */
+export const DEMO_WINNER_PLACE = '拉麵職人';
+
+/**
+ * B3: in the demo scenario, a roulette tie on the seeded lunch meal that
+ * includes 拉麵職人 always lands on 拉麵職人. Only the winning index is
+ * pinned; the tied set, timestamps and spin start stay exactly as `decide`
+ * produced them, so the full clock-synced roulette strip still plays.
+ */
+export function pinDemoRouletteWinner(
+  decision: Decision,
+  mealTitle: string,
+  placeNameOf: (placeId: string) => string | null,
+  demo: boolean = isDemoScenario(),
+): Decision {
+  if (!demo || mealTitle !== DEMO_MEAL_TITLE || decision.kind !== 'roulette') return decision;
+  const winnerIndex = decision.tied.findIndex(
+    (placeId) => placeNameOf(placeId) === DEMO_WINNER_PLACE,
+  );
+  if (winnerIndex < 0) return decision;
+  const placeId = decision.tied[winnerIndex];
+  if (placeId === undefined) return decision;
+  return { ...decision, placeId, winnerIndex };
+}
+
 /** The wire shape of a stored decision (§8.9). */
 export function decisionView(stored: StoredDecision): MealDecision {
   return {
@@ -183,7 +215,7 @@ export function runDecision(
   const candidates = candidateInputs(rt, meal);
   if (candidates.length === 0) return null;
   const now = Math.trunc(rt.clock.now());
-  const decision: Decision = decide(
+  const rawDecision: Decision = decide(
     {
       members: joinedDecisionMembers(rt, meal.id),
       candidates,
@@ -195,6 +227,9 @@ export function runDecision(
       secret: rt.keys.roulette.toString('hex'),
     },
     nodeHmacSha256,
+  );
+  const decision = pinDemoRouletteWinner(rawDecision, meal.title, (placeId) =>
+    placeName(rt, placeId),
   );
 
   if (decision.kind === 'redeal') {

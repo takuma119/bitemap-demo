@@ -39,7 +39,10 @@ import {
   type Rig,
 } from './social-rig.fixture';
 
-afterEach(closeRigs);
+afterEach(async () => {
+  delete process.env.DEMO_SCENARIO;
+  await closeRigs();
+});
 
 function sendRequest(
   rig: Rig,
@@ -519,5 +522,89 @@ describe('§6 示範資料', () => {
       .prepare('UPDATE profiles SET mock_visible = 1 WHERE user_id = ?')
       .run(recipient.id);
     expect((await fetchInbox(rig, recipient.cookie)).items).toHaveLength(1);
+  });
+});
+
+describe('§6 accept notification banner (B5)', () => {
+  async function acceptFlow(accepterName: string): Promise<{
+    rig: Rig;
+    sender: string;
+    conversationId: string;
+    spy: ReturnType<typeof spyPublishes>;
+  }> {
+    const { rig, sender, cookie: cookieSender } = await senderRig();
+    const recipient = await ghostSubject(rig, { displayName: accepterName });
+    expect((await enterFix(rig, recipient.cookie, GATE)).statusCode).toBe(200);
+    rig.clock.advance(11 * 60_000);
+    expect(
+      readData<{ ok: true }>(
+        await sendRequest(rig, cookieSender, ghostIdOf(rig, recipient.id), '要不要一起吃拉麵'),
+      ),
+    ).toEqual({ ok: true });
+    const inbox = await fetchInbox(rig, recipient.cookie);
+    const request = inbox.items[0];
+    if (request === undefined) throw new Error('request missing from inbox');
+    const spy = spyPublishes();
+    const accepted = readData<{ conversationId: string }>(
+      await acceptRequest(rig, recipient.cookie, request.id),
+    );
+    return { rig, sender, conversationId: accepted.conversationId, spy };
+  }
+
+  function onlyAcceptNotification(
+    spy: ReturnType<typeof spyPublishes>,
+    sender: string,
+  ): { title: string; body: string; href?: string; kind: string } {
+    const events = eventsOfType(spy, sender, 'notification');
+    expect(events).toHaveLength(1);
+    const notification = events[0]?.notification;
+    if (notification === undefined) throw new Error('notification missing');
+    return notification;
+  }
+
+  it('notifies the requester with the accepter name and a DM deep link', async () => {
+    const { rig, sender, conversationId, spy } = await acceptFlow('收件人');
+    try {
+      const notification = onlyAcceptNotification(spy, sender);
+      expect(notification.title).toBe('收件人 接受了你的打招呼！');
+      expect(notification.body).toBe('你們已經是好友了，去打個招呼吧！');
+      expect(notification.href).toBe(`/dm?id=${conversationId}`);
+      expect(notification.kind).toBe('message.dm');
+      const row = rig.h.sqlite
+        .prepare(
+          'SELECT title, body FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 1',
+        )
+        .get(sender) as { title: string; body: string } | undefined;
+      expect(row).toEqual({
+        title: '收件人 接受了你的打招呼！',
+        body: '你們已經是好友了，去打個招呼吧！',
+      });
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('previews the demo ramen reply when 害羞的蛋餅 accepts in demo mode', async () => {
+    process.env.DEMO_SCENARIO = 'on';
+    const { sender, conversationId, spy } = await acceptFlow('害羞的蛋餅');
+    try {
+      const notification = onlyAcceptNotification(spy, sender);
+      expect(notification.title).toBe('害羞的蛋餅 接受了你的打招呼！');
+      expect(notification.body).toBe('好呀！我也想吃拉麵～校門口見！');
+      expect(notification.href).toBe(`/dm?id=${conversationId}`);
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('keeps the generic body for 害羞的蛋餅 when demo mode is off', async () => {
+    const { sender, spy } = await acceptFlow('害羞的蛋餅');
+    try {
+      const notification = onlyAcceptNotification(spy, sender);
+      expect(notification.title).toBe('害羞的蛋餅 接受了你的打招呼！');
+      expect(notification.body).toBe('你們已經是好友了，去打個招呼吧！');
+    } finally {
+      spy.restore();
+    }
   });
 });
