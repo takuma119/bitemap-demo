@@ -1,0 +1,511 @@
+/* G1 — 暖紙報刊感 (editorial warm parchment) for /meal.
+   Self-contained: only classes prefixed bm-ml- are styled here. */
+
+/* 1. Page shell ------------------------------------------------------- */
+
+.bm-ml-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  height: 100%;
+  background: var(--c-bg);
+  color: var(--c-ink);
+}
+
+.bm-ml-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(var(--st-h, 12px) + 6px) 16px 6px;
+  flex: none;
+}
+
+.bm-ml-nav .rb {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--c-line-2, #d2c6b3);
+  background: transparent;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+
+.bm-ml-sc {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overscroll-behavior: contain;
+}
+
+.bm-ml-sc > * {
+  flex-shrink: 0;
+}
+
+/* 2. Open editorial hero ---------------------------------------------- */
+
+.bm-ml-hero {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.bm-ml-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 4px;
+  color: var(--c-ink-2);
+}
+
+.bm-ml-status.is-choosing {
+  color: var(--c-coral);
+}
+
+.bm-ml-status.is-decided {
+  color: var(--c-leaf);
+}
+
+.bm-ml-status.is-done {
+  color: #b78212;
+}
+
+.bm-ml-status.is-ended {
+  color: var(--c-ink-2);
+}
+
+.bm-ml-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.bm-ml-title {
+  margin: 0;
+  font-family: var(--f-disp, inherit);
+  font-size: 30px;
+  font-weight: 850;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  color: var(--c-ink);
+}
+
+.bm-ml-title.is-editable {
+  cursor: pointer;
+}
+
+.bm-ml-when {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 14.5px;
+  color: var(--c-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3. Inline member strip + outlined action pills ----------------------- */
+
+.bm-ml-roster-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.bm-ml-avatars {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bm-ml-avatars::-webkit-scrollbar {
+  display: none;
+}
+
+.bm-ml-av-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.bm-ml-av-ring {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c-inset);
+  border: 1.5px solid var(--c-line);
+  overflow: hidden;
+}
+
+.bm-ml-av-ring.is-me {
+  border-color: var(--c-coral);
+  background: var(--c-coral-soft);
+}
+
+.bm-ml-av-name {
+  max-width: 48px;
+  font-size: 11.5px;
+  color: var(--c-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-ml-roster-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 4px;
+}
+
+.bm-ml-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--c-line-2, #d2c6b3);
+  background: transparent;
+  color: var(--c-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 4. Candidate voting card -------------------------------------------- */
+
+.bm-ml-board {
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(21, 43, 50, 0.04);
+}
+
+.bm-ml-board-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.bm-ml-board-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--c-ink);
+}
+
+.bm-ml-filter-btn {
+  padding: 4px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bm-ml-filter-btn[aria-pressed='true'] {
+  color: var(--c-coral);
+  font-weight: 700;
+}
+
+.bm-ml-tie {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  color: #8c5d12;
+  background: rgba(242, 193, 78, 0.16);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.bm-ml-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.bm-ml-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--c-line);
+  overflow: hidden;
+}
+
+.bm-ml-row:last-child {
+  border-bottom: none;
+}
+
+.bm-ml-row-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: width 0.25s ease;
+}
+
+.bm-ml-row.is-leader .bm-ml-row-fill {
+  background: rgba(242, 193, 78, 0.28);
+}
+
+.bm-ml-row.is-voted .bm-ml-row-fill {
+  background: rgba(21, 43, 50, 0.055);
+}
+
+.bm-ml-row > :not(.bm-ml-row-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.bm-ml-row-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bm-ml-row-name {
+  font-size: 15.5px;
+  font-weight: 750;
+  color: var(--c-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-ml-row-sub {
+  font-size: 12.5px;
+  color: var(--c-ink-2);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-ml-vote-btn {
+  flex: none;
+  min-width: 72px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--c-line-2, #d2c6b3);
+  background: var(--c-card);
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bm-ml-vote-btn.is-mine {
+  border-color: var(--c-leaf);
+  background: var(--c-leaf);
+  color: #ffffff;
+}
+
+.bm-ml-vote-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.bm-ml-board-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--c-line);
+}
+
+.bm-ml-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 46px;
+  border: none;
+  background: transparent;
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bm-ml-foot-btn + .bm-ml-foot-btn {
+  border-left: 1px solid var(--c-line);
+}
+
+/* 5. Decided place card ------------------------------------------------ */
+
+.bm-ml-decided {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.bm-ml-decided-eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--c-leaf);
+}
+
+.bm-ml-decided-name {
+  font-size: 20px;
+  font-weight: 850;
+  color: var(--c-ink);
+}
+
+.bm-ml-decided-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 6. Single-row chat preview bar -------------------------------------- */
+
+.bm-ml-chat-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  background: var(--c-card);
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 6px rgba(21, 43, 50, 0.03);
+}
+
+.bm-ml-chat-av {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c-inset);
+  border: 1px solid var(--c-line);
+  overflow: hidden;
+}
+
+.bm-ml-chat-label {
+  flex: none;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--c-ink);
+}
+
+.bm-ml-chat-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--c-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-ml-chat-badge {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c-coral);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 750;
+}
+
+.bm-ml-chat-chev {
+  flex: none;
+  color: var(--c-ink-3);
+}
+
+/* 7. Sticky bottom footer --------------------------------------------- */
+
+.bm-ml-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-line);
+}
+
+.bm-ml-cta {
+  width: 100%;
+  height: 50px;
+  border: none;
+  border-radius: 999px;
+  background: var(--c-coral);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(201, 69, 45, 0.22);
+}
+
+.bm-ml-cta:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+}
+
+.bm-ml-cta-cap {
+  margin: 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--c-ink-2);
+}
+
+/* Dark theme ---------------------------------------------------------- */
+
+:root.dark .bm-ml-status.is-done {
+  color: var(--c-butter);
+}
+
+:root.dark .bm-ml-row.is-leader .bm-ml-row-fill {
+  background: rgba(245, 205, 98, 0.16);
+}
+
+:root.dark .bm-ml-row.is-voted .bm-ml-row-fill {
+  background: rgba(236, 240, 237, 0.06);
+}
+
+:root.dark .bm-ml-tie {
+  color: var(--c-butter);
+  background: rgba(245, 205, 98, 0.12);
+}

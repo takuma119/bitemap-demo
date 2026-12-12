@@ -326,16 +326,6 @@ function MealVoucherCard(props: MealVoucherCardProps) {
     requested = false,
     onOpen,
   } = props;
-  const ctaLabel =
-    variant === 'host'
-      ? '管理飯局'
-      : variant === 'joined'
-        ? '進入飯局'
-        : variant === 'public'
-          ? requested
-            ? '已申請'
-            : '領券入座'
-          : '查看飯局';
   const ctaClass = variant === 'public' && requested ? 'bm-voucher-cta is-muted' : 'bm-voucher-cta';
   return (
     <button type="button" className={`bm-voucher is-${variant}`} onClick={onOpen}>
@@ -415,7 +405,22 @@ function MealVoucherCard(props: MealVoucherCardProps) {
         ) : (
           <span className="bm-voucher-history-status">{stampState}</span>
         )}
-        <span className={ctaClass}>{ctaLabel}</span>
+        <span className={ctaClass}>
+          進入
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3.5 7h7M7.5 3.5L11 7l-3.5 3.5" />
+          </svg>
+        </span>
       </span>
     </button>
   );

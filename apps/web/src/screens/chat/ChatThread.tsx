@@ -62,10 +62,72 @@ export interface ChatThreadProps {
   systemLeaf?: (message: ChatMessage) => boolean;
   /** Draws the sky location button; `null` hides it (a LINE guest). */
   onLocation?: (() => void) | null;
+  /**
+   * `'meal'` reads the transcript as the meal room's bubbles (avatar beside
+   * the sender's name, tomato-coral outgoing bubbles, no 你 label). The
+   * default keeps v5's 私訊 rows untouched.
+   */
+  variant?: 'default' | 'meal';
   aboveComposer?: ReactNode;
   scrollerClassName?: string;
   children?: ReactNode;
   ref?: Ref<ChatThreadHandle>;
+}
+
+/** The meal room's bubble row: avatar beside the name, no 你 label on my side. */
+function MealMessageRow({
+  message,
+  sender,
+  mine,
+  optimistic,
+  failed,
+  onRetry,
+}: {
+  message: ChatMessage;
+  sender: ChatSender;
+  mine: boolean;
+  optimistic: boolean;
+  failed: boolean;
+  onRetry: (message: ChatMessage) => void;
+}): ReactNode {
+  const bubble = <span className={optimistic ? 'bb bm-msg-pending' : 'bb'}>{message.body}</span>;
+  const retry =
+    optimistic && failed ? (
+      <button type="button" className="link bm-msg-retry" onClick={() => onRetry(message)}>
+        重試
+      </button>
+    ) : null;
+  if (mine) {
+    // The meal room drops the redundant 你 label; `.n` stays in the DOM (screen
+    // readers, and the e2e contract) but is visually hidden.
+    return (
+      <div className="msg me bm-mc-msg">
+        <span className="n bm-mc-sr">你</span>
+        {bubble}
+        {retry}
+      </div>
+    );
+  }
+  return (
+    <div className="msg bm-mc-msg">
+      {sender.look === null ? null : (
+        <div className="bm-mc-av">
+          <Creature
+            species={sender.look.species}
+            colour={sender.look.colour}
+            hat={sender.look.hat}
+            acc={sender.look.acc}
+            size={28}
+          />
+        </div>
+      )}
+      <div className="bm-mc-col">
+        <span className="n">{sender.name}</span>
+        {bubble}
+        {retry}
+      </div>
+    </div>
+  );
 }
 
 function MessageRow({
@@ -74,6 +136,7 @@ function MessageRow({
   mine,
   leaf,
   failed,
+  variant,
   onRetry,
 }: {
   message: ChatMessage;
@@ -81,6 +144,7 @@ function MessageRow({
   mine: boolean;
   leaf: boolean;
   failed: boolean;
+  variant: 'default' | 'meal';
   onRetry: (message: ChatMessage) => void;
 }) {
   if (message.kind === 'system') {
@@ -92,6 +156,18 @@ function MessageRow({
     );
   }
   const optimistic = message.clientId !== null && message.id === message.clientId;
+  if (variant === 'meal') {
+    return (
+      <MealMessageRow
+        message={message}
+        sender={sender}
+        mine={mine}
+        optimistic={optimistic}
+        failed={failed}
+        onRetry={onRetry}
+      />
+    );
+  }
   return (
     <div className={mine ? 'msg me' : 'msg'}>
       <span className="n">
@@ -136,6 +212,7 @@ export function ChatThread({
   isMine,
   systemLeaf,
   onLocation = null,
+  variant = 'default',
   aboveComposer,
   scrollerClassName,
   children,
@@ -346,6 +423,7 @@ export function ChatThread({
         sender={senderOf(message)}
         mine={mineOf(message)}
         leaf={systemLeaf?.(message) ?? false}
+        variant={variant}
         failed={message.clientId !== null && failed.has(message.clientId)}
         onRetry={(failedMessage) => {
           if (failedMessage.clientId === null) return;

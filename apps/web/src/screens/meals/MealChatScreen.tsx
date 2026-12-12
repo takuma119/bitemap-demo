@@ -2,7 +2,13 @@
  * 飯局聊天 (`screens.md` §3): the plan band, ETA chips, the realtime transcript
  * shared with 私訊, the quick replies (我到了 claims an arrival through §11.2)
  * and the location button into `precise?meal=…`.
+ *
+ * Layout: the approved 「Airy Floating Meal Pill」 (Option 3) — a frameless
+ * header with a stacked title, a floating collapsible meal card whose compact
+ * row carries one live arrival line, and the transcript read as bubbles with
+ * the avatar beside the name (the meal variant of `ChatThread`).
  */
+import { etaChip, type MealMemberView, type MealView } from '@bitemap/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -12,7 +18,7 @@ import { useBack } from '../../app/useBack';
 import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { useViewer } from '../../lib/useViewer';
 import { isParity } from '../onboarding/parity';
-import { Button, Icon, Page, Scrim, Skeleton, Tag, Tile } from '../../ui';
+import { Button, Icon, Page, Scrim, Skeleton, Tile } from '../../ui';
 import { ChatThread, type ChatSenderLook, type ChatThreadHandle } from '../chat/ChatThread';
 import { arrivalAction } from './arrival-flow';
 import { meetClock, meetDayLabel, useNow, useToast } from './meal-shared';
@@ -21,6 +27,48 @@ import { useMeal, useMealIdParam } from './useMeal';
 
 /** Quick replies that simply post their own text (§3). */
 const QUICK_REPLIES = ['等我 5 分', '幫我點', '好啊', '在門口'] as const;
+
+/** How many member fragments fit the card's single arrival line. */
+const STATUS_FRAGMENTS = 2;
+
+/** Arrived first, then a small ETA, then 「路上」 — the most useful news first. */
+const STATUS_RANK = { arrived: 0, minutes: 1, onTheWay: 2 } as const;
+
+type StatusKind = keyof typeof STATUS_RANK;
+
+interface StatusFragment {
+  ref: string;
+  kind: StatusKind;
+  label: string;
+}
+
+/** The one-line arrival summary: 「{name} 已到 ✓ · {name} {n} 分」 (§11.1). */
+function statusFragments(members: readonly MealMemberView[], now: number): StatusFragment[] {
+  const fragments: StatusFragment[] = [];
+  for (const member of members) {
+    const chip = etaChip(member, now);
+    if (chip.kind === 'none') continue;
+    const label =
+      chip.kind === 'arrived'
+        ? `${member.name} 已到 ✓`
+        : chip.kind === 'minutes'
+          ? `${member.name} ${chip.minutes} 分`
+          : `${member.name} 路上`;
+    fragments.push({ ref: member.ref, kind: chip.kind, label });
+  }
+  return fragments
+    .sort((left, right) => STATUS_RANK[left.kind] - STATUS_RANK[right.kind])
+    .slice(0, STATUS_FRAGMENTS);
+}
+
+/** 「選擇餐廳中」 / 「進行中」 / 「已結束」 under the header title. */
+function stateLabelOf(meal: MealView): string {
+  if (meal.state === 'choosing') return '選擇餐廳中';
+  if (meal.state === 'done' || meal.state === 'cancelled' || meal.state === 'expired') {
+    return '已結束';
+  }
+  return '進行中';
+}
 
 function lookOf(member: ChatSenderLook): ChatSenderLook {
   return { species: member.species, colour: member.colour, hat: member.hat, acc: member.acc };
@@ -40,6 +88,7 @@ export function MealChatScreen(): ReactNode {
   const threadRef = useRef<ChatThreadHandle | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [claiming, setClaiming] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
 
   const claim = useMutation(trpc.meals.claimArrival.mutationOptions());
 
@@ -74,6 +123,9 @@ export function MealChatScreen(): ReactNode {
   const meMember = meal.members.find((member) => member.me);
   const myLook = meMember === undefined ? null : lookOf(meMember);
   const isGuest = meal.me.isGuest;
+  const title =
+    meal.title.trim() === '' ? (place === null ? '飯局聊天' : `一起吃 ${place.name}`) : meal.title;
+  const fragments = statusFragments(meal.members, now);
 
   const mineOf = (message: { mine: boolean; senderKey: string | null }): boolean =>
     message.mine || message.senderKey === meal.me.ref;
@@ -135,46 +187,76 @@ export function MealChatScreen(): ReactNode {
   const dayLabel = place === null ? null : meetDayLabel(meal.meetAt, now);
 
   return (
-    <div className="pg">
-      <header className="hd">
-        <button type="button" className="rb" data-back aria-label="返回" onClick={back}>
+    <div className="pg bm-mc-page">
+      <header className="hd bm-mc-hd">
+        <button type="button" className="rb bm-mc-rb" data-back aria-label="返回" onClick={back}>
           <Icon name="back" />
         </button>
-        <div className="hd-t">{place === null ? meal.title : `一起吃 ${place.name}`}</div>
-        <button className="rb" aria-label="更多" onClick={openMenu}>
+        <div className="bm-mc-hd-center">
+          <h1 className="bm-mc-title">{title}</h1>
+          <span className="bm-mc-sub">
+            {meal.members.length} 人群組 · {stateLabelOf(meal)}
+          </span>
+        </div>
+        <button type="button" className="rb bm-mc-rb" aria-label="更多" onClick={openMenu}>
           <Icon name="dots" />
         </button>
       </header>
       {place === null ? null : (
-        <div className="plan">
-          <div className="plan-r1">
-            <Tile cuisine={place.category} size="m" iconSize={28} />
-            <h2 className="big-t">{place.name}</h2>
-            <Tag variant="solid-leaf">
-              <Icon name="check" className="ic-s" />
-              已決定
-            </Tag>
+        <section className="plan bm-mc-card">
+          <div className="bm-mc-card-main">
+            <Tile cuisine={place.category} size="m" iconSize={30} />
+            <div className="bm-mc-card-info">
+              <h2 className="bm-mc-place">{place.name}</h2>
+              <div className="bm-mc-meta">
+                {dayLabel} {meetClock(meal.meetAt)} · {meal.members.length} 人 · 步行{' '}
+                {place.walkMinFromMeet} 分
+              </div>
+              <div className="bm-mc-status">
+                <span className="bm-mc-dot" aria-hidden="true" />
+                {fragments.length === 0 ? (
+                  <span>{meal.members.length} 位成員準備中</span>
+                ) : (
+                  <span className="chips bm-mc-status-chips">
+                    {fragments.map((fragment) => (
+                      <span key={fragment.ref} className="eta" data-eta-kind={fragment.kind}>
+                        {fragment.label}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="bm-mc-card-actions">
+              <button
+                type="button"
+                className="bm-mc-nav"
+                onClick={() => void navigate(`/map-nav?meal=${encodeURIComponent(meal.id)}`)}
+              >
+                導航
+              </button>
+              <button
+                type="button"
+                className="bm-mc-toggle"
+                aria-expanded={detailsExpanded}
+                aria-label={detailsExpanded ? '收合成員動態' : '展開成員動態'}
+                onClick={() => setDetailsExpanded((expanded) => !expanded)}
+              >
+                <Icon name="chev" className="ic-s bm-mc-chev" />
+              </button>
+            </div>
           </div>
-          <div className="plan-r2">
-            <span>
-              {dayLabel} {meetClock(meal.meetAt)} · {meal.members.length} 人 · 步行{' '}
-              {place.walkMinFromMeet} 分
-            </span>
-            <Button
-              variant="ink"
-              sm
-              onClick={() => void navigate(`/map-nav?meal=${encodeURIComponent(meal.id)}`)}
-            >
-              <Icon name="turn" className="ic-s" />
-              導航
-            </Button>
-          </div>
-          <EtaChips members={meal.members} now={now} className="bm-plan-chips" />
-        </div>
+          {detailsExpanded ? (
+            <div className="bm-mc-card-drawer">
+              <EtaChips members={meal.members} now={now} className="bm-plan-chips" />
+            </div>
+          ) : null}
+        </section>
       )}
       <ChatThread
         ref={threadRef}
         conversationId={meal.conversationId}
+        variant="meal"
         mySenderKey={meal.me.ref}
         isMine={mineOf}
         senderOf={(message) => {
@@ -192,13 +274,11 @@ export function MealChatScreen(): ReactNode {
             {meal.state === 'choosing' ? null : (
               <button
                 type="button"
-                className="chip sm"
+                className="chip sm bm-mc-arrive-chip"
                 disabled={claiming}
                 onClick={() => void claimArrival(!isGuest)}
               >
-                <span style={{ color: 'var(--c-leaf)', display: 'inline-flex' }}>
-                  <Icon name="check" className="ic-s" />
-                </span>
+                <Icon name="check" className="ic-s" />
                 我到了
               </button>
             )}

@@ -8129,6 +8129,313 @@
   background: var(--c-card);
 }
 
+/* 飯局聊天, approved Option 3 「Airy Floating Meal Pill」: a frameless stacked
+   header, one floating meal card with a compact live arrival line and a
+   collapsible member drawer, and the transcript as avatar-side bubbles with
+   tomato-coral outgoing bubbles. Everything here is scoped to `.bm-mc-page`
+   (or `.bm-mc-*`) so 私訊 and the other chat surfaces keep v5's rows. */
+.bm-mc-hd {
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 8px;
+}
+.bm-mc-hd-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+.bm-mc-title {
+  margin: 0;
+  max-width: 100%;
+  font: 800 18px/1.2 var(--f-ui);
+  letter-spacing: 0.01em;
+  color: var(--c-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-mc-sub {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--c-ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-mc-rb {
+  border-color: transparent;
+  box-shadow: 0 2px 10px rgb(21 43 50 / 0.09);
+}
+/* the plan band becomes a floating card inset from both edges */
+.bm-mc-page .plan.bm-mc-card {
+  margin: 2px 14px 10px;
+  padding: 12px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--c-card);
+  box-shadow: 0 6px 22px rgb(21 43 50 / 0.09);
+  gap: 0;
+}
+.bm-mc-card-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.bm-mc-page .bm-mc-card .tile.m {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+}
+.bm-mc-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bm-mc-place {
+  margin: 0;
+  font: 800 17px/1.25 var(--f-ui);
+  color: var(--c-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-mc-meta {
+  font-size: 12.5px;
+  color: var(--c-ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bm-mc-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--c-ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bm-mc-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-leaf);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-leaf) 16%, transparent);
+}
+.bm-mc-status .chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+/* the compact line reuses the eta chip markup (and its §11.1 copy) as text */
+.bm-mc-status .eta {
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--c-ink-2);
+  white-space: nowrap;
+}
+.bm-mc-status .eta + .eta::before {
+  content: '·';
+  color: var(--c-ink-3);
+}
+.bm-mc-card-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bm-mc-nav {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-coral);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgb(201 69 45 / 0.24);
+}
+.bm-mc-toggle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--c-inset);
+  color: var(--c-ink-2);
+}
+.bm-mc-toggle .bm-mc-chev {
+  transform: rotate(90deg);
+  transition: transform 0.18s ease;
+}
+.bm-mc-toggle[aria-expanded='true'] .bm-mc-chev {
+  transform: rotate(-90deg);
+}
+.bm-mc-card-drawer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-line);
+}
+/* the transcript reads as a messenger: avatar beside the name, then the bubble */
+.bm-mc-page .pg-sc.bm-meal-chat-sc {
+  padding: 8px 16px 6px;
+}
+.bm-mc-page .msg.bm-mc-msg {
+  max-width: 86%;
+}
+.bm-mc-page .msg.bm-mc-msg:not(.me) {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+}
+.bm-mc-av {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--c-inset);
+  border: 1px solid var(--c-line);
+}
+.bm-mc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.bm-mc-page .bm-mc-msg .n {
+  padding: 0 4px;
+}
+.bm-mc-page .bm-mc-msg .bb {
+  padding: 10px 15px;
+  border: 1px solid var(--c-line);
+  border-radius: 20px 20px 20px 6px;
+  background: var(--c-card);
+  box-shadow: 0 2px 6px rgb(21 43 50 / 0.04);
+}
+/* my side is BiteMap tomato-coral with white text, never dark ink */
+.bm-mc-page .bm-mc-msg.me .bb {
+  border: 0;
+  border-radius: 20px 20px 6px 20px;
+  background: var(--c-coral);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgb(201 69 45 / 0.22);
+}
+.bm-mc-page .bm-mc-msg .bb.bm-msg-pending {
+  opacity: 0.55;
+}
+.bm-mc-page .bm-mc-msg.me .bm-msg-retry {
+  align-self: flex-end;
+}
+/* the dropped 你 label stays in the DOM for assistive tech and the e2e contract */
+.bm-mc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* quick replies: leaf arrival chip + white elevated pills on the page surface */
+.bm-mc-page .sugg {
+  gap: 8px;
+  padding: 6px 14px 4px;
+  background: transparent;
+  border: 0;
+}
+.bm-mc-page .sugg .chip {
+  background: var(--c-card);
+  color: var(--c-ink);
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgb(21 43 50 / 0.05);
+}
+.bm-mc-page .sugg .bm-mc-arrive-chip {
+  gap: 4px;
+  background: var(--c-leaf-soft);
+  color: var(--c-leaf-text);
+  border: 1px solid color-mix(in srgb, var(--c-leaf) 22%, transparent);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgb(42 137 86 / 0.08);
+}
+/* the composer is one floating white pill dock, not a bar across the screen */
+.bm-mc-page .inputbar {
+  gap: 8px;
+  margin: 6px 14px calc(10px + var(--bm-sab, env(safe-area-inset-bottom, 0px)));
+  padding: 5px 6px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  background: var(--c-card);
+  box-shadow: 0 4px 16px rgb(21 43 50 / 0.08);
+}
+.bm-mc-page .inputbar .fld {
+  height: 38px;
+  padding: 0 4px;
+  border-radius: 19px;
+  background: transparent;
+  font-size: 15px;
+}
+.bm-mc-page .inputbar .ib {
+  width: 36px;
+  height: 36px;
+}
+.bm-mc-page .inputbar .ib .ic {
+  width: 18px;
+  height: 18px;
+}
+.bm-mc-page .inputbar .ib.loc {
+  background: var(--c-inset);
+  color: var(--c-coral);
+}
+.bm-mc-page .inputbar .ib.coral {
+  background: var(--c-coral);
+  color: #ffffff;
+}
+/* the floating pill replaces the 22 px footer band */
+.bm-mc-page .bm-chat-foot {
+  height: 0;
+  background: transparent;
+}
+:root.dark .bm-mc-page .bm-mc-msg.me .bb {
+  /* --c-coral is #ff7b5e in dark, too light for white text (2.4:1); the
+     approved design's deeper tomato keeps 4.9:1 with #ffffff */
+  background: #d95338;
+  color: #ffffff;
+}
+:root.dark .bm-mc-page .inputbar .ib.coral {
+  background: #d95338;
+  color: #ffffff;
+}
+:root.dark .bm-mc-page .bm-mc-nav {
+  background: #d95338;
+  color: #ffffff;
+}
+
 /* Chat home, Option 2 「飯局優先 · 卡片分層」: the meal-first head, the
    horizontally scrolling meal-card rail, the elevated white drawer with two
    underline tabs, and the thumb-zone 新對話 pill. Card tints cycle the warm
@@ -10002,35 +10309,38 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 12.5px;
+  gap: 4px;
+  padding: 4px 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
   white-space: nowrap;
 }
-.bm-voucher.is-host .bm-voucher-cta {
-  background: #ffffff;
-  color: #3d7050;
+.bm-voucher-cta svg {
+  flex: none;
 }
-.bm-voucher.is-joined .bm-voucher-cta {
-  background: #3d7050;
+.bm-voucher.is-host .bm-voucher-cta {
+  background: transparent;
   color: #ffffff;
 }
-.bm-voucher.is-public .bm-voucher-cta {
-  background: #f0f4ed;
+.bm-voucher.is-joined .bm-voucher-cta {
+  background: transparent;
   color: #3d7050;
-  border: 1px solid rgba(61, 112, 80, 0.22);
+}
+.bm-voucher.is-public .bm-voucher-cta {
+  background: transparent;
+  color: #3d7050;
 }
 .bm-voucher.is-public .bm-voucher-cta.is-muted {
-  background: #f2efe6;
+  background: transparent;
   color: #788477;
-  border-color: rgba(32, 55, 51, 0.1);
 }
 .bm-voucher.is-history .bm-voucher-cta {
-  background: #f2efe6;
+  background: transparent;
   color: #788477;
 }
 .bm-voucher-top {
@@ -10411,18 +10721,21 @@
   background: rgba(159, 211, 174, 0.08);
   color: var(--c-leaf-text, #9fd3ae);
 }
-:root.dark .bm-voucher.is-joined .bm-voucher-cta {
-  background: #3d7050;
+:root.dark .bm-voucher.is-host .bm-voucher-cta {
+  background: transparent;
   color: #ffffff;
 }
-:root.dark .bm-voucher.is-public .bm-voucher-cta {
-  background: var(--c-leaf-soft);
+:root.dark .bm-voucher.is-joined .bm-voucher-cta {
+  background: transparent;
   color: var(--c-leaf-text, #9fd3ae);
-  border-color: rgba(159, 211, 174, 0.3);
+}
+:root.dark .bm-voucher.is-public .bm-voucher-cta {
+  background: transparent;
+  color: var(--c-leaf-text, #9fd3ae);
 }
 :root.dark .bm-voucher.is-public .bm-voucher-cta.is-muted,
 :root.dark .bm-voucher.is-history .bm-voucher-cta {
-  background: var(--c-inset);
+  background: transparent;
   color: var(--c-ink-2);
 }
 :root.dark .bm-invite-voucher,
