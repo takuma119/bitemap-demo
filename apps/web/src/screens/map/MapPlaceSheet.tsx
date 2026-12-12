@@ -17,6 +17,7 @@ import { useTRPC } from '../../lib/trpc';
 import { cubicOut, prefersReducedMotion } from '../../map/cameras';
 import { useMapEngine } from '../../map/MapContext';
 import { isParity } from '../onboarding/parity';
+import amaBentoHeroUrl from '../../assets/place-hero-ama-bento.jpg';
 import placeHeroPlaceholderUrl from '../../assets/place-hero-placeholder.jpg';
 import { Chip, Creature, Icon, Skeleton } from '../../ui';
 import { confirmInApp } from '../../ui/confirmInApp';
@@ -47,6 +48,16 @@ export const DEFAULT_PLACE_SHEET_HEIGHT_PX = 680;
 export function computePlacePreviewY(sheetHeightPx: number): number {
   const h = sheetHeightPx > 200 ? sheetHeightPx : DEFAULT_PLACE_SHEET_HEIGHT_PX;
   return Math.round(h * 0.44);
+}
+
+/**
+ * Fallback hero when a place has no photos: bento shops (and 阿嬤便當) show
+ * their own bento photo instead of the generic ramen placeholder.
+ */
+function fallbackHeroFor(place: PlaceDetail): string {
+  return place.name === '阿嬤便當' || place.category === 'bento'
+    ? amaBentoHeroUrl
+    : placeHeroPlaceholderUrl;
 }
 
 /** `營業時間 · 今天確認`, the freshness caption under the quick facts. */
@@ -955,7 +966,7 @@ export function MapPlaceSheet({
               <div className="bm-pl2-hero-media">
                 <img
                   className="bm-pl2-hero-img bm-photo-img"
-                  src={placeHeroPlaceholderUrl}
+                  src={fallbackHeroFor(place)}
                   alt={place.name}
                   draggable={false}
                 />
