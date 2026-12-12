@@ -10,8 +10,8 @@ export type ReviewStatus = 'idle' | 'working' | 'ready' | 'changes_requested' | 
 
 export type ReviewMode = 'use' | 'edit' | 'add' | 'pin';
 
-/** Tabs of the right-hand review drawer (review notes, history, mockups). */
-export type DrawerTab = 'review' | 'history' | 'mockups';
+/** Tabs of the right-hand review drawer (review notes, history, gallery). */
+export type DrawerTab = 'review' | 'history' | 'gallery';
 
 export type PinCategory = 'change' | 'remove' | 'keep' | 'note';
 
@@ -251,6 +251,24 @@ export const IDLE_CONCEPTS_STATE: DesignConceptsState = {
   updatedAt: '',
 };
 
+/** One generated mockup/design image in the reviewer's reference gallery. */
+export interface GalleryItem {
+  /** Short monotonic referable ID, e.g. "G1", "G2", "G3". */
+  id: string;
+  /** Optional human-readable caption. */
+  caption: string;
+  /** Relative path under `.dev-review/gallery/` served via `/__dev-review/asset?path=...`. */
+  imagePath: string;
+  /** Optional route context (e.g. "/me") or null. */
+  route: string | null;
+  /** Source: 'agent' (CLI/chat) or 'concepts' (Design Concepts modal). */
+  source: 'agent' | 'concepts';
+  /** Optional agent name that published it. */
+  agent: string | null;
+  /** ISO timestamp. */
+  createdAt: string;
+}
+
 /** Response of `GET /__dev-review/state` and the SSE `state` event payload. */
 export interface ReviewBackendState {
   state: ReviewState;
@@ -261,6 +279,8 @@ export interface ReviewBackendState {
   capturing?: CapturingInfo | null;
   buildingPreview?: BuildingPreviewInfo | null;
   concepts?: DesignConceptsState;
+  /** Generated mockup/design images published to the reviewer gallery. */
+  gallery?: GalleryItem[];
 }
 
 /** Default state when the backend is unreachable (isolated shell, restart). */

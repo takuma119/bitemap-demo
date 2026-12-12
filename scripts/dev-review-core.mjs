@@ -5,7 +5,8 @@
  * `<repoRoot>/.dev-review/` (gitignored): `state.json` (current round
  * status), `rounds.json` (one `RoundRecord` per checkpoint commit),
  * `draft.json` (the reviewer's in-progress annotations saved by the
- * dev-phone UI), and `rounds/round-N/` per-round artifacts (screenshots,
+ * dev-phone UI), `gallery.json` (saved Gallery images, newest first),
+ * and `rounds/round-N/` per-round artifacts (screenshots,
  * `feedback.json` / `feedback.md`, `pr-summary.md`).
  *
  * Every git invocation goes through `execFileSync('git', args, ...)` with an
@@ -2439,6 +2440,16 @@ export function submitDesignConcepts(repoRoot, input = {}) {
     updatedAt: nowIso(),
   };
   writeConcepts(repoRoot, concepts);
+  // Auto-publish every written option into the Gallery.
+  for (const entry of options) {
+    addGalleryItem(repoRoot, {
+      imagePath: entry.imagePath,
+      caption: entry.title || '',
+      route: concepts.route || null,
+      source: 'concepts',
+      agent: concepts.agent,
+    });
+  }
   return { concepts };
 }
 
@@ -2528,6 +2539,22 @@ export function submitDesignConceptSlot(repoRoot, input = {}) {
   const relativePath = `.dev-review/concepts/iter-${iteration}/option-${index}${prepared.extension}`;
   const newOption = { index, title, description, imagePath: relativePath };
 
+  const agent =
+    typeof source.agent === 'string' && source.agent !== ''
+      ? source.agent
+      : (current.agent ?? null);
+
+  // Auto-publish only this newly written slot into the Gallery. Doing it
+  // here (before the completion branch) means finishing the set on slot 3
+  // never re-adds slots 1 and 2.
+  addGalleryItem(repoRoot, {
+    imagePath: relativePath,
+    caption: title || '',
+    route: current.route || null,
+    source: 'concepts',
+    agent,
+  });
+
   // Start from the current iteration's already-published slots so
   // previous-iteration options are never mixed into this iteration.
   let baseOptions = [];
@@ -2546,11 +2573,6 @@ export function submitDesignConceptSlot(repoRoot, input = {}) {
   const merged = [...baseOptions.filter((option) => option.index !== index), newOption].sort(
     (a, b) => a.index - b.index,
   );
-
-  const agent =
-    typeof source.agent === 'string' && source.agent !== ''
-      ? source.agent
-      : (current.agent ?? null);
 
   if (merged.length >= 3) {
     // All slots present: publish exactly like submitDesignConcepts.
@@ -2678,16 +2700,238 @@ export function resetDesignConcepts(repoRoot) {
   return { concepts };
 }
 
+/** Absolute path of the Gallery image directory for a repo root. */
+function galleryRoot(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'gallery');
+}
+
+/** Absolute path of `.dev-review/gallery.json` for a repo root. */
+function galleryFilePath(repoRoot) {
+  return path.join(getReviewDir(repoRoot), 'gallery.json');
+}
+
+/**
+ * Normalizes a Gallery route: a non-empty string gains a leading `/`
+ * when missing; anything else becomes `null`.
+ */
+function normalizeGalleryRoute(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+function normalizeGalleryAgent(value) {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function normalizeGalleryItem(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.trim() === '') return null;
+  if (typeof raw.imagePath !== 'string' || raw.imagePath.trim() === '') return null;
+  return {
+    id: raw.id.trim(),
+    caption:
+      typeof raw.caption === 'string'
+        ? raw.caption
+        : typeof raw.title === 'string'
+          ? raw.title
+          : '',
+    imagePath: raw.imagePath,
+    route: normalizeGalleryRoute(raw.route),
+    source: raw.source === 'concepts' ? 'concepts' : 'agent',
+    agent: normalizeGalleryAgent(raw.agent),
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt !== '' ? raw.createdAt : nowIso(),
+  };
+}
+
+function galleryItemNumber(id) {
+  const match = /^G(\d+)$/i.exec(typeof id === 'string' ? id.trim() : '');
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Reads `.dev-review/gallery.json` as `{ nextNumber, items }` normalized.
+ * A missing or unreadable file yields `{ nextNumber: 1, items: [] }`.
+ * `nextNumber` is monotonic: it only ever moves forward (reset to 1 by
+ * `clearGallery`), so deleted `G<n>` ids are never reused.
+ */
+function readGalleryData(repoRoot) {
+  const raw = readJsonFile(galleryFilePath(repoRoot), null);
+  if (!isPlainObject(raw)) return { nextNumber: 1, items: [] };
+  const items = Array.isArray(raw.items)
+    ? raw.items.map((entry) => normalizeGalleryItem(entry)).filter((entry) => entry !== null)
+    : [];
+  const parsedNext = toFiniteNumber(raw.nextNumber);
+  const nextNumber = parsedNext !== null && parsedNext >= 1 ? Math.trunc(parsedNext) : 1;
+  return { nextNumber, items };
+}
+
+/**
+ * Reads the saved Gallery items (newest first) from
+ * `.dev-review/gallery.json`. Returns `[]` when missing or unreadable.
+ */
+export function readGallery(repoRoot) {
+  return readGalleryData(repoRoot).items;
+}
+
+function writeGallery(repoRoot, data) {
+  writeJsonAtomic(galleryFilePath(repoRoot), {
+    nextNumber: data.nextNumber,
+    items: data.items,
+  });
+}
+
+/**
+ * Adds one image to the Gallery: validates and copies it into
+ * `.dev-review/gallery/G<n>-<timestamp>.<ext>`, assigns the next
+ * monotonic `G<n>` id, prepends the item, and persists it atomically.
+ * Returns `{ item, items }` with the items newest first.
+ */
+export function addGalleryItem(repoRoot, input = {}) {
+  const source = isPlainObject(input) ? input : {};
+  const imagePathRaw =
+    typeof source.imagePath === 'string' && source.imagePath !== ''
+      ? source.imagePath
+      : typeof source.filePath === 'string' && source.filePath !== ''
+        ? source.filePath
+        : typeof source.path === 'string' && source.path !== ''
+          ? source.path
+          : typeof source.image === 'string' && source.image !== ''
+            ? source.image
+            : null;
+  if (imagePathRaw === null) {
+    throw new Error(
+      'Gallery item requires an imagePath (path to a .png, .jpg, .jpeg or .webp image).',
+    );
+  }
+  const extension = path.extname(imagePathRaw).toLowerCase();
+  if (!CONCEPT_IMAGE_EXTENSIONS.has(extension)) {
+    throw new Error(
+      `Gallery item has unsupported extension "${extension || '(none)'}": only .png, .jpg, .jpeg and .webp images are allowed (${imagePathRaw}).`,
+    );
+  }
+  const normalizedRaw = imagePathRaw.replace(/\\/g, '/');
+  const sourceAbs = path.isAbsolute(imagePathRaw)
+    ? path.resolve(imagePathRaw)
+    : path.join(repoRoot, normalizedRaw);
+  if (!existsSync(sourceAbs) || !statSync(sourceAbs).isFile()) {
+    throw new Error(`Gallery item file not found: ${imagePathRaw}.`);
+  }
+
+  const caption =
+    typeof source.caption === 'string' && source.caption.trim() !== ''
+      ? source.caption.trim()
+      : typeof source.title === 'string'
+        ? source.title.trim()
+        : '';
+
+  const data = readGalleryData(repoRoot);
+  const maxExisting = data.items.reduce((max, item) => {
+    const num = galleryItemNumber(item.id);
+    return num !== null ? Math.max(max, num) : max;
+  }, 0);
+  const num = Math.max(data.nextNumber, maxExisting + 1, 1);
+
+  mkdirSync(galleryRoot(repoRoot), { recursive: true });
+  const fileName = `G${num}-${Date.now()}${extension}`;
+  const destAbs = path.join(galleryRoot(repoRoot), fileName);
+  if (path.resolve(sourceAbs) !== path.resolve(destAbs)) {
+    copyFileSync(sourceAbs, destAbs);
+  }
+
+  const item = {
+    id: `G${num}`,
+    caption,
+    imagePath: `.dev-review/gallery/${fileName}`,
+    route: normalizeGalleryRoute(source.route),
+    source: source.source === 'concepts' ? 'concepts' : 'agent',
+    agent: normalizeGalleryAgent(source.agent),
+    createdAt: nowIso(),
+  };
+  const items = [item, ...data.items];
+  writeGallery(repoRoot, { nextNumber: num + 1, items });
+  return { item, items };
+}
+
+/**
+ * Best-effort deletion of a Gallery image file. Only paths that resolve
+ * strictly inside `.dev-review/gallery/` are removed.
+ */
+function deleteGalleryImageFile(repoRoot, imagePath) {
+  if (typeof imagePath !== 'string' || imagePath.trim() === '') return;
+  try {
+    const galleryDir = path.resolve(galleryRoot(repoRoot));
+    const normalized = imagePath.replace(/\\/g, '/');
+    const candidate = path.isAbsolute(imagePath)
+      ? path.resolve(imagePath)
+      : path.join(repoRoot, ...normalized.split('/'));
+    const resolved = path.resolve(candidate);
+    const isWindows = process.platform === 'win32';
+    const normalizedDir = isWindows ? galleryDir.toLowerCase() : galleryDir;
+    const normalizedResolved = isWindows ? resolved.toLowerCase() : resolved;
+    if (
+      normalizedResolved === normalizedDir ||
+      !normalizedResolved.startsWith(normalizedDir + path.sep)
+    ) {
+      return;
+    }
+    rmSync(resolved, { force: true });
+  } catch {
+    // Best effort: a locked or already-gone file must not block removal.
+  }
+}
+
+/**
+ * Removes one Gallery item by id (case-insensitive), keeping
+ * `nextNumber` unchanged so ids are never reused, and deletes its
+ * image file best-effort. Returns `{ removed, items }`.
+ */
+export function removeGalleryItem(repoRoot, id) {
+  const target = String(id ?? '')
+    .trim()
+    .toLowerCase();
+  const data = readGalleryData(repoRoot);
+  if (target === '') return { removed: false, items: data.items };
+  const index = data.items.findIndex((item) => item.id.toLowerCase() === target);
+  if (index === -1) return { removed: false, items: data.items };
+  const [removedItem] = data.items.splice(index, 1);
+  deleteGalleryImageFile(repoRoot, removedItem.imagePath);
+  writeGallery(repoRoot, { nextNumber: data.nextNumber, items: data.items });
+  return { removed: true, items: data.items };
+}
+
+/**
+ * Clears the Gallery: resets `gallery.json` to
+ * `{ nextNumber: 1, items: [] }` and removes the files inside
+ * `.dev-review/gallery/` best-effort. Returns `{ items: [] }`.
+ */
+export function clearGallery(repoRoot) {
+  writeGallery(repoRoot, { nextNumber: 1, items: [] });
+  try {
+    const dir = galleryRoot(repoRoot);
+    for (const entry of readdirSync(dir)) {
+      rmSync(path.join(dir, entry), { recursive: true, force: true });
+    }
+  } catch {
+    // Best effort: a missing gallery dir simply means nothing to remove.
+  }
+  return { items: [] };
+}
+
 /**
  * Resolves a caller-supplied asset path strictly inside
- * `<repoRoot>/.dev-review/rounds/` or `<repoRoot>/.dev-review/concepts/`.
+ * `<repoRoot>/.dev-review/rounds/`, `<repoRoot>/.dev-review/concepts/`
+ * or `<repoRoot>/.dev-review/gallery/`.
  * Accepts repo-relative forms starting with `.dev-review/rounds/` or
  * `rounds/`, a bare subpath under `rounds/`, and forms starting with
- * `.dev-review/concepts/` or `concepts/` under `concepts/`. Rejects
+ * `.dev-review/concepts/` or `concepts/` under `concepts/` (likewise
+ * `.dev-review/gallery/` or `gallery/` under `gallery/`). Rejects
  * absolute paths, `..` traversal, disallowed extensions (rounds:
- * `.png`/`.json`/`.md`; concepts also allows `.jpg`/`.jpeg`/`.webp`),
- * and symlink escapes. Throws on any violation; returns the absolute
- * resolved path otherwise.
+ * `.png`/`.json`/`.md`; concepts also allows `.jpg`/`.jpeg`/`.webp`;
+ * gallery allows only `.png`/`.jpg`/`.jpeg`/`.webp`), and symlink
+ * escapes. Throws on any violation; returns the absolute resolved
+ * path otherwise.
  */
 export function resolveSafeAssetPath(repoRoot, relPath) {
   if (typeof relPath !== 'string' || relPath.trim() === '') {
@@ -2711,18 +2955,29 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
 
   let subSegments = segments;
   let isConcepts = false;
+  let isGallery = false;
   if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'concepts') {
     subSegments = segments.slice(2);
     isConcepts = true;
   } else if (segments[0] === 'concepts') {
     subSegments = segments.slice(1);
     isConcepts = true;
+  } else if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'gallery') {
+    subSegments = segments.slice(2);
+    isGallery = true;
+  } else if (segments[0] === 'gallery') {
+    subSegments = segments.slice(1);
+    isGallery = true;
   } else if (segments[0] === REVIEW_DIR_NAME && segments[1] === 'rounds') {
     subSegments = segments.slice(2);
   } else if (segments[0] === 'rounds') {
     subSegments = segments.slice(1);
   }
-  const rootLabel = isConcepts ? '.dev-review/concepts/' : '.dev-review/rounds/';
+  const rootLabel = isConcepts
+    ? '.dev-review/concepts/'
+    : isGallery
+      ? '.dev-review/gallery/'
+      : '.dev-review/rounds/';
   if (subSegments.length === 0) {
     throw new Error(
       `Unsafe review asset path: path must name a file under ${rootLabel} (${relPath}).`,
@@ -2730,16 +2985,23 @@ export function resolveSafeAssetPath(repoRoot, relPath) {
   }
   const fileName = subSegments[subSegments.length - 1];
   const extension = path.extname(fileName).toLowerCase();
-  const allowedExtensions = isConcepts ? CONCEPTS_ASSET_EXTENSIONS : ALLOWED_ASSET_EXTENSIONS;
+  const allowedExtensions = isConcepts
+    ? CONCEPTS_ASSET_EXTENSIONS
+    : isGallery
+      ? CONCEPT_IMAGE_EXTENSIONS
+      : ALLOWED_ASSET_EXTENSIONS;
   if (!allowedExtensions.has(extension)) {
-    throw new Error(
-      isConcepts
-        ? `Unsafe review asset path: only .png, .jpg, .jpeg, .webp, .json and .md assets can be served (${relPath}).`
-        : `Unsafe review asset path: only .png, .json and .md assets can be served (${relPath}).`,
-    );
+    const allowedLabel = isConcepts
+      ? 'only .png, .jpg, .jpeg, .webp, .json and .md assets can be served'
+      : isGallery
+        ? 'only .png, .jpg, .jpeg and .webp assets can be served'
+        : 'only .png, .json and .md assets can be served';
+    throw new Error(`Unsafe review asset path: ${allowedLabel} (${relPath}).`);
   }
 
-  const root = path.resolve(isConcepts ? conceptsRoot(repoRoot) : roundsRoot(repoRoot));
+  const root = path.resolve(
+    isConcepts ? conceptsRoot(repoRoot) : isGallery ? galleryRoot(repoRoot) : roundsRoot(repoRoot),
+  );
   const resolved = path.resolve(root, ...subSegments);
   const isWindows = process.platform === 'win32';
   const normalizeForCompare = (value) => (isWindows ? value.toLowerCase() : value);

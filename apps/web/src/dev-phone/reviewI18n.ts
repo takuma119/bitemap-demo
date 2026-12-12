@@ -172,34 +172,20 @@ export interface ReviewStrings {
   closeDrawer: string;
   tabReview: string;
   tabHistory: string;
-  tabMockups: string;
-  // Review drawer: mockup studio (engine selector, gallery, approvals)
-  mockupsNewRequest: string;
-  mockupsEngineLabel: string;
-  mockupsEngineBoth: string;
-  mockupsEngineNeonHigh: string;
-  mockupsEngineNanoBanana: string;
-  mockupsTargetLabel: string;
-  mockupsPromptLabel: string;
-  mockupsPromptPlaceholder: string;
-  mockupsGenerate: string;
-  mockupsGenerating: string;
-  mockupsProgress: (ready: number, total: number) => string;
-  mockupsCancel: string;
-  mockupsGalleryTitle: string;
-  mockupsIteration: (iteration: number) => string;
-  mockupsApprove: string;
-  mockupsPrefer: string;
-  mockupsPreferred: string;
-  mockupsReject: string;
-  mockupsRegenerate: string;
-  mockupsRegenerating: string;
-  mockupsFeedbackLabel: string;
-  mockupsFeedbackPlaceholder: string;
-  mockupsViewFull: string;
-  mockupsImageAlt: (index: number, title: string) => string;
-  mockupsEmpty: string;
-  mockupsLightboxLabel: (index: number) => string;
+  tabGallery: string;
+  // Review drawer: gallery (reference shelf of generated images)
+  galleryEmpty: string;
+  galleryEmptyForRoute: (route: string) => string;
+  galleryFilterAria: string;
+  galleryThisPage: string;
+  galleryAll: string;
+  galleryClearAll: string;
+  galleryRemove: string;
+  galleryPrev: string;
+  galleryNext: string;
+  galleryLightboxLabel: (id: string) => string;
+  galleryRemoveFailed: string;
+  galleryClearFailed: string;
   movesCount: (count: number) => string;
   removalsCount: (count: number) => string;
   addedShapesCount: (count: number) => string;
@@ -421,35 +407,20 @@ const EN_STRINGS: ReviewStrings = {
   closeDrawer: 'Close drawer',
   tabReview: 'Review',
   tabHistory: 'History',
-  tabMockups: 'Mockups',
-  mockupsNewRequest: 'New mockup request',
-  mockupsEngineLabel: 'Generator',
-  mockupsEngineBoth: 'Both (Neon High + Nano Banana)',
-  mockupsEngineNeonHigh: 'Gemini 4 Neon (High)',
-  mockupsEngineNanoBanana: 'Nano Banana',
-  mockupsTargetLabel: 'Target',
-  mockupsPromptLabel: 'What should the mockup show?',
-  mockupsPromptPlaceholder:
-    'Describe the UI change or redesign to mockup first, before any implementation…',
-  mockupsGenerate: 'Generate Mockups',
-  mockupsGenerating: 'Generating mockups…',
-  mockupsProgress: (ready, total) => `${ready}/${total} mockups arrived…`,
-  mockupsCancel: 'Cancel',
-  mockupsGalleryTitle: 'Generated mockups',
-  mockupsIteration: (iteration) => `Iteration ${iteration}`,
-  mockupsApprove: 'Approve & Implement',
-  mockupsPrefer: 'Prefer',
-  mockupsPreferred: 'Preferred',
-  mockupsReject: 'Reject',
-  mockupsRegenerate: 'Regenerate',
-  mockupsRegenerating: 'Regenerating…',
-  mockupsFeedbackLabel: 'Feedback & regenerate',
-  mockupsFeedbackPlaceholder:
-    'Tell the AI what to change, e.g. keep option 2’s header and use option 3’s palette…',
-  mockupsViewFull: 'View Full',
-  mockupsImageAlt: (index, title) => `Mockup option ${index}: ${title}`,
-  mockupsEmpty: 'No mockups yet — generate a first round from the form above.',
-  mockupsLightboxLabel: (index) => `Mockup option ${index} enlarged`,
+  tabGallery: 'Gallery',
+  galleryEmpty:
+    'No generated images yet. Ask the AI in chat or use Design Concepts to generate mockups.',
+  galleryEmptyForRoute: (route) => `No images for ${route} yet.`,
+  galleryFilterAria: 'Filter gallery',
+  galleryThisPage: 'This page',
+  galleryAll: 'All',
+  galleryClearAll: 'Clear all',
+  galleryRemove: 'Remove',
+  galleryPrev: 'Previous image',
+  galleryNext: 'Next image',
+  galleryLightboxLabel: (id) => `Image ${id} enlarged`,
+  galleryRemoveFailed: 'Could not remove image.',
+  galleryClearFailed: 'Could not clear gallery.',
   movesCount: (count) => `${count} moves/resizes`,
   removalsCount: (count) => `${count} removals`,
   addedShapesCount: (count) => `${count} added shapes`,
@@ -673,33 +644,19 @@ const ZH_TW_STRINGS: ReviewStrings = {
   closeDrawer: '關閉抽屜',
   tabReview: '審查',
   tabHistory: '歷史紀錄',
-  tabMockups: '設計提案',
-  mockupsNewRequest: '新的設計需求',
-  mockupsEngineLabel: '生成引擎',
-  mockupsEngineBoth: '雙引擎（Neon High + Nano Banana）',
-  mockupsEngineNeonHigh: 'Gemini 4 Neon（高思考）',
-  mockupsEngineNanoBanana: 'Nano Banana',
-  mockupsTargetLabel: '目標頁面',
-  mockupsPromptLabel: '想設計什麼？',
-  mockupsPromptPlaceholder: '描述要調整的 UI 或想重新設計的畫面，先出設計圖再實作…',
-  mockupsGenerate: '生成設計圖',
-  mockupsGenerating: '正在生成設計圖…',
-  mockupsProgress: (ready, total) => `已收到 ${ready}/${total} 張設計圖…`,
-  mockupsCancel: '取消',
-  mockupsGalleryTitle: '已生成的設計圖',
-  mockupsIteration: (iteration) => `第 ${iteration} 輪`,
-  mockupsApprove: '核准並實作',
-  mockupsPrefer: '優先採用',
-  mockupsPreferred: '已設為優先',
-  mockupsReject: '拒絕',
-  mockupsRegenerate: '重新生成',
-  mockupsRegenerating: '重新生成中…',
-  mockupsFeedbackLabel: '意見與重新生成',
-  mockupsFeedbackPlaceholder: '告訴 AI 如何調整，例如：保留方案 2 的頁首、改用方案 3 的配色…',
-  mockupsViewFull: '放大檢視',
-  mockupsImageAlt: (index, title) => `設計圖方案 ${index}：${title}`,
-  mockupsEmpty: '尚無設計圖 — 用上方表單生成第一組提案。',
-  mockupsLightboxLabel: (index) => `設計圖方案 ${index} 放大檢視`,
+  tabGallery: '圖庫',
+  galleryEmpty: '尚無生成的圖片。在對話中請 AI 生成，或使用「設計提案」產生設計圖。',
+  galleryEmptyForRoute: (route) => `${route} 尚無圖片。`,
+  galleryFilterAria: '篩選圖庫',
+  galleryThisPage: '此頁面',
+  galleryAll: '全部',
+  galleryClearAll: '全部清除',
+  galleryRemove: '移除',
+  galleryPrev: '上一張',
+  galleryNext: '下一張',
+  galleryLightboxLabel: (id) => `圖片 ${id} 放大檢視`,
+  galleryRemoveFailed: '無法移除圖片。',
+  galleryClearFailed: '無法清除圖庫。',
   movesCount: (count) => `${count} 項移動/調整`,
   removalsCount: (count) => `${count} 項移除`,
   addedShapesCount: (count) => `${count} 個新增圖形`,
@@ -917,34 +874,20 @@ const JA_STRINGS: ReviewStrings = {
   closeDrawer: 'ドロワーを閉じる',
   tabReview: 'レビュー',
   tabHistory: '履歴',
-  tabMockups: 'モックアップ',
-  mockupsNewRequest: '新しいモックアップ依頼',
-  mockupsEngineLabel: '生成エンジン',
-  mockupsEngineBoth: '両方（Neon High + Nano Banana）',
-  mockupsEngineNeonHigh: 'Gemini 4 Neon（高思考）',
-  mockupsEngineNanoBanana: 'Nano Banana',
-  mockupsTargetLabel: '対象',
-  mockupsPromptLabel: '何をモックアップしますか？',
-  mockupsPromptPlaceholder:
-    '変更したい UI や再デザインする画面を説明してください（実装前にまずモックアップ）…',
-  mockupsGenerate: 'モックアップを生成',
-  mockupsGenerating: 'モックアップを生成中…',
-  mockupsProgress: (ready, total) => `${ready}/${total} 枚のモックアップが届きました…`,
-  mockupsCancel: 'キャンセル',
-  mockupsGalleryTitle: '生成されたモックアップ',
-  mockupsIteration: (iteration) => `イテレーション ${iteration}`,
-  mockupsApprove: '承認して実装',
-  mockupsPrefer: 'これを優先',
-  mockupsPreferred: '優先に設定済み',
-  mockupsReject: '却下',
-  mockupsRegenerate: '再生成',
-  mockupsRegenerating: '再生成中…',
-  mockupsFeedbackLabel: '意見と再生成',
-  mockupsFeedbackPlaceholder: '例：案 2 のヘッダーを残し、案 3 の配色に変更してください…',
-  mockupsViewFull: '拡大表示',
-  mockupsImageAlt: (index, title) => `モックアップ案 ${index}：${title}`,
-  mockupsEmpty: 'モックアップはまだありません — 上のフォームから最初の案を生成してください。',
-  mockupsLightboxLabel: (index) => `モックアップ案 ${index} の拡大表示`,
+  tabGallery: 'ギャラリー',
+  galleryEmpty:
+    '生成された画像はまだありません。チャットで AI に依頼するか、デザインコンセプトでモックアップを生成してください。',
+  galleryEmptyForRoute: (route) => `${route} の画像はまだありません。`,
+  galleryFilterAria: 'ギャラリーを絞り込む',
+  galleryThisPage: 'このページ',
+  galleryAll: 'すべて',
+  galleryClearAll: 'すべて削除',
+  galleryRemove: '削除',
+  galleryPrev: '前の画像',
+  galleryNext: '次の画像',
+  galleryLightboxLabel: (id) => `画像 ${id} の拡大表示`,
+  galleryRemoveFailed: '画像を削除できませんでした。',
+  galleryClearFailed: 'ギャラリーをクリアできませんでした。',
   movesCount: (count) => `移動/リサイズ ${count} 件`,
   removalsCount: (count) => `削除 ${count} 件`,
   addedShapesCount: (count) => `追加図形 ${count} 件`,

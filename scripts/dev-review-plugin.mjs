@@ -36,6 +36,7 @@ import { gzipSync } from 'node:zlib';
 import {
   approveRound,
   cancelDesignConcepts,
+  clearGallery,
   ensureCommitVersion,
   getCommitPreviewDistDir,
   getGitInfo,
@@ -48,11 +49,13 @@ import {
   prunePreviewBuilds,
   readConcepts,
   readDraft,
+  readGallery,
   readListener,
   readRounds,
   readState,
   readViewport,
   recordRoundSnapshot,
+  removeGalleryItem,
   requestDesignConcepts,
   resetDesignConcepts,
   resolveSafeAssetPath,
@@ -376,6 +379,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
           'draft.json',
           'listener.json',
           'concepts.json',
+          'gallery.json',
         ]) {
           try {
             const stat = statSync(path.join(reviewDir, name));
@@ -399,6 +403,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
         })),
         draft: readDraft(root),
         concepts: readConcepts(root),
+        gallery: readGallery(root),
         git: getGitInfo(root),
         listener: readListener(root),
         capturing: capturingNow,
@@ -965,11 +970,36 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
               })),
               draft: readDraft(root),
               concepts: readConcepts(root),
+              gallery: readGallery(root),
               git: getGitInfo(root),
               listener: readListener(root),
               capturing: capturingNow,
               buildingPreview: buildingPreviewNow,
             });
+            return;
+          }
+
+          if (method === 'GET' && subPath === '/gallery') {
+            sendJson(res, 200, { ok: true, items: readGallery(root) });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/gallery/remove') {
+            const body = await readJsonBody(req);
+            if (typeof body?.id !== 'string' || body.id.trim() === '') {
+              sendJson(res, 400, { ok: false, error: 'Field "id" is required.' });
+              return;
+            }
+            const { removed, items } = removeGalleryItem(root, body.id);
+            broadcastStateIfChanged(true);
+            sendJson(res, 200, { ok: true, removed, items });
+            return;
+          }
+
+          if (method === 'POST' && subPath === '/gallery/clear') {
+            const { items } = clearGallery(root);
+            broadcastStateIfChanged(true);
+            sendJson(res, 200, { ok: true, items });
             return;
           }
 

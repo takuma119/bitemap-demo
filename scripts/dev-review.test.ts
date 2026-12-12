@@ -129,6 +129,16 @@ interface ConceptsState {
   updatedAt: string;
 }
 
+interface GalleryItem {
+  id: string;
+  caption: string;
+  imagePath: string;
+  route: string | null;
+  source: string;
+  agent: string | null;
+  createdAt: string;
+}
+
 interface ListenerInfo {
   pid: number;
   agent: string;
@@ -227,6 +237,20 @@ interface DevReviewCore {
   isListenerOwnedByOther(repoRoot: string, pid?: number, nowMs?: number): ListenerInfo | null;
   clearListener(repoRoot: string, pid?: number | null): void;
   readConcepts(repoRoot: string): ConceptsState;
+  readGallery(repoRoot: string): GalleryItem[];
+  addGalleryItem(
+    repoRoot: string,
+    input?: {
+      imagePath?: string;
+      caption?: string;
+      title?: string;
+      route?: string | null;
+      source?: string;
+      agent?: string | null;
+    },
+  ): { item: GalleryItem; items: GalleryItem[] };
+  removeGalleryItem(repoRoot: string, id: string): { removed: boolean; items: GalleryItem[] };
+  clearGallery(repoRoot: string): { items: GalleryItem[] };
   requestDesignConcepts(
     repoRoot: string,
     options: { prompt: string; route?: string; theme?: string; target?: string; engine?: string },
@@ -4018,5 +4042,308 @@ describe('CLI wait wakes on design concepts', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toMatch(/cancelled/i);
     expect(run.stdout).toContain('design concepts session');
+  });
+});
+
+describe('gallery core', () => {
+  it('readGallery returns [] when missing and addGalleryItem assigns monotonic ids', () => {
+    const repo = makeRepo('main');
+    expect(core.readGallery(repo)).toEqual([]);
+    const [a, b, c] = writeConceptSources(repo);
+
+    const first = core.addGalleryItem(repo, {
+      imagePath: a,
+      caption: '  First shot  ',
+      route: 'me',
+      agent: 'agent-a',
+    });
+    expect(first.item.id).toBe('G1');
+    expect(first.item.caption).toBe('First shot');
+    expect(first.item.route).toBe('/me');
+    expect(first.item.source).toBe('agent');
+    expect(first.item.agent).toBe('agent-a');
+    expect(first.item.imagePath).toMatch(/^\.dev-review\/gallery\/G1-\d+\.png$/);
+    expect(typeof first.item.createdAt).toBe('string');
+    expect(existsSync(join(repo, first.item.imagePath))).toBe(true);
+    expect(readFileSync(join(repo, first.item.imagePath), 'utf8')).toBe('concept-image-one');
+
+    const second = core.addGalleryItem(repo, { imagePath: b, title: 'Second title' });
+    expect(second.item.id).toBe('G2');
+    expect(second.item.caption).toBe('Second title');
+    expect(second.item.route).toBeNull();
+    expect(second.item.agent).toBeNull();
+    expect(second.item.imagePath).toMatch(/^\.dev-review\/gallery\/G2-\d+\.jpg$/);
+
+    const third = core.addGalleryItem(repo, { imagePath: c, caption: 'Third', route: '' });
+    expect(third.item.id).toBe('G3');
+    expect(third.item.route).toBeNull();
+
+    // Newest first, both from the return value and a fresh read.
+    expect(third.items.map((item) => item.id)).toEqual(['G3', 'G2', 'G1']);
+    expect(core.readGallery(repo).map((item) => item.id)).toEqual(['G3', 'G2', 'G1']);
+    expect(core.readGallery(repo)).toEqual(third.items);
+  });
+
+  it('removeGalleryItem deletes the file, keeps nextNumber monotonic, and clearGallery resets to G1', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    const first = core.addGalleryItem(repo, { imagePath: a, caption: 'One' }).item;
+    const second = core.addGalleryItem(repo, { imagePath: b, caption: 'Two' }).item;
+    core.addGalleryItem(repo, { imagePath: c, caption: 'Three' });
+
+    // Case-insensitive removal; the image file is deleted.
+    const removed = core.removeGalleryItem(repo, 'g2');
+    expect(removed.removed).toBe(true);
+    expect(removed.items.map((item) => item.id)).toEqual(['G3', 'G1']);
+    expect(existsSync(join(repo, second.imagePath))).toBe(false);
+    expect(existsSync(join(repo, first.imagePath))).toBe(true);
+
+    // Unknown ids remove nothing.
+    const missing = core.removeGalleryItem(repo, 'G99');
+    expect(missing.removed).toBe(false);
+    expect(missing.items.map((item) => item.id)).toEqual(['G3', 'G1']);
+
+    // The persisted counter did not reuse G2.
+    const stored = JSON.parse(readFileSync(join(repo, '.dev-review', 'gallery.json'), 'utf8')) as {
+      nextNumber: number;
+      items: GalleryItem[];
+    };
+    expect(stored.nextNumber).toBe(4);
+
+    const fourth = core.addGalleryItem(repo, { imagePath: a, caption: 'Four' });
+    expect(fourth.item.id).toBe('G4');
+
+    const cleared = core.clearGallery(repo);
+    expect(cleared).toEqual({ items: [] });
+    expect(core.readGallery(repo)).toEqual([]);
+    expect(existsSync(join(repo, fourth.item.imagePath))).toBe(false);
+    expect(existsSync(join(repo, first.imagePath))).toBe(false);
+
+    const afterClear = core.addGalleryItem(repo, { imagePath: b, caption: 'Restart' });
+    expect(afterClear.item.id).toBe('G1');
+  });
+
+  it('addGalleryItem validates existence and extension', () => {
+    const repo = makeRepo('main');
+    writeConceptSources(repo);
+    writeFileIn(repo, 'concept-src/bad.gif', 'gif-bytes');
+
+    expect(() => core.addGalleryItem(repo, { imagePath: 'concept-src/missing.png' })).toThrow(
+      /not found/,
+    );
+    expect(() => core.addGalleryItem(repo, { imagePath: 'concept-src/bad.gif' })).toThrow(
+      /extension|only \.png/i,
+    );
+    expect(() => core.addGalleryItem(repo, {})).toThrow(/imagePath/);
+    expect(core.readGallery(repo)).toEqual([]);
+  });
+
+  it('submitDesignConcepts auto-publishes all 3 options into the gallery', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'gallery batch idea', route: '/map' });
+    core.submitDesignConcepts(repo, {
+      options: [
+        { filePath: a, title: 'Alpha' },
+        { filePath: b, title: 'Beta' },
+        { filePath: c, title: 'Gamma' },
+      ],
+      agent: 'batch-agent',
+    });
+
+    const items = core.readGallery(repo);
+    expect(items).toHaveLength(3);
+    expect(items.map((item) => item.id)).toEqual(['G3', 'G2', 'G1']);
+    expect(items.map((item) => item.caption)).toEqual(['Gamma', 'Beta', 'Alpha']);
+    for (const item of items) {
+      expect(item.source).toBe('concepts');
+      expect(item.route).toBe('/map');
+      expect(item.agent).toBe('batch-agent');
+      expect(item.imagePath).toMatch(/^\.dev-review\/gallery\/G\d+-\d+\.(png|jpg|webp)$/);
+      expect(existsSync(join(repo, item.imagePath))).toBe(true);
+    }
+    expect(readFileSync(join(repo, items[2]!.imagePath), 'utf8')).toBe('concept-image-one');
+    expect(readFileSync(join(repo, items[1]!.imagePath), 'utf8')).toBe('concept-image-two');
+    expect(readFileSync(join(repo, items[0]!.imagePath), 'utf8')).toBe('concept-image-three');
+  });
+
+  it('submitDesignConceptSlot auto-publishes only the new slot, without duplicates on completion', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+    core.requestDesignConcepts(repo, { prompt: 'gallery slot idea', route: '/rank' });
+
+    core.submitDesignConceptSlot(repo, {
+      index: 1,
+      image: a,
+      title: 'Alpha',
+      agent: 'slot-agent',
+    });
+    let items = core.readGallery(repo);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      id: 'G1',
+      caption: 'Alpha',
+      route: '/rank',
+      source: 'concepts',
+      agent: 'slot-agent',
+    });
+
+    core.submitDesignConceptSlot(repo, { index: 2, image: b, title: 'Beta' });
+    items = core.readGallery(repo);
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.id)).toEqual(['G2', 'G1']);
+    expect(items[0]).toMatchObject({ caption: 'Beta', source: 'concepts', agent: 'slot-agent' });
+
+    // Completing the set must not re-add slots 1 and 2.
+    core.submitDesignConceptSlot(repo, { index: 3, image: c });
+    items = core.readGallery(repo);
+    expect(items).toHaveLength(3);
+    expect(items.map((item) => item.id)).toEqual(['G3', 'G2', 'G1']);
+    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+    expect(items.map((item) => item.caption)).toEqual(['Option 3', 'Beta', 'Alpha']);
+    for (const item of items) {
+      expect(item.source).toBe('concepts');
+      expect(item.route).toBe('/rank');
+    }
+  });
+
+  it('resolveSafeAssetPath allows gallery images and rejects traversal and bad extensions', () => {
+    const repo = makeRepo('main');
+    writeFileIn(repo, '.dev-review/gallery/G1-1.png', 'png');
+    writeFileIn(repo, '.dev-review/gallery/G2-2.jpg', 'jpg');
+
+    expect(core.resolveSafeAssetPath(repo, '.dev-review/gallery/G1-1.png')).toBe(
+      join(repo, '.dev-review', 'gallery', 'G1-1.png'),
+    );
+    expect(core.resolveSafeAssetPath(repo, 'gallery/G2-2.jpg')).toBe(
+      join(repo, '.dev-review', 'gallery', 'G2-2.jpg'),
+    );
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/gallery/../state.json')).toThrow(
+      /Unsafe/,
+    );
+    expect(() => core.resolveSafeAssetPath(repo, '.dev-review/gallery/G1-1.txt')).toThrow(/Unsafe/);
+  });
+});
+
+describe('plugin gallery routes', () => {
+  it('state and /gallery expose items, remove and clear mutate them, and /asset serves gallery images', async () => {
+    const repo = makeRepo('main');
+    const [a, b] = writeConceptSources(repo);
+    const first = core.addGalleryItem(repo, { imagePath: a, caption: 'One' }).item;
+    const second = core.addGalleryItem(repo, { imagePath: b, caption: 'Two' }).item;
+
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const state = await harness.call('GET', '/state');
+      expect(state.status).toBe(200);
+      expect(((state.json.gallery as GalleryItem[]) ?? []).map((item) => item.id)).toEqual([
+        'G2',
+        'G1',
+      ]);
+
+      const list = await harness.call('GET', '/gallery');
+      expect(list.status).toBe(200);
+      expect(list.json.ok).toBe(true);
+      expect(((list.json.items as GalleryItem[]) ?? []).map((item) => item.id)).toEqual([
+        'G2',
+        'G1',
+      ]);
+
+      const asset = await harness.call('GET', `/asset?path=${encodeURIComponent(first.imagePath)}`);
+      expect(asset.status).toBe(200);
+      expect(asset.headers['Content-Type']).toBe('image/png');
+      expect(asset.text).toContain('concept-image-one');
+
+      const noId = await harness.call('POST', '/gallery/remove', {});
+      expect(noId.status).toBe(400);
+      expect(noId.json.ok).toBe(false);
+
+      const unknown = await harness.call('POST', '/gallery/remove', { id: 'G99' });
+      expect(unknown.status).toBe(200);
+      expect(unknown.json.removed).toBe(false);
+
+      const removed = await harness.call('POST', '/gallery/remove', { id: 'g1' });
+      expect(removed.status).toBe(200);
+      expect(removed.json.ok).toBe(true);
+      expect(removed.json.removed).toBe(true);
+      expect(((removed.json.items as GalleryItem[]) ?? []).map((item) => item.id)).toEqual(['G2']);
+      expect(existsSync(join(repo, first.imagePath))).toBe(false);
+      expect(existsSync(join(repo, second.imagePath))).toBe(true);
+
+      const cleared = await harness.call('POST', '/gallery/clear', {});
+      expect(cleared.status).toBe(200);
+      expect(cleared.json.ok).toBe(true);
+      expect(cleared.json.items).toEqual([]);
+      expect(core.readGallery(repo)).toEqual([]);
+      expect(existsSync(join(repo, second.imagePath))).toBe(false);
+    } finally {
+      harness.cleanup();
+    }
+  });
+});
+
+describe('CLI gallery', () => {
+  it('help documents gallery add/list/remove/clear', () => {
+    const repo = makeRepo('main');
+    const run = runCli(repo, ['help']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('gallery add');
+    expect(run.stdout).toContain('gallery list');
+    expect(run.stdout).toContain('gallery remove');
+    expect(run.stdout).toContain('gallery clear');
+  });
+
+  it('gallery add/list/remove/clear work end to end', () => {
+    const repo = makeRepo('main');
+    const [a, b, c] = writeConceptSources(repo);
+
+    const added = runCli(repo, [
+      'gallery',
+      'add',
+      a,
+      '--caption',
+      'CLI shot',
+      '--route',
+      'me',
+      '--agent',
+      'cli-agent',
+      '--json',
+    ]);
+    expect(added.status).toBe(0);
+    const addedJson = JSON.parse(added.stdout) as { item: GalleryItem; items: GalleryItem[] };
+    expect(addedJson.item.id).toBe('G1');
+    expect(addedJson.item.caption).toBe('CLI shot');
+    expect(addedJson.item.route).toBe('/me');
+    expect(addedJson.item.agent).toBe('cli-agent');
+    expect(addedJson.items).toHaveLength(1);
+
+    const listed = runCli(repo, ['gallery', 'list', '--json']);
+    expect(listed.status).toBe(0);
+    const listedJson = JSON.parse(listed.stdout) as { items: GalleryItem[] };
+    expect(listedJson.items.map((item) => item.id)).toEqual(['G1']);
+
+    const human = runCli(repo, ['gallery', 'list']);
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain('G1');
+    expect(human.stdout).toContain('CLI shot');
+
+    const removed = runCli(repo, ['gallery', 'remove', 'G1', '--json']);
+    expect(removed.status).toBe(0);
+    expect((JSON.parse(removed.stdout) as { removed: boolean }).removed).toBe(true);
+    expect(core.readGallery(repo)).toEqual([]);
+
+    // Removal kept the counter monotonic, so the next add is G2...
+    const secondAdd = runCli(repo, ['gallery', 'add', b, '--title', 'By title']);
+    expect(secondAdd.status).toBe(0);
+    expect(core.readGallery(repo)[0]?.id).toBe('G2');
+    expect(core.readGallery(repo)[0]?.caption).toBe('By title');
+
+    // ...until clear resets numbering back to G1.
+    const cleared = runCli(repo, ['gallery', 'clear', '--json']);
+    expect(cleared.status).toBe(0);
+    expect((JSON.parse(cleared.stdout) as { items: GalleryItem[] }).items).toEqual([]);
+    const thirdAdd = runCli(repo, ['gallery', 'add', c]);
+    expect(thirdAdd.status).toBe(0);
+    expect(core.readGallery(repo)[0]?.id).toBe('G1');
   });
 });

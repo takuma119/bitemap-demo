@@ -13,8 +13,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  addGalleryItem,
   buildAgentPrompt,
   cancelDesignConcepts,
+  clearGallery,
   clearListener,
   DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH,
   getGitInfo,
@@ -22,9 +24,11 @@ import {
   isListenerOwnedByOther,
   readConcepts,
   readDesignConceptsSystemPrompt,
+  readGallery,
   readRounds,
   readState,
   readyRound,
+  removeGalleryItem,
   revertToRound,
   startRound,
   submitDesignConceptSlot,
@@ -55,6 +59,12 @@ Commands:
       [--title "..."] [--description "..."] [--agent <name>]
   concepts status [--json]                Show design concepts status
   concepts cancel                         Cancel the design concepts session
+  gallery add <imgPath> [--caption "..."] [--title "..."]
+      [--route <path>] [--agent <name>] [--json]
+                                          Add an image to the Gallery
+  gallery list [--json]                   List Gallery items (newest first)
+  gallery remove <id> [--json]            Remove one Gallery item by id (e.g. G2)
+  gallery clear [--json]                  Clear the Gallery and reset ids to G1
   help                                      Show this help
 
 State lives in .dev-review/ (gitignored). Run from the repo root.`;
@@ -108,6 +118,7 @@ function parseArgs(argv) {
     descriptions: undefined,
     title: undefined,
     description: undefined,
+    caption: undefined,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -159,6 +170,11 @@ function parseArgs(argv) {
       flags.description = argv[i];
     } else if (arg.startsWith('--description=')) {
       flags.description = arg.slice('--description='.length);
+    } else if (arg === '--caption') {
+      i += 1;
+      flags.caption = argv[i];
+    } else if (arg.startsWith('--caption=')) {
+      flags.caption = arg.slice('--caption='.length);
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown flag ${arg}. Run \`pnpm review help\` for usage.`);
     } else {
@@ -486,6 +502,81 @@ function cmdConcepts(root, positional, flags) {
   return 2;
 }
 
+function cmdGallery(root, positional, flags) {
+  const subcommand = positional[0];
+  if (subcommand === 'add') {
+    const image = positional[1];
+    if (typeof image !== 'string' || image === '') {
+      console.error(
+        'Usage: pnpm review gallery add <imgPath> [--caption "..."] [--title "..."] [--route <path>] [--agent <name>] [--json]',
+      );
+      return 2;
+    }
+    const { item, items } = addGalleryItem(root, {
+      imagePath: image,
+      caption: flags.caption,
+      title: flags.title,
+      route: flags.route.length > 0 ? flags.route[0] : undefined,
+      agent: flags.agent ?? null,
+    });
+    if (flags.json) {
+      console.log(JSON.stringify({ item, items }, null, 2));
+      return 0;
+    }
+    console.log(`Added gallery item ${item.id} (${item.imagePath}).`);
+    if (item.caption !== '') console.log(`Caption: ${item.caption}`);
+    if (item.route !== null) console.log(`Route:   ${item.route}`);
+    if (item.agent !== null) console.log(`Agent:   ${item.agent}`);
+    return 0;
+  }
+  if (subcommand === 'list') {
+    const items = readGallery(root);
+    if (flags.json) {
+      console.log(JSON.stringify({ items }, null, 2));
+      return 0;
+    }
+    if (items.length === 0) {
+      console.log('Gallery is empty.');
+      return 0;
+    }
+    for (const item of items) {
+      const parts = [item.id];
+      if (item.caption !== '') parts.push(item.caption);
+      if (item.route !== null) parts.push(item.route);
+      parts.push(item.imagePath);
+      console.log(parts.join('  '));
+    }
+    return 0;
+  }
+  if (subcommand === 'remove') {
+    const id = positional[1];
+    if (typeof id !== 'string' || id === '') {
+      console.error('Usage: pnpm review gallery remove <id> [--json]');
+      return 2;
+    }
+    const { removed, items } = removeGalleryItem(root, id);
+    if (flags.json) {
+      console.log(JSON.stringify({ removed, items }, null, 2));
+      return 0;
+    }
+    console.log(removed ? `Removed gallery item ${id}.` : `Gallery item ${id} not found.`);
+    return 0;
+  }
+  if (subcommand === 'clear') {
+    const { items } = clearGallery(root);
+    if (flags.json) {
+      console.log(JSON.stringify({ items }, null, 2));
+      return 0;
+    }
+    console.log('Gallery cleared.');
+    return 0;
+  }
+  console.error(
+    'Usage: pnpm review gallery <add|list|remove|clear> [args]. Run `pnpm review help` for usage.',
+  );
+  return 2;
+}
+
 function cmdStatus(root, flags) {
   const state = readState(root);
   if (flags.json) {
@@ -645,6 +736,8 @@ async function main(argv) {
     }
     case 'concepts':
       return cmdConcepts(root, positional, flags);
+    case 'gallery':
+      return cmdGallery(root, positional, flags);
     case 'unlock': {
       const { state } = unlockReview(root);
       console.log(`Round ${state.round} unlocked (status: ${state.status}).`);

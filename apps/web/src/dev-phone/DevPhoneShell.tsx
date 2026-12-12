@@ -38,6 +38,7 @@ import type {
   DeleteMark,
   DesignConceptsState,
   DrawerTab,
+  GalleryItem,
   GitInfo,
   LayoutEdit,
   ReviewBackendState,
@@ -412,8 +413,8 @@ export function DevPhoneShell(): ReactElement {
   const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
   const [concepts, setConcepts] = useState<DesignConceptsState>(IDLE_CONCEPTS_STATE);
   const [conceptsOpen, setConceptsOpen] = useState(false);
-  /** Previous concepts status, so the requested→ready edge auto-opens. */
-  const prevConceptsStatusRef = useRef<DesignConceptsState['status']>(IDLE_CONCEPTS_STATE.status);
+  /** Generated mockup/design images published to the Gallery tab. */
+  const [gallery, setGallery] = useState<GalleryItem[]>([]);
 
   /**
    * Applies a concepts payload while keeping the reviewer's generator choice:
@@ -754,6 +755,9 @@ export function DevPhoneShell(): ReactElement {
       if (payload.concepts !== undefined && payload.concepts !== null) {
         handleConceptsChange(payload.concepts);
       }
+      // New gallery images land silently: the count badge updates, the drawer
+      // never opens or switches tabs on the reviewer.
+      if (Array.isArray(payload.gallery)) setGallery(payload.gallery);
       if (payload.draft === null || typeof payload.draft !== 'object') return;
       // Older backends omit `additions` (and maybe `deletes`): normalise so
       // every consumer can treat the draft arrays as always present.
@@ -815,6 +819,7 @@ export function DevPhoneShell(): ReactElement {
           capturing?: CapturingInfo | null;
           buildingPreview?: BuildingPreviewInfo | null;
           concepts?: DesignConceptsState;
+          gallery?: GalleryItem[];
           file?: string;
         };
         try {
@@ -834,6 +839,7 @@ export function DevPhoneShell(): ReactElement {
             capturing: parsed.capturing ?? null,
             buildingPreview: parsed.buildingPreview ?? null,
             concepts: parsed.concepts,
+            gallery: parsed.gallery,
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
@@ -973,17 +979,6 @@ export function DevPhoneShell(): ReactElement {
     }
     prevReadyRoundRef.current = reviewState.round;
   }, [reviewState.status, reviewState.round]);
-
-  // Mockups finished: surface the generated images in the right drawer right
-  // away (closing the drawer never cancels a generation).
-  useEffect(() => {
-    const prev = prevConceptsStatusRef.current;
-    if ((prev === 'requested' || prev === 'regenerating') && concepts.status === 'ready') {
-      setDrawerTab('mockups');
-      setDrawerOpen(true);
-    }
-    prevConceptsStatusRef.current = concepts.status;
-  }, [concepts.status]);
 
   /** Commits a structural draft change with one undo step. */
   const commitDraft = useCallback((updater: (draft: ReviewDraft) => ReviewDraft): void => {
@@ -1694,25 +1689,20 @@ export function DevPhoneShell(): ReactElement {
               <button
                 type="button"
                 className="bm-devphone-btn"
-                aria-pressed={drawerOpen && drawerTab === 'mockups'}
-                title={t.tabMockups}
+                aria-pressed={drawerOpen && drawerTab === 'gallery'}
+                title={t.tabGallery}
                 onClick={() => {
-                  if (drawerOpen && drawerTab === 'mockups') {
+                  if (drawerOpen && drawerTab === 'gallery') {
                     setDrawerOpen(false);
                   } else {
-                    setDrawerTab('mockups');
+                    setDrawerTab('gallery');
                     setDrawerOpen(true);
                   }
                 }}
               >
-                {t.tabMockups}
-                {concepts.status === 'ready' ||
-                concepts.status === 'requested' ||
-                concepts.status === 'regenerating' ? (
-                  <span
-                    className="bm-devphone-count bm-devphone-count-dot"
-                    data-status={concepts.status}
-                  />
+                {t.tabGallery}
+                {gallery.length > 0 ? (
+                  <span className="bm-devphone-count">{gallery.length}</span>
                 ) : null}
               </button>
               {signInState === 'error' && signInMessage !== null ? (
@@ -1920,9 +1910,8 @@ export function DevPhoneShell(): ReactElement {
             onAfterRevert={reloadIframe}
             onFeedbackSubmitted={handleFeedbackSubmitted}
             listener={listener}
-            concepts={concepts}
-            onConceptsChange={handleConceptsChange}
-            onOpenConceptsModal={() => setConceptsOpen(true)}
+            gallery={gallery}
+            onGalleryChange={setGallery}
           />
         ) : null}
       </div>
