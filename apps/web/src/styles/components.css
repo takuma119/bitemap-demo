@@ -10820,14 +10820,19 @@
 
 /* rank screen redesign */
 .bm-rank-page .pg-sc {
-  padding-top: 4px;
+  padding-top: 0;
+  gap: 8px;
+}
+/* The title now lives inside the scroll body (round 65), so reclaim its height here. */
+.bm-rank-page .bm-podium-stage {
+  min-height: calc(100% - 90px);
 }
 .bm-rank-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0 8px;
+  padding: 4px 0 0;
 }
 .bm-rank-head .big-t {
   margin: 0;
@@ -10847,7 +10852,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 8px;
+  padding: 10px 8px;
   margin: 0 -8px;
   border-radius: 14px;
   background: transparent;
