@@ -31,6 +31,18 @@
   transition: background 0.25s ease;
 }
 
+/* Reviewer shell: a full-viewport studio. Fixed positioning keeps the rails
+   flush with the viewport edges regardless of the outer document's margins. */
+.bm-devphone-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+}
+
 .bm-devphone-studio[data-theme='dark'] {
   --bm-dp-bg: #0b0e12;
   --bm-dp-fg: #e8eef4;
@@ -366,14 +378,48 @@
 }
 
 /* --- Visual review loop: workspace, toolbar additions --- */
+/* Three full-height columns: versions rail | controls + stage | review drawer. */
 .bm-devphone-workspace {
   display: flex;
   flex: 1;
+  flex-direction: row;
+  align-items: stretch;
+  width: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .bm-devphone-workspace .bm-devphone-stage {
   min-width: 0;
+}
+
+/* Middle column: controls stacked above the centred phone stage. */
+.bm-devphone-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bm-devphone-center .bm-devphone-toolbar {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 16px 6px;
+}
+
+.bm-devphone-center .bm-devphone-stage {
+  display: flex;
+  flex: 1;
+  align-items: safe center;
+  justify-content: safe center;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
 }
 
 .bm-devphone-subbar-row {
@@ -863,12 +909,32 @@
   display: flex;
   flex: none;
   flex-direction: column;
+  align-self: stretch;
   width: 360px;
+  height: 100%;
+  max-height: none;
   min-height: 0;
+  margin: 0;
+  border: 0;
   border-left: 1px solid var(--bm-dp-pill-border);
+  border-radius: 0;
   background: var(--bm-dp-pill);
   color: var(--bm-dp-fg);
   animation: bm-rev-slide-in 0.22s ease;
+}
+
+/* Narrow viewports: the drawer overlays the stage instead of squeezing it. */
+@media (max-width: 960px) {
+  .bm-rev-drawer {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 92vw);
+    height: 100%;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.18);
+  }
 }
 
 @keyframes bm-rev-slide-in {
@@ -1729,9 +1795,14 @@
   display: flex;
   flex: none;
   flex-direction: column;
+  align-self: stretch;
   width: 208px;
+  height: 100%;
   min-height: 0;
+  margin: 0;
+  border: 0;
   border-right: 1px solid var(--bm-dp-pill-border);
+  border-radius: 0;
   background: var(--bm-dp-pill);
   color: var(--bm-dp-fg);
 }
@@ -2156,6 +2227,48 @@
 
 .bm-rev-confirm-actions .bm-rev-confirm-approve:hover:not(:disabled) {
   background: #15803d;
+}
+
+/* --- Non-blocking agent notice: a compact pill over the live phone ---
+   Only shown while the agent is editing THIS route. It never captures
+   pointer events, so the reviewer can keep navigating and annotating. */
+.bm-devphone-working-banner {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  pointer-events: none;
+  max-width: calc(100% - 28px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(21 43 50 / 0.9);
+  color: #f2ece2;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.22);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: bm-devphone-fade-in 0.22s ease;
+}
+
+.bm-devphone-working-banner .bm-devphone-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: #ef6448;
+  box-shadow: 0 0 0 3px rgb(239 100 72 / 0.18);
+  animation: bm-devphone-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-devphone-working-banner .bm-devphone-dot {
+    animation: none;
+  }
 }
 
 /* --- Agent working overlay: a clear perimeter glow over the live phone ---
@@ -3099,6 +3212,433 @@
   .bm-concepts-bubble.is-working .bm-concepts-bubble-dot,
   .bm-concepts-waiting-dot,
   .bm-concepts-pending-dot {
+    animation: none;
+  }
+}
+
+/* --- Mockups Studio: dedicated right-drawer tab ---
+   Request a mockup round (Neon High and/or Nano Banana), watch the images
+   stream in, and approve / prefer / reject / regenerate them without leaving
+   the review studio. Uses the same tokens as the rest of the drawer. */
+.bm-rev-tab-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #d97706;
+  vertical-align: middle;
+}
+
+.bm-rev-tab-dot[data-status='ready'] {
+  background: #16a34a;
+}
+
+.bm-rev-tab-dot[data-status='requested'],
+.bm-rev-tab-dot[data-status='regenerating'] {
+  animation: bm-devphone-pulse 1s ease-in-out infinite;
+}
+
+.bm-rev-mockups {
+  gap: 12px;
+}
+
+.bm-rev-mockup-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bm-rev-mockup-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bm-dp-fg);
+  opacity: 0.35;
+}
+
+.bm-rev-mockup-status[data-status='ready'] .bm-rev-mockup-dot {
+  background: #16a34a;
+  opacity: 1;
+}
+
+.bm-rev-mockup-status[data-status='requested'] .bm-rev-mockup-dot,
+.bm-rev-mockup-status[data-status='regenerating'] .bm-rev-mockup-dot {
+  background: #d97706;
+  opacity: 1;
+  animation: bm-devphone-pulse 1s ease-in-out infinite;
+}
+
+.bm-rev-mockup-count {
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Engine picker: three segmented pills. */
+.bm-rev-engine {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bm-rev-engine-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.bm-rev-engine-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bm-dp-hover);
+}
+
+.bm-rev-engine-group button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.bm-rev-engine-group button:hover:not(.is-active) {
+  background: var(--bm-dp-hover);
+}
+
+.bm-rev-engine-group button.is-active {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+/* Request form and regenerate form fields. */
+.bm-rev-mockup-form,
+.bm-rev-mockup-regenerate {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+}
+
+.bm-rev-mockup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.bm-rev-mockup-field > span {
+  opacity: 0.75;
+}
+
+.bm-rev-mockup-field select,
+.bm-rev-mockup-field textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.bm-rev-mockups .bm-rev-btn.is-primary {
+  background: #7c3aed;
+}
+
+.bm-rev-mockups .bm-rev-btn.is-primary:hover:not(:disabled) {
+  background: #6d28d9;
+}
+
+/* Collapsible "new request" wrapper once images exist. */
+.bm-rev-mockup-new {
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+}
+
+.bm-rev-mockup-new > summary {
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bm-rev-mockup-new[open] > summary {
+  border-bottom: 1px solid var(--bm-dp-pill-border);
+}
+
+.bm-rev-mockup-new > .bm-rev-mockup-form {
+  border: 0;
+}
+
+/* Progressive generation state. */
+.bm-rev-mockup-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #d97706;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bm-rev-mockup-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgb(217 119 6 / 0.3);
+  border-top-color: #d97706;
+  border-radius: 50%;
+  animation: bm-rev-mockup-spin 0.8s linear infinite;
+}
+
+@keyframes bm-rev-mockup-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Gallery cards. */
+.bm-rev-mockup-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bm-rev-mockup-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+
+.bm-rev-mockup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 12px;
+}
+
+.bm-rev-mockup-card.is-selected {
+  border-color: #16a34a;
+  box-shadow: inset 0 0 0 1px #16a34a;
+}
+
+.bm-rev-mockup-card.is-partial {
+  opacity: 0.85;
+}
+
+.bm-rev-mockup-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--bm-dp-pill-border);
+  border-radius: 9px;
+  background: var(--bm-dp-hover);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.bm-rev-mockup-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bm-rev-mockup-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgb(8 12 18 / 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.bm-rev-mockup-image:hover .bm-rev-mockup-zoom,
+.bm-rev-mockup-image:focus-visible .bm-rev-mockup-zoom {
+  opacity: 1;
+}
+
+.bm-rev-mockup-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bm-rev-mockup-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.bm-rev-mockup-index {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+}
+
+.bm-rev-mockup-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  opacity: 0.78;
+}
+
+.bm-rev-mockup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bm-rev-mockup-actions .bm-rev-btn {
+  flex: 1 1 auto;
+  padding: 7px 9px;
+  font-size: 11.5px;
+}
+
+.bm-rev-btn.is-prefer.is-active {
+  border-color: #7c3aed;
+  color: #7c3aed;
+}
+
+.bm-devphone-studio[data-theme='dark'] .bm-rev-btn.is-prefer.is-active {
+  border-color: #c4b5fd;
+  color: #c4b5fd;
+}
+
+.bm-rev-mockup-open {
+  padding: 7px 10px;
+  border: 1px dashed var(--bm-dp-pill-border);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+.bm-rev-mockup-open:hover {
+  background: var(--bm-dp-hover);
+  opacity: 1;
+}
+
+/* Full-screen zoom for pixel-level inspection. */
+.bm-rev-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgb(8 12 18 / 0.86);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: zoom-out;
+  animation: bm-devphone-fade-in 0.15s ease;
+}
+
+.bm-rev-lightbox img {
+  max-width: min(92vw, 560px);
+  max-height: 90vh;
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.55);
+  cursor: default;
+}
+
+.bm-rev-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.bm-rev-lightbox-close:hover {
+  background: rgb(255 255 255 / 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-rev-tab-dot[data-status='requested'],
+  .bm-rev-tab-dot[data-status='regenerating'],
+  .bm-rev-mockup-status[data-status='requested'] .bm-rev-mockup-dot,
+  .bm-rev-mockup-status[data-status='regenerating'] .bm-rev-mockup-dot,
+  .bm-rev-mockup-spinner,
+  .bm-rev-lightbox {
+    animation: none;
+  }
+}
+
+/* Toolbar status dot for the Mockups button (replaces the round-count pill). */
+.bm-devphone-count-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border-radius: 50%;
+  background: #d97706;
+  vertical-align: middle;
+}
+
+.bm-devphone-count-dot[data-status='ready'] {
+  background: #16a34a;
+}
+
+.bm-devphone-count-dot[data-status='requested'],
+.bm-devphone-count-dot[data-status='regenerating'] {
+  animation: bm-devphone-pulse 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-devphone-count-dot[data-status='requested'],
+  .bm-devphone-count-dot[data-status='regenerating'] {
     animation: none;
   }
 }

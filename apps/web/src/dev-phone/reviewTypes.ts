@@ -10,6 +10,9 @@ export type ReviewStatus = 'idle' | 'working' | 'ready' | 'changes_requested' | 
 
 export type ReviewMode = 'use' | 'edit' | 'add' | 'pin';
 
+/** Tabs of the right-hand review drawer (review notes, history, mockups). */
+export type DrawerTab = 'review' | 'history' | 'mockups';
+
 export type PinCategory = 'change' | 'remove' | 'keep' | 'note';
 
 export type ReviewTheme = 'light' | 'dark';
@@ -97,6 +100,8 @@ export interface ReviewState {
   summary: string;
   updatedAt: string;
   locked: boolean;
+  /** Normalized routes the agent is currently editing (empty = any route). */
+  workingRoutes?: string[];
   branch: string;
   headSha: string | null;
   approvedRound: number | null;
@@ -178,6 +183,13 @@ export type DesignConceptStatus =
 
 export type DesignConceptTarget = 'redesign' | 'new_page';
 
+/**
+ * Which generator the reviewer asked for when requesting mockups. The backend
+ * currently records the request text only; the choice is kept in the shell so
+ * the reviewer's selection survives SSE state payloads.
+ */
+export type ConceptEngine = 'both' | 'neon-high' | 'nano-banana';
+
 export interface DesignConceptOption {
   index: 1 | 2 | 3;
   title: string;
@@ -203,6 +215,8 @@ export interface DesignConceptsState {
   theme: ReviewTheme;
   prompt: string;
   feedback: string;
+  /** Requested mockup generator (`both` asks for Neon High + Nano Banana). */
+  engine?: ConceptEngine;
   preferredOption: 1 | 2 | 3 | null;
   selectedOption: 1 | 2 | 3 | null;
   selectionNote: string;
@@ -218,7 +232,7 @@ export interface DesignConceptsState {
   updatedAt: string;
 }
 
-export const IDLE_DESIGN_CONCEPTS: DesignConceptsState = {
+export const IDLE_CONCEPTS_STATE: DesignConceptsState = {
   id: null,
   status: 'idle',
   target: 'redesign',
@@ -227,6 +241,7 @@ export const IDLE_DESIGN_CONCEPTS: DesignConceptsState = {
   theme: 'light',
   prompt: '',
   feedback: '',
+  engine: 'both',
   preferredOption: null,
   selectedOption: null,
   selectionNote: '',
@@ -256,6 +271,7 @@ export const IDLE_REVIEW_STATE: ReviewState = {
   summary: '',
   updatedAt: '',
   locked: false,
+  workingRoutes: [],
   branch: '',
   headSha: null,
   approvedRound: null,

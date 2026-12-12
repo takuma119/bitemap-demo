@@ -26,7 +26,7 @@ import { REVIEW_LANG_OPTIONS, getReviewStrings, useReviewLang } from './reviewI1
 import type { ReviewStrings } from './reviewI18n';
 import {
   DEFAULT_GIT_INFO,
-  IDLE_DESIGN_CONCEPTS,
+  IDLE_CONCEPTS_STATE,
   IDLE_REVIEW_STATE,
   emptyReviewDraft,
 } from './reviewTypes';
@@ -37,6 +37,7 @@ import type {
   CapturingInfo,
   DeleteMark,
   DesignConceptsState,
+  DrawerTab,
   GitInfo,
   LayoutEdit,
   ReviewBackendState,
@@ -50,7 +51,6 @@ import type {
 } from './reviewTypes';
 
 type ResolvedTheme = 'light' | 'dark';
-type DrawerTab = 'review' | 'history';
 
 /** Logical iPhone 17 Pro screen the iframe renders at. */
 const SCREEN_WIDTH = 402;
@@ -112,6 +112,14 @@ interface SessionSummary {
   userId: string;
   role: string;
   onboardingDone: boolean;
+}
+
+/** Strip `?query`/`#hash` and a trailing slash so routes compare cleanly. */
+function normalizeRoutePath(p: string): string {
+  const noHash = p.split('#')[0] ?? '';
+  const noQuery = noHash.split('?')[0] ?? '';
+  if (noQuery.length > 1 && noQuery.endsWith('/')) return noQuery.replace(/\/+$/, '');
+  return noQuery === '' ? '/' : noQuery;
 }
 
 /** Zero-padded local `HH:MM` for the fake iOS status bar. */
@@ -401,15 +409,23 @@ export function DevPhoneShell(): ReactElement {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [fileActive, setFileActive] = useState(false);
-  /** Basename of the most recently saved app source (from `file-activity`). */
-  const [lastEditedFile, setLastEditedFile] = useState<string | null>(null);
-  /** Bumped per `file-activity` pulse so the perimeter flash replays. */
-  const [filePulse, setFilePulse] = useState(0);
   const [listener, setListener] = useState<ReviewListenerInfo | null>(null);
-  const [concepts, setConcepts] = useState<DesignConceptsState>(IDLE_DESIGN_CONCEPTS);
+  const [concepts, setConcepts] = useState<DesignConceptsState>(IDLE_CONCEPTS_STATE);
   const [conceptsOpen, setConceptsOpen] = useState(false);
   /** Previous concepts status, so the requested→ready edge auto-opens. */
-  const prevConceptsStatusRef = useRef<DesignConceptsState['status']>(IDLE_DESIGN_CONCEPTS.status);
+  const prevConceptsStatusRef = useRef<DesignConceptsState['status']>(IDLE_CONCEPTS_STATE.status);
+
+  /**
+   * Applies a concepts payload while keeping the reviewer's generator choice:
+   * the dev-review backend does not persist `engine`, so SSE state payloads
+   * would otherwise reset it on every update.
+   */
+  const handleConceptsChange = useCallback((next: DesignConceptsState): void => {
+    setConcepts((current) => ({
+      ...next,
+      engine: next.engine ?? current.engine ?? 'both',
+    }));
+  }, []);
   const draftRef = useRef<ReviewDraft>(draft);
   const pastRef = useRef<ReviewDraft[]>([]);
   const futureRef = useRef<ReviewDraft[]>([]);
@@ -421,7 +437,6 @@ export function DevPhoneShell(): ReactElement {
   /** Autosave POSTs currently in flight. */
   const draftSaveInFlightRef = useRef(0);
   const fileTimerRef = useRef<number | null>(null);
-  const [prevAgentLocked, setPrevAgentLocked] = useState(false);
 
   /** Rounds for this session/branch, oldest first (`v0` baseline included). */
   const sessionVersions = useMemo(() => {
@@ -726,48 +741,51 @@ export function DevPhoneShell(): ReactElement {
   }, [navigateIframeHome, t]);
 
   /** Applies a backend state payload; adopts its draft when safe to do so. */
-  const applyBackendState = useCallback((payload: ReviewBackendState): void => {
-    if (payload.state !== null && typeof payload.state === 'object') {
-      setReviewState(payload.state);
-    }
-    if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
-    if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
-    setListener(payload.listener ?? null);
-    setCapturing(payload.capturing ?? null);
-    setBuildingPreview(payload.buildingPreview ?? null);
-    if (payload.concepts !== undefined && payload.concepts !== null) {
-      setConcepts(payload.concepts);
-    }
-    if (payload.draft === null || typeof payload.draft !== 'object') return;
-    // Older backends omit `additions` (and maybe `deletes`): normalise so
-    // every consumer can treat the draft arrays as always present.
-    const serverDraft: ReviewDraft = {
-      ...payload.draft,
-      edits: payload.draft.edits ?? [],
-      deletes: payload.draft.deletes ?? [],
-      pins: payload.draft.pins ?? [],
-      additions: payload.draft.additions ?? [],
-    };
-    const local = draftRef.current;
-    const localJson = JSON.stringify(local);
-    const serverJson = JSON.stringify(serverDraft);
-    const roundChanged = serverDraft.round !== local.round;
-    // SSE echoes carry the on-disk draft, which lags local edits until the
-    // autosave POST lands: never overwrite unsaved or in-flight local work.
-    if (!roundChanged && (hasUnsavedLocalRef.current || draftSaveInFlightRef.current > 0)) return;
-    if (!roundChanged && localJson !== lastSavedRef.current) return;
-    if (localJson === serverJson) return;
-    draftRef.current = serverDraft;
-    lastSavedRef.current = serverJson;
-    setDraft(serverDraft);
-    if (roundChanged) {
-      hasUnsavedLocalRef.current = false;
-      pastRef.current = [];
-      futureRef.current = [];
-      setCanUndo(false);
-      setCanRedo(false);
-    }
-  }, []);
+  const applyBackendState = useCallback(
+    (payload: ReviewBackendState): void => {
+      if (payload.state !== null && typeof payload.state === 'object') {
+        setReviewState(payload.state);
+      }
+      if (Array.isArray(payload.rounds)) setRounds(payload.rounds);
+      if (payload.git !== null && typeof payload.git === 'object') setGitInfo(payload.git);
+      setListener(payload.listener ?? null);
+      setCapturing(payload.capturing ?? null);
+      setBuildingPreview(payload.buildingPreview ?? null);
+      if (payload.concepts !== undefined && payload.concepts !== null) {
+        handleConceptsChange(payload.concepts);
+      }
+      if (payload.draft === null || typeof payload.draft !== 'object') return;
+      // Older backends omit `additions` (and maybe `deletes`): normalise so
+      // every consumer can treat the draft arrays as always present.
+      const serverDraft: ReviewDraft = {
+        ...payload.draft,
+        edits: payload.draft.edits ?? [],
+        deletes: payload.draft.deletes ?? [],
+        pins: payload.draft.pins ?? [],
+        additions: payload.draft.additions ?? [],
+      };
+      const local = draftRef.current;
+      const localJson = JSON.stringify(local);
+      const serverJson = JSON.stringify(serverDraft);
+      const roundChanged = serverDraft.round !== local.round;
+      // SSE echoes carry the on-disk draft, which lags local edits until the
+      // autosave POST lands: never overwrite unsaved or in-flight local work.
+      if (!roundChanged && (hasUnsavedLocalRef.current || draftSaveInFlightRef.current > 0)) return;
+      if (!roundChanged && localJson !== lastSavedRef.current) return;
+      if (localJson === serverJson) return;
+      draftRef.current = serverDraft;
+      lastSavedRef.current = serverJson;
+      setDraft(serverDraft);
+      if (roundChanged) {
+        hasUnsavedLocalRef.current = false;
+        pastRef.current = [];
+        futureRef.current = [];
+        setCanUndo(false);
+        setCanRedo(false);
+      }
+    },
+    [handleConceptsChange],
+  );
 
   // Visual-review backend: initial state fetch + SSE subscription.
   useEffect(() => {
@@ -805,9 +823,8 @@ export function DevPhoneShell(): ReactElement {
           return;
         }
         if (parsed.type === 'state' && parsed.state !== undefined) {
-          // Leaving the working state drops the stale "last saved file" line;
-          // the overlay only shows it while the agent is actually editing.
-          if (parsed.state.status !== 'working') setLastEditedFile(null);
+          // Leaving the working state drops the stale activity state.
+          if (parsed.state.status !== 'working') setFileActive(false);
           applyBackendState({
             state: parsed.state,
             rounds: parsed.rounds ?? [],
@@ -820,10 +837,6 @@ export function DevPhoneShell(): ReactElement {
           });
         } else if (parsed.type === 'file-activity') {
           setFileActive(true);
-          if (typeof parsed.file === 'string' && parsed.file !== '') {
-            setLastEditedFile(parsed.file.split('/').pop() ?? parsed.file);
-            setFilePulse((n) => n + 1);
-          }
           if (fileTimerRef.current !== null) window.clearTimeout(fileTimerRef.current);
           fileTimerRef.current = window.setTimeout(
             () => setFileActive(false),
@@ -961,23 +974,16 @@ export function DevPhoneShell(): ReactElement {
     prevReadyRoundRef.current = reviewState.round;
   }, [reviewState.status, reviewState.round]);
 
-  // Design concepts finished: open the window so the 3 screenshots are
-  // visible immediately (closing it never cancels a generation).
+  // Mockups finished: surface the generated images in the right drawer right
+  // away (closing the drawer never cancels a generation).
   useEffect(() => {
     const prev = prevConceptsStatusRef.current;
     if ((prev === 'requested' || prev === 'regenerating') && concepts.status === 'ready') {
-      setConceptsOpen(true);
+      setDrawerTab('mockups');
+      setDrawerOpen(true);
     }
     prevConceptsStatusRef.current = concepts.status;
   }, [concepts.status]);
-
-  // Agent lock: while working, review exits cleanly (draft preserved).
-  // Render-phase adjustment (React's documented prop→state sync pattern).
-  const agentLocked = reviewState.locked || reviewState.status === 'working';
-  if (agentLocked !== prevAgentLocked) {
-    setPrevAgentLocked(agentLocked);
-    if (agentLocked && reviewActive) setReviewActive(false);
-  }
 
   /** Commits a structural draft change with one undo step. */
   const commitDraft = useCallback((updater: (draft: ReviewDraft) => ReviewDraft): void => {
@@ -1218,19 +1224,23 @@ export function DevPhoneShell(): ReactElement {
   }, []);
 
   const working = reviewState.status === 'working';
+  const workingRoutes = reviewState.workingRoutes ?? [];
+  const currentNormalizedRoute = normalizeRoutePath(routePath);
+  const workingOnCurrentRoute =
+    working && (workingRoutes.length === 0 || workingRoutes.includes(currentNormalizedRoute));
 
   // Keep the live-motion sheet in sync with the working state, and make sure
   // it is gone once the round is no longer being edited (or on unmount).
   useEffect(() => {
-    applyLiveMotion(working);
+    applyLiveMotion(workingOnCurrentRoute);
     return () => applyLiveMotion(false);
-  }, [applyLiveMotion, working]);
+  }, [applyLiveMotion, workingOnCurrentRoute]);
 
   const onIframeLoad = useCallback((): void => {
     attachThemeObserver();
     syncFromIframe();
-    applyLiveMotion(working);
-  }, [applyLiveMotion, attachThemeObserver, syncFromIframe, working]);
+    applyLiveMotion(workingOnCurrentRoute);
+  }, [applyLiveMotion, attachThemeObserver, syncFromIframe, workingOnCurrentRoute]);
 
   /**
    * Smooth Send Feedback flow: leave Review & Edit, open Compare, and pin
@@ -1308,6 +1318,15 @@ export function DevPhoneShell(): ReactElement {
   /** Live app screen (right phone in compare mode, the only phone otherwise). */
   const liveScreenContent = (
     <>
+      {workingOnCurrentRoute ? (
+        <div className="bm-devphone-working-banner" role="status" aria-live="polite">
+          <span className="bm-devphone-dot" aria-hidden="true" />
+          <span>
+            {t.agentWorking}
+            {reviewState.summary ? ` · ${reviewState.summary}` : ''}
+          </span>
+        </div>
+      ) : null}
       <iframe
         ref={iframeRef}
         className="bm-devphone-iframe"
@@ -1347,41 +1366,6 @@ export function DevPhoneShell(): ReactElement {
         onUndo={undoReview}
         onRedo={redoReview}
       />
-      {working ? (
-        <div
-          key={filePulse}
-          className={`bm-devphone-working-scrim${fileActive ? ' is-pulse' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          <div className="bm-devphone-working-card">
-            <span className="bm-devphone-working-orb" aria-hidden="true">
-              <span className="bm-devphone-working-ring" />
-              <span className="bm-devphone-working-core">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M12 2.5L14.4 9.6L21.5 12L14.4 14.4L12 21.5L9.6 14.4L2.5 12L9.6 9.6L12 2.5Z"
-                    fill="currentColor"
-                  />
-                </svg>
-              </span>
-            </span>
-            <span className="bm-devphone-working-text">
-              <span className="bm-devphone-working-title">
-                {t.agentWorking}
-                {reviewState.agent ? (
-                  <span className="bm-devphone-working-agent">{reviewState.agent}</span>
-                ) : null}
-              </span>
-              {fileActive && lastEditedFile !== null ? (
-                <span className="bm-devphone-working-file">{lastEditedFile}</span>
-              ) : reviewState.summary !== '' ? (
-                <span className="bm-devphone-working-summary">{reviewState.summary}</span>
-              ) : null}
-            </span>
-          </div>
-        </div>
-      ) : null}
     </>
   );
 
@@ -1451,254 +1435,7 @@ export function DevPhoneShell(): ReactElement {
   );
 
   return (
-    <div className="bm-devphone-studio" data-theme={theme}>
-      <div className="bm-devphone-toolbar">
-        <div className="bm-devphone-pill" role="toolbar" aria-label={t.toolbarAria}>
-          <span
-            className={`bm-devphone-live${healthy ? ' is-live' : ' is-down'}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span className="bm-devphone-dot" aria-hidden="true" />
-            {healthy ? t.live : t.reconnecting}
-          </span>
-          {reviewState.status === 'working' ? (
-            <>
-              <span
-                className="bm-devphone-agent is-working"
-                role="status"
-                title={reviewState.summary !== '' ? reviewState.summary : t.agentWorking}
-              >
-                <span className="bm-devphone-dot" aria-hidden="true" />
-                {t.agentWorking}
-              </span>
-              <button type="button" className="bm-devphone-btn" onClick={unlockReview}>
-                {t.unlock}
-              </button>
-            </>
-          ) : reviewState.status === 'ready' ? (
-            <span className="bm-devphone-agent is-ready" role="status">
-              {t.readyRound(reviewState.round)}
-            </span>
-          ) : reviewState.status === 'changes_requested' ? (
-            <span className="bm-devphone-agent is-changes" role="status">
-              {t.changesRequestedRound(reviewState.round)}
-            </span>
-          ) : reviewState.status === 'approved' ? (
-            <span className="bm-devphone-agent is-ready" role="status">
-              {t.approvedRound(reviewState.round)}
-            </span>
-          ) : (
-            <span className="bm-devphone-agent is-idle" role="status">
-              {t.idle}
-            </span>
-          )}
-          {listener !== null ? (
-            <span
-              className="bm-devphone-listener-pill dp-listener-pill"
-              role="status"
-              title={t.aiConnectedTitle(listener.agent)}
-            >
-              <span className="bm-devphone-listener-dot dp-listener-dot" aria-hidden="true" />
-              {t.aiConnected}
-            </span>
-          ) : null}
-          {fileActive ? (
-            <span className="bm-devphone-updating" role="status">
-              <span className="bm-devphone-dot" aria-hidden="true" />
-              {t.updating}
-            </span>
-          ) : null}
-          {capturing !== null ? (
-            <span className="bm-devphone-updating" role="status">
-              <span className="bm-devphone-dot" aria-hidden="true" />
-              {t.snapshottingRoute(capturing.route)}
-            </span>
-          ) : null}
-          {buildingPreview !== null ? (
-            <span className="bm-devphone-updating" role="status">
-              <span className="bm-devphone-dot" aria-hidden="true" />
-              {t.buildingVersion(buildingPreview.round)}
-            </span>
-          ) : null}
-          <span className="bm-devphone-route" title={routePath}>
-            {routePath}
-          </span>
-          <button type="button" className="bm-devphone-btn" onClick={toggleTheme}>
-            {theme === 'dark' ? t.light : t.dark}
-          </button>
-          <select
-            className="bm-devphone-lang-select"
-            aria-label="Reviewer language"
-            value={lang}
-            onChange={(event) => setLang(event.target.value as typeof lang)}
-          >
-            {REVIEW_LANG_OPTIONS.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            aria-pressed={!fitMode}
-            onClick={() => setFitMode((current) => !current)}
-          >
-            {fitMode ? '100%' : t.fit}
-          </button>
-          <button type="button" className="bm-devphone-btn" onClick={reloadIframe}>
-            {t.reload}
-          </button>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            aria-pressed={compareActive}
-            title={t.compareTitle}
-            onClick={() => setComparePref(compareActive ? false : true)}
-          >
-            {compareActive ? t.single : t.compare}
-          </button>
-          <button
-            type="button"
-            className="bm-devphone-btn is-accent"
-            disabled={signInState === 'busy'}
-            onClick={() => void devSignIn()}
-          >
-            {signInState === 'busy' ? t.signingIn : t.devSignIn}
-          </button>
-          <button
-            type="button"
-            className={`bm-devphone-btn bm-devphone-review-btn${reviewActive ? ' is-active' : ''}${reviewState.status === 'ready' && !reviewActive ? ' is-ready' : ''}`}
-            aria-pressed={reviewActive}
-            disabled={reviewState.locked}
-            title={reviewState.locked ? t.reviewEditLockedTitle : t.reviewEditTitle}
-            onClick={toggleReviewActive}
-          >
-            {t.reviewEdit}
-          </button>
-          <button
-            type="button"
-            className="bm-devphone-btn"
-            aria-pressed={drawerOpen && drawerTab === 'history'}
-            onClick={() => {
-              if (drawerOpen && drawerTab === 'history') {
-                setDrawerOpen(false);
-              } else {
-                setDrawerTab('history');
-                setDrawerOpen(true);
-              }
-            }}
-          >
-            {t.history}
-            {rounds.length > 0 ? <span className="bm-devphone-count">{rounds.length}</span> : null}
-          </button>
-          {signInState === 'error' && signInMessage !== null ? (
-            <span
-              className={`bm-devphone-feedback is-${signInState}`}
-              role="status"
-              aria-live="polite"
-            >
-              {signInMessage}
-            </span>
-          ) : null}
-        </div>
-      </div>
-      {reviewActive ? (
-        <div className="bm-devphone-toolbar bm-devphone-subbar-row">
-          <div
-            className="bm-devphone-pill bm-devphone-subbar"
-            role="toolbar"
-            aria-label={t.reviewToolsAria}
-          >
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              aria-pressed={reviewMode === 'use'}
-              onClick={() => setReviewMode('use')}
-            >
-              {t.modeUse} <span className="bm-devphone-kbd">(U)</span>
-            </button>
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              aria-pressed={reviewMode === 'edit'}
-              onClick={() => setReviewMode('edit')}
-            >
-              {t.modeEdit} <span className="bm-devphone-kbd">(E)</span>
-            </button>
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              aria-pressed={reviewMode === 'add'}
-              onClick={() => setReviewMode('add')}
-            >
-              {t.modeAdd} <span className="bm-devphone-kbd">(A)</span>
-            </button>
-            {reviewMode === 'add' ? (
-              <span
-                className="bm-devphone-shape-picker"
-                role="group"
-                aria-label={t.shapePickerAria}
-              >
-                {SHAPE_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="bm-devphone-btn"
-                    aria-pressed={addShapeKind === kind}
-                    onClick={() => setAddShapeKind(kind)}
-                  >
-                    {shapeLabel(kind, t)}
-                  </button>
-                ))}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              aria-pressed={reviewMode === 'pin'}
-              onClick={() => setReviewMode('pin')}
-            >
-              {t.modePin} <span className="bm-devphone-kbd">(P)</span>
-            </button>
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              disabled={!canUndo}
-              onClick={undoReview}
-            >
-              {t.undo}
-            </button>
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              disabled={!canRedo}
-              onClick={redoReview}
-            >
-              {t.redo}
-            </button>
-            <button type="button" className="bm-devphone-btn" onClick={resetAllReview}>
-              {t.resetAll}
-            </button>
-            <button
-              type="button"
-              className="bm-devphone-btn"
-              aria-pressed={drawerOpen && drawerTab === 'review'}
-              onClick={() => {
-                if (drawerOpen && drawerTab === 'review') {
-                  setDrawerOpen(false);
-                } else {
-                  setDrawerTab('review');
-                  setDrawerOpen(true);
-                }
-              }}
-            >
-              {t.reviewPanel}
-            </button>
-          </div>
-        </div>
-      ) : null}
+    <div className="bm-devphone-studio bm-devphone-shell" data-theme={theme}>
       <div className="bm-devphone-workspace">
         {compareActive ? (
           <aside
@@ -1811,80 +1548,354 @@ export function DevPhoneShell(): ReactElement {
             ) : null}
           </aside>
         ) : null}
-        <main className="bm-devphone-stage" ref={stageRef}>
-          {compareActive ? (
-            <div className="bm-devphone-compare">
-              <div className="bm-devphone-compare-col">
-                <div className="bm-devphone-compare-caption" title={leftCaption}>
-                  {leftCaption}
-                </div>
-                <div
-                  className="bm-devphone-scalebox"
-                  style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+        <div className="bm-devphone-center">
+          <div className="bm-devphone-toolbar">
+            <div className="bm-devphone-pill" role="toolbar" aria-label={t.toolbarAria}>
+              <span
+                className={`bm-devphone-live${healthy ? ' is-live' : ' is-down'}`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="bm-devphone-dot" aria-hidden="true" />
+                {healthy ? t.live : t.reconnecting}
+              </span>
+              {workingOnCurrentRoute ? (
+                <>
+                  <span
+                    className="bm-devphone-agent is-working"
+                    role="status"
+                    title={reviewState.summary !== '' ? reviewState.summary : t.agentWorking}
+                  >
+                    <span className="bm-devphone-dot" aria-hidden="true" />
+                    {t.agentWorking}
+                  </span>
+                  <button type="button" className="bm-devphone-btn" onClick={unlockReview}>
+                    {t.unlock}
+                  </button>
+                </>
+              ) : reviewState.status === 'ready' ? (
+                <span className="bm-devphone-agent is-ready" role="status">
+                  {t.readyRound(reviewState.round)}
+                </span>
+              ) : reviewState.status === 'changes_requested' ? (
+                <span className="bm-devphone-agent is-changes" role="status">
+                  {t.changesRequestedRound(reviewState.round)}
+                </span>
+              ) : reviewState.status === 'approved' ? (
+                <span className="bm-devphone-agent is-ready" role="status">
+                  {t.approvedRound(reviewState.round)}
+                </span>
+              ) : (
+                <span className="bm-devphone-agent is-idle" role="status">
+                  {t.idle}
+                </span>
+              )}
+              {listener !== null ? (
+                <span
+                  className="bm-devphone-listener-pill dp-listener-pill"
+                  role="status"
+                  title={t.aiConnectedTitle(listener.agent)}
                 >
-                  {renderPhoneFrame(leftScreenContent)}
-                </div>
-              </div>
-              <div className="bm-devphone-compare-mid">
-                <div className="bm-devphone-compare-arrow" aria-hidden="true">
-                  →
-                </div>
+                  <span className="bm-devphone-listener-dot dp-listener-dot" aria-hidden="true" />
+                  {t.aiConnected}
+                </span>
+              ) : null}
+              {fileActive ? (
+                <span className="bm-devphone-updating" role="status">
+                  <span className="bm-devphone-dot" aria-hidden="true" />
+                  {t.updating}
+                </span>
+              ) : null}
+              {capturing !== null ? (
+                <span className="bm-devphone-updating" role="status">
+                  <span className="bm-devphone-dot" aria-hidden="true" />
+                  {t.snapshottingRoute(capturing.route)}
+                </span>
+              ) : null}
+              {buildingPreview !== null ? (
+                <span className="bm-devphone-updating" role="status">
+                  <span className="bm-devphone-dot" aria-hidden="true" />
+                  {t.buildingVersion(buildingPreview.round)}
+                </span>
+              ) : null}
+              <span className="bm-devphone-route" title={routePath}>
+                {routePath}
+              </span>
+              <button type="button" className="bm-devphone-btn" onClick={toggleTheme}>
+                {theme === 'dark' ? t.light : t.dark}
+              </button>
+              <select
+                className="bm-devphone-lang-select"
+                aria-label="Reviewer language"
+                value={lang}
+                onChange={(event) => setLang(event.target.value as typeof lang)}
+              >
+                {REVIEW_LANG_OPTIONS.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="bm-devphone-btn"
+                aria-pressed={!fitMode}
+                onClick={() => setFitMode((current) => !current)}
+              >
+                {fitMode ? '100%' : t.fit}
+              </button>
+              <button type="button" className="bm-devphone-btn" onClick={reloadIframe}>
+                {t.reload}
+              </button>
+              <button
+                type="button"
+                className="bm-devphone-btn"
+                aria-pressed={compareActive}
+                title={t.compareTitle}
+                onClick={() => setComparePref(compareActive ? false : true)}
+              >
+                {compareActive ? t.single : t.compare}
+              </button>
+              <button
+                type="button"
+                className="bm-devphone-btn is-accent"
+                disabled={signInState === 'busy'}
+                onClick={() => void devSignIn()}
+              >
+                {signInState === 'busy' ? t.signingIn : t.devSignIn}
+              </button>
+              <button
+                type="button"
+                className={`bm-devphone-btn bm-devphone-review-btn${reviewActive ? ' is-active' : ''}${reviewState.status === 'ready' && !reviewActive ? ' is-ready' : ''}`}
+                aria-pressed={reviewActive}
+                title={t.reviewEditTitle}
+                onClick={toggleReviewActive}
+              >
+                {t.reviewEdit}
+              </button>
+              <button
+                type="button"
+                className="bm-devphone-btn"
+                aria-pressed={drawerOpen && drawerTab === 'history'}
+                onClick={() => {
+                  if (drawerOpen && drawerTab === 'history') {
+                    setDrawerOpen(false);
+                  } else {
+                    setDrawerTab('history');
+                    setDrawerOpen(true);
+                  }
+                }}
+              >
+                {t.history}
+                {rounds.length > 0 ? (
+                  <span className="bm-devphone-count">{rounds.length}</span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                className="bm-devphone-btn"
+                aria-pressed={drawerOpen && drawerTab === 'mockups'}
+                title={t.tabMockups}
+                onClick={() => {
+                  if (drawerOpen && drawerTab === 'mockups') {
+                    setDrawerOpen(false);
+                  } else {
+                    setDrawerTab('mockups');
+                    setDrawerOpen(true);
+                  }
+                }}
+              >
+                {t.tabMockups}
+                {concepts.status === 'ready' ||
+                concepts.status === 'requested' ||
+                concepts.status === 'regenerating' ? (
+                  <span
+                    className="bm-devphone-count bm-devphone-count-dot"
+                    data-status={concepts.status}
+                  />
+                ) : null}
+              </button>
+              {signInState === 'error' && signInMessage !== null ? (
+                <span
+                  className={`bm-devphone-feedback is-${signInState}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {signInMessage}
+                </span>
+              ) : null}
+            </div>
+          </div>
+          {reviewActive ? (
+            <div className="bm-devphone-toolbar bm-devphone-subbar-row">
+              <div
+                className="bm-devphone-pill bm-devphone-subbar"
+                role="toolbar"
+                aria-label={t.reviewToolsAria}
+              >
                 <button
                   type="button"
-                  className="bm-devphone-btn bm-devphone-compare-sync"
-                  aria-pressed={routeSynced}
-                  title={t.syncRouteTitle}
-                  onClick={() => setRouteSynced((v) => !v)}
+                  className="bm-devphone-btn"
+                  aria-pressed={reviewMode === 'use'}
+                  onClick={() => setReviewMode('use')}
                 >
-                  {routeSynced ? t.synced : t.unlinked}
+                  {t.modeUse} <span className="bm-devphone-kbd">(U)</span>
+                </button>
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  aria-pressed={reviewMode === 'edit'}
+                  onClick={() => setReviewMode('edit')}
+                >
+                  {t.modeEdit} <span className="bm-devphone-kbd">(E)</span>
+                </button>
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  aria-pressed={reviewMode === 'add'}
+                  onClick={() => setReviewMode('add')}
+                >
+                  {t.modeAdd} <span className="bm-devphone-kbd">(A)</span>
+                </button>
+                {reviewMode === 'add' ? (
+                  <span
+                    className="bm-devphone-shape-picker"
+                    role="group"
+                    aria-label={t.shapePickerAria}
+                  >
+                    {SHAPE_KINDS.map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="bm-devphone-btn"
+                        aria-pressed={addShapeKind === kind}
+                        onClick={() => setAddShapeKind(kind)}
+                      >
+                        {shapeLabel(kind, t)}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  aria-pressed={reviewMode === 'pin'}
+                  onClick={() => setReviewMode('pin')}
+                >
+                  {t.modePin} <span className="bm-devphone-kbd">(P)</span>
+                </button>
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  disabled={!canUndo}
+                  onClick={undoReview}
+                >
+                  {t.undo}
+                </button>
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  disabled={!canRedo}
+                  onClick={redoReview}
+                >
+                  {t.redo}
+                </button>
+                <button type="button" className="bm-devphone-btn" onClick={resetAllReview}>
+                  {t.resetAll}
+                </button>
+                <button
+                  type="button"
+                  className="bm-devphone-btn"
+                  aria-pressed={drawerOpen && drawerTab === 'review'}
+                  onClick={() => {
+                    if (drawerOpen && drawerTab === 'review') {
+                      setDrawerOpen(false);
+                    } else {
+                      setDrawerTab('review');
+                      setDrawerOpen(true);
+                    }
+                  }}
+                >
+                  {t.reviewPanel}
                 </button>
               </div>
-              <div className="bm-devphone-compare-col">
-                <div className="bm-devphone-compare-caption" title={rightCaption}>
-                  {rightCaption}
+            </div>
+          ) : null}
+          <main className="bm-devphone-stage" ref={stageRef}>
+            {compareActive ? (
+              <div className="bm-devphone-compare">
+                <div className="bm-devphone-compare-col">
+                  <div className="bm-devphone-compare-caption" title={leftCaption}>
+                    {leftCaption}
+                  </div>
+                  <div
+                    className="bm-devphone-scalebox"
+                    style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+                  >
+                    {renderPhoneFrame(leftScreenContent)}
+                  </div>
                 </div>
-                <div
-                  className="bm-devphone-scalebox"
-                  style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
-                >
-                  {renderPhoneFrame(liveScreenContent)}
+                <div className="bm-devphone-compare-mid">
+                  <div className="bm-devphone-compare-arrow" aria-hidden="true">
+                    →
+                  </div>
+                  <button
+                    type="button"
+                    className="bm-devphone-btn bm-devphone-compare-sync"
+                    aria-pressed={routeSynced}
+                    title={t.syncRouteTitle}
+                    onClick={() => setRouteSynced((v) => !v)}
+                  >
+                    {routeSynced ? t.synced : t.unlinked}
+                  </button>
+                </div>
+                <div className="bm-devphone-compare-col">
+                  <div className="bm-devphone-compare-caption" title={rightCaption}>
+                    {rightCaption}
+                  </div>
+                  <div
+                    className="bm-devphone-scalebox"
+                    style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+                  >
+                    {renderPhoneFrame(liveScreenContent)}
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            <div
-              className="bm-devphone-scalebox"
-              style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+            ) : (
+              <div
+                className="bm-devphone-scalebox"
+                style={{ width: PHONE_WIDTH * scale, height: PHONE_HEIGHT * scale }}
+              >
+                {renderPhoneFrame(liveScreenContent)}
+              </div>
+            )}
+            <button
+              type="button"
+              className={`bm-concepts-bubble${conceptsOpen ? ' is-active' : ''}${concepts.status === 'ready' ? ' is-ready' : ''}${concepts.status === 'requested' || concepts.status === 'regenerating' ? ' is-working' : ''}`}
+              aria-pressed={conceptsOpen}
+              aria-label={t.conceptsBubbleTitle}
+              title={t.conceptsBubbleTitle}
+              data-status={concepts.status}
+              onClick={() => setConceptsOpen((current) => !current)}
             >
-              {renderPhoneFrame(liveScreenContent)}
-            </div>
-          )}
-          <button
-            type="button"
-            className={`bm-concepts-bubble${conceptsOpen ? ' is-active' : ''}${concepts.status === 'ready' ? ' is-ready' : ''}${concepts.status === 'requested' || concepts.status === 'regenerating' ? ' is-working' : ''}`}
-            aria-pressed={conceptsOpen}
-            aria-label={t.conceptsBubbleTitle}
-            title={t.conceptsBubbleTitle}
-            data-status={concepts.status}
-            onClick={() => setConceptsOpen((current) => !current)}
-          >
-            <span className="bm-concepts-bubble-icon" aria-hidden="true">
-              ✦
-            </span>
-            <span className="bm-concepts-bubble-label">
-              {concepts.status === 'requested' || concepts.status === 'regenerating'
-                ? t.conceptsBubbleDesigning
-                : concepts.status === 'ready'
-                  ? t.conceptsBubbleReady
-                  : t.conceptsBubbleGenerate}
-            </span>
-            {concepts.status === 'ready' ||
-            concepts.status === 'requested' ||
-            concepts.status === 'regenerating' ? (
-              <span className="bm-concepts-bubble-dot" aria-hidden="true" />
-            ) : null}
-          </button>
-        </main>
+              <span className="bm-concepts-bubble-icon" aria-hidden="true">
+                ✦
+              </span>
+              <span className="bm-concepts-bubble-label">
+                {concepts.status === 'requested' || concepts.status === 'regenerating'
+                  ? t.conceptsBubbleDesigning
+                  : concepts.status === 'ready'
+                    ? t.conceptsBubbleReady
+                    : t.conceptsBubbleGenerate}
+              </span>
+              {concepts.status === 'ready' ||
+              concepts.status === 'requested' ||
+              concepts.status === 'regenerating' ? (
+                <span className="bm-concepts-bubble-dot" aria-hidden="true" />
+              ) : null}
+            </button>
+          </main>
+        </div>
         {drawerOpen ? (
           <ReviewDrawer
             lang={lang}
@@ -1909,6 +1920,9 @@ export function DevPhoneShell(): ReactElement {
             onAfterRevert={reloadIframe}
             onFeedbackSubmitted={handleFeedbackSubmitted}
             listener={listener}
+            concepts={concepts}
+            onConceptsChange={handleConceptsChange}
+            onOpenConceptsModal={() => setConceptsOpen(true)}
           />
         ) : null}
       </div>
@@ -1920,7 +1934,7 @@ export function DevPhoneShell(): ReactElement {
           theme={theme}
           listener={listener}
           onClose={() => setConceptsOpen(false)}
-          onConceptsChange={setConcepts}
+          onConceptsChange={handleConceptsChange}
         />
       ) : null}
     </div>

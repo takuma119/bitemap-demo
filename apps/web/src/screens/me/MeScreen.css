@@ -1,0 +1,334 @@
+/* 個人 hero: BiteMap-native Taiwanese craft food-club VIP member card.
+   Warm cotton-parchment stock, antique-brass letterpress frame, cameo creature
+   medallion, die-cut ticket perforation notches, and a toasted-cream action stub.
+   All colors derive from BiteMap tokens in tokens.css (zero raw hex). */
+
+.bm-me-hero.bm-me-vip-card {
+  --vip-surface-top: color-mix(in srgb, var(--c-card) 86%, var(--c-butter-soft));
+  --vip-surface-bot: color-mix(in srgb, var(--c-inset) 76%, var(--c-butter-soft));
+  --vip-glow: color-mix(in srgb, var(--c-butter) 18%, transparent);
+  --vip-stub-bg: color-mix(in srgb, var(--c-bg) 68%, var(--c-butter-soft));
+  --vip-border: color-mix(in srgb, var(--c-butter-deep) 46%, var(--c-line-2));
+  --vip-frame: color-mix(in srgb, var(--c-butter-deep) 34%, var(--c-line));
+  --vip-perf: color-mix(in srgb, var(--c-butter-deep) 40%, var(--c-line-2));
+  --vip-bevel: rgb(255 255 255 / 0.88);
+  --vip-shadow: 0 2px 4px rgb(70 50 20 / 0.05), 0 12px 26px -10px rgb(70 50 20 / 0.16);
+  --vip-pill-top: color-mix(in srgb, var(--c-butter-soft) 78%, var(--c-card));
+  --vip-pill-bot: color-mix(in srgb, var(--c-butter) 48%, var(--c-butter-soft));
+  --vip-gold-ink: var(--c-butter-text);
+  --vip-serial: color-mix(in srgb, var(--c-ink) 78%, var(--c-butter-text));
+  --vip-watermark: color-mix(in srgb, var(--c-butter-deep) 52%, var(--c-ink-3));
+  --vip-watermark-opacity: 0.14;
+  --vip-medallion-bg: radial-gradient(
+    circle at 50% 42%,
+    var(--c-card) 0%,
+    color-mix(in srgb, var(--c-inset) 80%, var(--c-butter-soft)) 74%,
+    color-mix(in srgb, var(--c-line) 75%, var(--c-butter-soft)) 100%
+  );
+  --vip-ring: color-mix(in srgb, var(--c-butter-deep) 64%, var(--c-butter-line));
+  --vip-ring-outer: color-mix(in srgb, var(--c-butter-deep) 38%, var(--c-line-2));
+  --vip-xp-track: color-mix(in srgb, var(--c-line) 82%, var(--c-butter-soft));
+  --vip-btn-sec-bg: var(--c-card);
+  --vip-btn-sec-border: color-mix(in srgb, var(--c-butter-deep) 38%, var(--c-line-2));
+
+  position: relative;
+  overflow: visible;
+  margin: 14px 0 8px;
+  padding: 0;
+  border-radius: 22px;
+  border: 1.5px solid var(--vip-border);
+  box-shadow: var(--vip-shadow);
+  color: var(--c-ink);
+}
+
+/* Upper credential face: heavyweight warm cream cotton stock. */
+.bm-me-vip-body {
+  position: relative;
+  overflow: hidden;
+  padding: 15px 17px 15px;
+  border-radius: 20.5px 20.5px 0 0;
+  background:
+    radial-gradient(circle at 92% 8%, var(--vip-glow) 0%, transparent 48%),
+    linear-gradient(155deg, var(--vip-surface-top) 0%, var(--vip-surface-bot) 100%);
+  box-shadow: inset 0 1px 0 var(--vip-bevel);
+}
+
+/* Inset antique-brass letterpress frame with vintage concave top corners. */
+.bm-me-vip-frame {
+  position: absolute;
+  inset: 7px 7px 2px;
+  border: 1px solid var(--vip-frame);
+  border-bottom: none;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bm-me-vip-frame::before,
+.bm-me-vip-frame::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  width: 13px;
+  height: 13px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid var(--vip-frame);
+  background: var(--vip-surface-top);
+}
+
+.bm-me-vip-frame::before {
+  left: -7px;
+  clip-path: inset(6px 0 0 6px);
+}
+
+.bm-me-vip-frame::after {
+  right: -7px;
+  clip-path: inset(6px 6px 0 0);
+}
+
+/* Ultra-quiet circular food-guild watermark behind the serial number. */
+.bm-me-vip-watermark {
+  position: absolute;
+  top: -18px;
+  right: -16px;
+  width: 104px;
+  height: 104px;
+  color: var(--vip-watermark);
+  opacity: var(--vip-watermark-opacity);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Foil micro-header: VIP seal + club name on left, member serial on right. */
+.bm-me-vip-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 13px;
+  padding: 0 2px 10px;
+  border-bottom: 1px solid var(--vip-frame);
+}
+
+.bm-me-vip-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bm-me-vip-seal {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--vip-border);
+  background: linear-gradient(180deg, var(--vip-pill-top) 0%, var(--vip-pill-bot) 100%);
+  box-shadow: inset 0 1px 0 var(--vip-bevel);
+  color: var(--vip-gold-ink);
+  font-family: var(--f-disp);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+}
+
+.bm-me-vip-brand {
+  overflow: hidden;
+  color: var(--vip-gold-ink);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-me-vip-no {
+  flex: none;
+  color: var(--vip-serial);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Credential stage: cameo portrait + member hierarchy. */
+.bm-me-hero.bm-me-vip-card .bm-me-stage {
+  position: relative;
+  z-index: 1;
+  gap: 15px;
+  padding: 0 2px;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-character {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 2px solid var(--vip-ring);
+  background: var(--vip-medallion-bg);
+  box-shadow:
+    0 0 0 3px var(--vip-surface-top),
+    0 0 0 4px var(--vip-ring-outer),
+    inset 0 2px 6px rgb(70 50 20 / 0.08),
+    0 4px 10px -4px rgb(70 50 20 / 0.16);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-identity {
+  gap: 4px;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-name {
+  font-family: var(--f-disp);
+  font-size: 22px;
+  color: var(--c-ink);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-edit-btn {
+  color: var(--c-ink-3);
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-edit-btn:active {
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
+  color: var(--c-ink);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-meta {
+  color: var(--c-ink-2);
+  font-size: 12.5px;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-level {
+  margin-top: 3px;
+  color: var(--vip-gold-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-xp-track {
+  margin-top: 2px;
+  background: var(--vip-xp-track);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-xp-track span {
+  background: var(--c-leaf);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-bites-pill {
+  margin-top: 6px;
+  border: 1px solid var(--vip-border);
+  background: linear-gradient(180deg, var(--vip-pill-top) 0%, var(--vip-pill-bot) 100%);
+  box-shadow:
+    inset 0 1px 0 var(--vip-bevel),
+    0 1px 2px rgb(70 50 20 / 0.08);
+  color: var(--vip-gold-ink);
+}
+
+/* Ticket perforation band with die-cut semicircular side notches. */
+.bm-me-vip-perf {
+  position: relative;
+  z-index: 2;
+  height: 1px;
+  background: var(--vip-stub-bg);
+}
+
+.bm-me-vip-perf-line {
+  margin: 0 14px;
+  border-top: 1.5px dashed var(--vip-perf);
+}
+
+.bm-me-vip-perf::before,
+.bm-me-vip-perf::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--vip-border);
+  background: var(--c-bg);
+  transform: translateY(-50%);
+  z-index: 3;
+}
+
+.bm-me-vip-perf::before {
+  left: -9.75px;
+  clip-path: inset(0 0 0 8px);
+}
+
+.bm-me-vip-perf::after {
+  right: -9.75px;
+  clip-path: inset(0 8px 0 0);
+}
+
+/* Lower toasted-parchment action stub. */
+.bm-me-vip-stub {
+  padding: 13px 16px 15px;
+  border-radius: 0 0 20.5px 20.5px;
+  background: var(--vip-stub-bg);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-actions {
+  margin-top: 0;
+  gap: 11px;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-btn {
+  height: 44px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-btn-primary {
+  background: var(--c-coral);
+  color: var(--c-on-coral);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--c-coral) 30%, transparent);
+}
+
+.bm-me-hero.bm-me-vip-card .bm-me-btn-secondary {
+  background: var(--vip-btn-sec-bg);
+  border: 1px solid var(--vip-btn-sec-border);
+  color: var(--c-ink);
+  box-shadow: 0 1px 2px rgb(70 50 20 / 0.05);
+}
+
+/* Dark theme (:root.dark — set on <html> by ThemeProvider). */
+:root.dark .bm-me-hero.bm-me-vip-card {
+  --vip-surface-top: color-mix(in srgb, var(--c-card) 92%, var(--c-butter-soft));
+  --vip-surface-bot: var(--c-card);
+  --vip-glow: color-mix(in srgb, var(--c-butter) 14%, transparent);
+  --vip-stub-bg: color-mix(in srgb, var(--c-bg) 52%, var(--c-card));
+  --vip-border: color-mix(in srgb, var(--c-butter) 38%, var(--c-line-2));
+  --vip-frame: color-mix(in srgb, var(--c-butter) 22%, var(--c-line));
+  --vip-perf: color-mix(in srgb, var(--c-butter) 30%, var(--c-line-2));
+  --vip-bevel: rgb(255 255 255 / 0.08);
+  --vip-shadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 14px 28px -10px rgb(0 0 0 / 0.55);
+  --vip-pill-top: color-mix(in srgb, var(--c-butter-soft) 88%, var(--c-card));
+  --vip-pill-bot: color-mix(in srgb, var(--c-butter) 26%, var(--c-butter-soft));
+  --vip-gold-ink: var(--c-butter);
+  --vip-serial: var(--c-ink-2);
+  --vip-watermark: var(--c-butter);
+  --vip-watermark-opacity: 0.1;
+  --vip-medallion-bg: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in srgb, var(--c-ink) 88%, var(--c-butter-soft)) 0%,
+    color-mix(in srgb, var(--c-ink-2) 65%, var(--c-butter-soft)) 100%
+  );
+  --vip-ring: color-mix(in srgb, var(--c-butter) 62%, var(--c-butter-line));
+  --vip-ring-outer: color-mix(in srgb, var(--c-butter) 28%, var(--c-line-2));
+  --vip-xp-track: color-mix(in srgb, var(--c-inset) 70%, var(--c-line));
+  --vip-btn-sec-bg: color-mix(in srgb, var(--c-card) 85%, var(--c-line-2));
+  --vip-btn-sec-border: color-mix(in srgb, var(--c-butter) 32%, var(--c-line-2));
+}
+
+:root.dark .bm-me-hero.bm-me-vip-card .bm-me-character {
+  box-shadow:
+    0 0 0 3px var(--vip-surface-top),
+    0 0 0 4px var(--vip-ring-outer),
+    inset 0 2px 6px rgb(0 0 0 / 0.24),
+    0 4px 12px -4px rgb(0 0 0 / 0.45);
+}

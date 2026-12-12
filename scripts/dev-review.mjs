@@ -39,6 +39,7 @@ Usage: pnpm review <command> [args]
 
 Commands:
   start "<summary>" [--agent <name>]        Begin a working round (locks the UI for editing)
+      [--route <path>]                      Track route(s) being worked on (repeatable/comma-separated)
   ready "<summary>" [--agent <name>]        Checkpoint-commit and mark the round ready for review
       [--no-commit] [--screenshot]          --no-commit: local-only review, no commit (main-safe)
   wait [--timeout <seconds>] [--next]       Block until feedback is submitted or the round is approved
@@ -100,6 +101,7 @@ function parseArgs(argv) {
     screenshot: false,
     next: false,
     agent: undefined,
+    route: [],
     session: undefined,
     timeout: undefined,
     titles: undefined,
@@ -127,6 +129,11 @@ function parseArgs(argv) {
       flags.agent = argv[i];
     } else if (arg.startsWith('--agent=')) {
       flags.agent = arg.slice('--agent='.length);
+    } else if (arg === '--route') {
+      i += 1;
+      if (typeof argv[i] === 'string') flags.route.push(argv[i]);
+    } else if (arg.startsWith('--route=')) {
+      flags.route.push(arg.slice('--route='.length));
     } else if (arg === '--timeout') {
       i += 1;
       flags.timeout = argv[i];
@@ -292,6 +299,7 @@ async function cmdWait(root, flags) {
           console.log(`Iteration: ${concepts.iteration}`);
           console.log(`Route: ${concepts.route}`);
           console.log(`Theme: ${concepts.theme}`);
+          console.log(`Engine: ${concepts.engine}`);
           console.log(
             `Target: ${concepts.target === 'new_page' ? 'Design a new page' : `Redesign current page (${concepts.route})`}`,
           );
@@ -444,6 +452,7 @@ function cmdConcepts(root, positional, flags) {
     if (concepts.id) console.log(`Session:    ${concepts.id}`);
     console.log(`Route:      ${concepts.route}`);
     console.log(`Theme:      ${concepts.theme}`);
+    console.log(`Engine: ${concepts.engine}`);
     console.log(
       `Target: ${concepts.target === 'new_page' ? 'Design a new page' : `Redesign current page (${concepts.route})`}`,
     );
@@ -492,6 +501,7 @@ function cmdStatus(root, flags) {
   console.log(`Head:     ${shortSha(state.headSha)}`);
   if (state.agent) console.log(`Agent:    ${state.agent}`);
   if (state.summary) console.log(`Summary:  ${state.summary}`);
+  if (state.workingRoutes?.length > 0) console.log(`Routes:   ${state.workingRoutes.join(', ')}`);
   if (state.approvedRound !== null) console.log(`Approved: round ${state.approvedRound}`);
   return 0;
 }
@@ -580,13 +590,16 @@ async function main(argv) {
 
   switch (command) {
     case 'start': {
-      const options = { summary };
+      const options = { summary, routes: flags.route };
       if (flags.agent !== undefined) options.agent = flags.agent;
       const { state } = startRound(root, options);
       console.log(
         `Round ${state.round} started (working, locked). Agent: ${state.agent ?? 'ai-agent'}`,
       );
       if (state.summary) console.log(`Summary: ${state.summary}`);
+      if (state.workingRoutes?.length > 0) {
+        console.log(`Routes:   ${state.workingRoutes.join(', ')}`);
+      }
       console.log('Edit the UI, then run `pnpm review ready "<summary>"`.');
       return 0;
     }

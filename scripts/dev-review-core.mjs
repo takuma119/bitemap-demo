@@ -47,6 +47,7 @@ const VALID_CONCEPT_STATUSES = [
 ];
 const CONCEPT_OPTION_INDEXES = [1, 2, 3];
 const VALID_CONCEPT_TARGETS = ['redesign', 'new_page'];
+const CONCEPT_ENGINES = new Set(['both', 'neon-high', 'nano-banana']);
 const MAX_DIFF_LINES = 200;
 
 /** A listener heartbeat older than this (ms) counts as disconnected. */
@@ -453,6 +454,73 @@ function writeTextAtomic(filePath, text) {
   }
 }
 
+/**
+ * Normalizes working-route values: keeps unique strings starting with
+ * `/`, stripped of any `?query` / `#hash` suffix and trailing slashes.
+ * A bare string is split on commas and whitespace.
+ */
+export function normalizeWorkingRoutes(value) {
+  const candidates = [];
+  if (typeof value === 'string') {
+    candidates.push(...value.split(/[,\s]+/));
+  } else if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry !== 'string') continue;
+      candidates.push(...entry.split(/[,\s]+/));
+    }
+  }
+  const seen = new Set();
+  const routes = [];
+  for (const candidate of candidates) {
+    const stripped = candidate.split(/[?#]/)[0] ?? '';
+    if (!stripped.startsWith('/')) continue;
+    const normalized = stripped.length > 1 ? stripped.replace(/\/+$/, '') : stripped;
+    if (normalized === '' || normalized.startsWith('//') || seen.has(normalized)) continue;
+    seen.add(normalized);
+    routes.push(normalized);
+  }
+  return routes;
+}
+
+/** First path segments that are filesystem roots, never app routes. */
+const SUMMARY_ROUTE_IGNORE_FIRST_SEGMENTS = new Set([
+  'apps',
+  'etc',
+  'home',
+  'opt',
+  'private',
+  'root',
+  'src',
+  'srv',
+  'tmp',
+  'usr',
+  'var',
+]);
+
+/**
+ * Finds route-like tokens in a summary (e.g. `/me`, `/chat-home`,
+ * `/map-place`, `/legal/privacy`). A token must follow the start of the
+ * string or a separator, so file paths like `apps/web/...` never match,
+ * and filesystem roots like `/home/...` are ignored.
+ */
+export function extractRoutesFromSummary(summary) {
+  if (typeof summary !== 'string' || summary === '') return [];
+  const pattern =
+    /(?:^|[\s(,`'"“”‘’=:：、，。；！？「『【\u3400-\u9fff])(\/[a-z][a-z0-9-]*(?:\/[a-z0-9-]+)*)/g;
+  const seen = new Set();
+  const routes = [];
+  for (const match of summary.matchAll(pattern)) {
+    const route = match[1];
+    if (!route) continue;
+    const firstSegment = route.slice(1).split('/')[0];
+    if (SUMMARY_ROUTE_IGNORE_FIRST_SEGMENTS.has(firstSegment)) continue;
+    if (seen.has(route)) continue;
+    seen.add(route);
+    routes.push(route);
+  }
+  return routes;
+}
+
 function defaultState(gitInfo) {
   return {
     status: 'idle',
@@ -461,6 +529,7 @@ function defaultState(gitInfo) {
     summary: '',
     updatedAt: nowIso(),
     locked: false,
+    workingRoutes: [],
     branch: gitInfo?.branch ?? null,
     headSha: gitInfo?.headSha ?? null,
     approvedRound: null,
@@ -470,6 +539,7 @@ function defaultState(gitInfo) {
 function normalizeState(raw, gitInfo) {
   const base = defaultState(gitInfo);
   if (!isPlainObject(raw)) return base;
+  const workingRoutes = normalizeWorkingRoutes(raw.workingRoutes);
   return {
     status: VALID_STATUSES.includes(raw.status) ? raw.status : 'idle',
     round: toFiniteNumber(raw.round) ?? 0,
@@ -477,6 +547,7 @@ function normalizeState(raw, gitInfo) {
     summary: typeof raw.summary === 'string' ? raw.summary : '',
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
     locked: raw.locked === true,
+    workingRoutes: workingRoutes.length > 0 ? workingRoutes : normalizeWorkingRoutes(raw.routes),
     branch: gitInfo?.branch ?? (typeof raw.branch === 'string' ? raw.branch : null),
     headSha: gitInfo?.headSha ?? (typeof raw.headSha === 'string' ? raw.headSha : null),
     approvedRound: toFiniteNumber(raw.approvedRound),
@@ -501,6 +572,7 @@ function normalizeRound(raw) {
   if (!isPlainObject(raw)) return null;
   const round = toFiniteNumber(raw.round);
   if (round === null) return null;
+  const workingRoutes = normalizeWorkingRoutes(raw.workingRoutes);
   return {
     round,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso(),
@@ -519,6 +591,7 @@ function normalizeRound(raw) {
     prSummaryPath: typeof raw.prSummaryPath === 'string' ? raw.prSummaryPath : null,
     approvedAt: typeof raw.approvedAt === 'string' ? raw.approvedAt : null,
     revertedFromRound: toFiniteNumber(raw.revertedFromRound),
+    workingRoutes: workingRoutes.length > 0 ? workingRoutes : normalizeWorkingRoutes(raw.routes),
     screenshots: Array.isArray(raw.screenshots)
       ? raw.screenshots.map((shot) => {
           if (!isPlainObject(shot)) return shot;
@@ -783,6 +856,7 @@ export function ensureCommitVersion(repoRoot, { summary } = {}) {
       prSummaryPath: null,
       approvedAt: null,
       revertedFromRound: null,
+      workingRoutes: [],
       screenshots: [],
     };
     const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
@@ -815,6 +889,7 @@ export function ensureCommitVersion(repoRoot, { summary } = {}) {
     prSummaryPath: null,
     approvedAt: null,
     revertedFromRound: null,
+    workingRoutes: [],
     screenshots: [],
   };
   const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
@@ -823,12 +898,84 @@ export function ensureCommitVersion(repoRoot, { summary } = {}) {
   return { round: newRoundNum, record, created: true, rounds: nextRounds };
 }
 
+/** Routes stored under `workingRoutes` (or the `routes` alias) on an object. */
+function routesFromRouteFields(source) {
+  if (!isPlainObject(source)) return [];
+  const fromWorkingRoutes = normalizeWorkingRoutes(source.workingRoutes);
+  return fromWorkingRoutes.length > 0 ? fromWorkingRoutes : normalizeWorkingRoutes(source.routes);
+}
+
+/** Routes named by annotated items (`route` or `target.route`). */
+function routesFromAnnotatedItems(source) {
+  if (!isPlainObject(source)) return [];
+  const routes = [];
+  const collect = (items) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (!isPlainObject(item)) continue;
+      const route = item.route ?? item.target?.route;
+      if (typeof route === 'string') routes.push(route);
+    }
+  };
+  collect(source.screenshots);
+  collect(source.edits);
+  collect(source.deletes);
+  collect(source.pins);
+  collect(source.additions);
+  return normalizeWorkingRoutes(routes);
+}
+
+function routesFromFeedbackFile(repoRoot, roundNum) {
+  if (!roundNum) return [];
+  const raw = readJsonFile(path.join(roundDir(repoRoot, roundNum), 'feedback.json'), null);
+  return routesFromAnnotatedItems(raw);
+}
+
+function routesFromDraft(repoRoot) {
+  const routes = routesFromAnnotatedItems(readDraft(repoRoot));
+  const raw = readJsonFile(path.join(getReviewDir(repoRoot), 'draft.json'), null);
+  routes.push(...routesFromRouteFields(raw));
+  return normalizeWorkingRoutes(routes);
+}
+
+/**
+ * Routes to carry into a new working round when none were given or
+ * inferred from the summary: the routes of the round being resumed, or
+ * the routes from the latest `changes_requested` round / pending
+ * feedback (its record, its `feedback.json`, the draft, then the
+ * previous state).
+ */
+function fallbackWorkingRoutes(repoRoot, state, rounds) {
+  if (state.status === 'working') {
+    const current = normalizeWorkingRoutes(state.workingRoutes);
+    if (current.length > 0) return current;
+  }
+  const latest = rounds.length > 0 ? rounds[rounds.length - 1] : null;
+  const hasPendingFeedback =
+    latest?.status === 'changes_requested' || state.status === 'changes_requested';
+  if (!hasPendingFeedback) return [];
+  if (latest) {
+    const fromRecord = routesFromRouteFields(latest);
+    if (fromRecord.length > 0) return fromRecord;
+  }
+  const feedbackRound =
+    state.status === 'changes_requested' && state.round > 0 ? state.round : latest?.round;
+  const fromFeedback = routesFromFeedbackFile(repoRoot, feedbackRound);
+  if (fromFeedback.length > 0) return fromFeedback;
+  const fromDraft = routesFromDraft(repoRoot);
+  if (fromDraft.length > 0) return fromDraft;
+  const fromState = routesFromRouteFields(state);
+  if (fromState.length > 0) return fromState;
+  return extractRoutesFromSummary(state.summary);
+}
+
 /**
  * Begins (or resumes) a working round: sets `status: 'working'` and
  * `locked: true` so the dev phone knows the UI is being edited. Resuming
- * while already working keeps the current round number.
+ * while already working keeps the current round number. `workingRoutes`
+ * comes from explicit `routes`, else the summary, else pending feedback.
  */
-export function startRound(repoRoot, { summary = '', agent = 'ai-agent' } = {}) {
+export function startRound(repoRoot, { summary = '', agent = 'ai-agent', routes = [] } = {}) {
   const gitInfo = getGitInfo(repoRoot);
   const state = readState(repoRoot);
   const rounds = readRounds(repoRoot);
@@ -836,10 +983,14 @@ export function startRound(repoRoot, { summary = '', agent = 'ai-agent' } = {}) 
     state.status === 'working' && state.round > 0
       ? state.round
       : Math.max(state.round, maxRoundIn(rounds)) + 1;
+  let workingRoutes = normalizeWorkingRoutes(routes);
+  if (workingRoutes.length === 0) workingRoutes = extractRoutesFromSummary(summary);
+  if (workingRoutes.length === 0) workingRoutes = fallbackWorkingRoutes(repoRoot, state, rounds);
   const nextState = {
     ...state,
     status: 'working',
     locked: true,
+    workingRoutes,
     round,
     summary,
     agent,
@@ -920,6 +1071,8 @@ export function readyRound(repoRoot, { summary = '', agent = null, noCommit = fa
     prSummaryPath: existing?.prSummaryPath ?? null,
     approvedAt: existing?.approvedAt ?? null,
     revertedFromRound: existing?.revertedFromRound ?? null,
+    workingRoutes:
+      state.workingRoutes?.length > 0 ? state.workingRoutes : (existing?.workingRoutes ?? []),
     screenshots: existing?.screenshots ?? [],
   };
 
@@ -930,6 +1083,7 @@ export function readyRound(repoRoot, { summary = '', agent = null, noCommit = fa
     ...state,
     status: 'ready',
     locked: false,
+    workingRoutes: [],
     round: roundNum,
     summary: effectiveSummary,
     agent: resolvedAgent,
@@ -970,6 +1124,7 @@ export function unlockReview(repoRoot) {
     ...state,
     status: 'ready',
     locked: false,
+    workingRoutes: [],
     summary: state.summary || 'Unlocked manually',
     updatedAt: nowIso(),
     branch: gitInfo.branch,
@@ -1421,6 +1576,8 @@ export function submitFeedback(repoRoot, payload = {}) {
               ),
           ),
         ];
+  const feedbackRoutes = routesFromAnnotatedItems(feedback);
+  const carriedRoutes = feedbackRoutes.length > 0 ? feedbackRoutes : routesFromRouteFields(state);
   let record;
   if (existing) {
     record = {
@@ -1428,6 +1585,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       status: 'changes_requested',
       feedbackJsonPath,
       feedbackMdPath,
+      workingRoutes: existing.workingRoutes?.length > 0 ? existing.workingRoutes : carriedRoutes,
       screenshots: mergedScreenshots,
     };
   } else {
@@ -1448,6 +1606,7 @@ export function submitFeedback(repoRoot, payload = {}) {
       prSummaryPath: null,
       approvedAt: null,
       revertedFromRound: null,
+      workingRoutes: carriedRoutes,
       screenshots: mergedScreenshots,
     };
   }
@@ -1459,6 +1618,7 @@ export function submitFeedback(repoRoot, payload = {}) {
     ...state,
     status: 'changes_requested',
     locked: false,
+    workingRoutes: [],
     round: roundNum,
     updatedAt: nowIso(),
     branch: gitInfo.branch,
@@ -1577,6 +1737,7 @@ export function recordRoundSnapshot(
       prSummaryPath: null,
       approvedAt: null,
       revertedFromRound: null,
+      workingRoutes: [],
       screenshots: [shotRecord],
     };
   } else {
@@ -1596,6 +1757,7 @@ export function recordRoundSnapshot(
       prSummaryPath: null,
       approvedAt: null,
       revertedFromRound: null,
+      workingRoutes: normalizeWorkingRoutes(state.workingRoutes),
       screenshots: [shotRecord],
     };
   }
@@ -1638,6 +1800,7 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
         prSummaryPath: null,
         approvedAt,
         revertedFromRound: null,
+        workingRoutes: normalizeWorkingRoutes(state.workingRoutes),
         screenshots: [],
       };
 
@@ -1696,6 +1859,7 @@ export function approveRound(repoRoot, { round = undefined, note = '' } = {}) {
     ...state,
     status: 'approved',
     locked: false,
+    workingRoutes: [],
     round: target,
     approvedRound: target,
     updatedAt: approvedAt,
@@ -1808,6 +1972,7 @@ export function revertToRound(repoRoot, targetRound) {
     prSummaryPath: null,
     approvedAt: null,
     revertedFromRound: Number(targetRound),
+    workingRoutes: [],
     screenshots: [],
   };
   const nextRounds = [...rounds, record].sort((a, b) => a.round - b.round);
@@ -1815,6 +1980,7 @@ export function revertToRound(repoRoot, targetRound) {
     ...state,
     status: 'ready',
     locked: false,
+    workingRoutes: [],
     round: newRoundNum,
     summary: record.summary,
     updatedAt: nowIso(),
@@ -1872,6 +2038,17 @@ function normalizeConceptTarget(value) {
   return VALID_CONCEPT_TARGETS.includes(value) ? value : 'redesign';
 }
 
+function normalizeConceptEngine(value) {
+  return CONCEPT_ENGINES.has(value) ? value : 'both';
+}
+
+function conceptEngineLabel(engine) {
+  const normalized = normalizeConceptEngine(engine);
+  if (normalized === 'neon-high') return 'Gemini 4 Neon (High)';
+  if (normalized === 'nano-banana') return 'Nano Banana';
+  return 'Both (Gemini 4 Neon High + Nano Banana)';
+}
+
 function formatConceptTarget(concepts) {
   return concepts?.target === 'new_page'
     ? 'Design a new page'
@@ -1886,6 +2063,7 @@ function defaultConcepts() {
     iteration: 0,
     route: '/',
     theme: 'light',
+    engine: 'both',
     prompt: '',
     feedback: '',
     preferredOption: null,
@@ -1949,6 +2127,7 @@ function normalizeConcepts(raw) {
     iteration: iteration !== null && iteration >= 0 ? Math.trunc(iteration) : 0,
     route: typeof raw.route === 'string' && raw.route !== '' ? raw.route : '/',
     theme: raw.theme === 'dark' ? 'dark' : 'light',
+    engine: normalizeConceptEngine(raw.engine),
     prompt: typeof raw.prompt === 'string' ? raw.prompt : '',
     feedback: typeof raw.feedback === 'string' ? raw.feedback : '',
     preferredOption: normalizeConceptOptionNumber(raw.preferredOption),
@@ -2021,6 +2200,7 @@ function buildConceptRequestMarkdown(concepts, systemPrompt) {
     `- Iteration: ${concepts.iteration}`,
     `- Route: \`${concepts.route}\``,
     `- Theme: ${concepts.theme}`,
+    `- Engine: ${conceptEngineLabel(concepts.engine)}`,
     `- Target: ${formatConceptTarget(concepts)}`,
     `- Status: ${concepts.status}`,
     `- System prompt: \`${DESIGN_CONCEPTS_SYSTEM_PROMPT_REL_PATH}\``,
@@ -2102,6 +2282,7 @@ export function requestDesignConcepts(repoRoot, input = {}) {
     route:
       typeof source.route === 'string' && source.route.trim() !== '' ? source.route.trim() : '/',
     theme: source.theme === 'dark' ? 'dark' : 'light',
+    engine: normalizeConceptEngine(source.engine),
     prompt: source.prompt.trim(),
     feedback: '',
     preferredOption: null,
@@ -2433,6 +2614,7 @@ export function submitConceptFeedback(repoRoot, input = {}) {
     ...current,
     status: 'regenerating',
     iteration: Math.max(1, current.iteration) + 1,
+    engine: source.engine !== undefined ? normalizeConceptEngine(source.engine) : current.engine,
     feedback: source.feedback.trim(),
     preferredOption: preferredOption ?? null,
     selectedOption: null,

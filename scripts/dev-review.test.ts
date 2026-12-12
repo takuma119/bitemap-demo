@@ -32,6 +32,7 @@ interface ReviewState {
   summary: string;
   updatedAt: string;
   locked: boolean;
+  workingRoutes?: string[];
   branch: string | null;
   headSha: string | null;
   approvedRound: number | null;
@@ -53,6 +54,7 @@ interface RoundRecord {
   prSummaryPath: string | null;
   approvedAt: string | null;
   revertedFromRound: number | null;
+  workingRoutes?: string[];
   screenshots: Array<Record<string, unknown>>;
   hasPreviewBuild?: boolean;
 }
@@ -114,6 +116,7 @@ interface ConceptsState {
   iteration: number;
   route: string;
   theme: string;
+  engine: string;
   prompt: string;
   feedback: string;
   preferredOption: number | null;
@@ -160,8 +163,10 @@ interface DevReviewCore {
   ): { round: number; screenshot: ScreenshotRecord & { route: string }; rounds: RoundRecord[] };
   startRound(
     repoRoot: string,
-    options?: { summary?: string; agent?: string },
+    options?: { summary?: string; agent?: string; routes?: string[] },
   ): { state: ReviewState; git: GitInfo };
+  extractRoutesFromSummary(summary: string): string[];
+  normalizeWorkingRoutes(value: unknown): string[];
   readyRound(
     repoRoot: string,
     options?: { summary?: string; agent?: string | null; noCommit?: boolean },
@@ -224,7 +229,7 @@ interface DevReviewCore {
   readConcepts(repoRoot: string): ConceptsState;
   requestDesignConcepts(
     repoRoot: string,
-    options: { prompt: string; route?: string; theme?: string; target?: string },
+    options: { prompt: string; route?: string; theme?: string; target?: string; engine?: string },
   ): { concepts: ConceptsState };
   submitDesignConcepts(
     repoRoot: string,
@@ -252,7 +257,7 @@ interface DevReviewCore {
   ): { concepts: ConceptsState };
   submitConceptFeedback(
     repoRoot: string,
-    options: { feedback: string; preferredOption?: number | null },
+    options: { feedback: string; preferredOption?: number | null; engine?: string },
   ): { concepts: ConceptsState };
   selectDesignConcept(
     repoRoot: string,
@@ -704,6 +709,104 @@ describe('round lifecycle', () => {
     const markdown = readFileSync(join(repo, result.feedbackMdPath), 'utf8');
     expect(markdown).toContain('#1 [Note]');
     expect(markdown).toContain('check this corner');
+  });
+});
+
+describe('workingRoutes', () => {
+  it('startRound normalizes explicit routes (query stripped)', () => {
+    const repo = makeRepo('main');
+    const started = core.startRound(repo, { summary: 'work', routes: ['/me?foo=1'] });
+    expect(started.state.locked).toBe(true);
+    expect(started.state.workingRoutes).toEqual(['/me']);
+    expect(core.readState(repo).workingRoutes).toEqual(['/me']);
+  });
+
+  it('startRound infers routes from the summary when routes are omitted', () => {
+    const repo = makeRepo('main');
+    const started = core.startRound(repo, { summary: 'Redesign /me page' });
+    expect(started.state.workingRoutes).toEqual(['/me']);
+  });
+
+  it('extractRoutesFromSummary finds routes and ignores file paths', () => {
+    expect(core.extractRoutesFromSummary('Redesign /me and /settings page')).toEqual([
+      '/me',
+      '/settings',
+    ]);
+    expect(core.extractRoutesFromSummary('Edit apps/web/src/screens/me on /rank')).toEqual([
+      '/rank',
+    ]);
+    expect(core.extractRoutesFromSummary('Working in /home/someone/project on /passport')).toEqual([
+      '/passport',
+    ]);
+    expect(core.normalizeWorkingRoutes(['/me?foo=1#top', '/me', 'me', ''])).toEqual(['/me']);
+  });
+
+  it('readState normalizes stored workingRoutes', () => {
+    const repo = makeRepo('main');
+    writeFileIn(
+      repo,
+      '.dev-review/state.json',
+      `${JSON.stringify({
+        status: 'working',
+        locked: true,
+        workingRoutes: ['/chat-home?x=1', '/chat-home', 'bad', '/rank#top'],
+      })}\n`,
+    );
+    expect(core.readState(repo).workingRoutes).toEqual(['/chat-home', '/rank']);
+  });
+
+  it('readyRound and unlockReview clear workingRoutes back to []', () => {
+    const repo = makeRepo('main');
+    core.startRound(repo, { summary: 'work', routes: ['/me'] });
+    const ready = core.readyRound(repo, { summary: 'work', noCommit: true });
+    expect(ready.state.workingRoutes).toEqual([]);
+    expect(core.readState(repo).workingRoutes).toEqual([]);
+
+    const fresh = makeRepo('main');
+    core.startRound(fresh, { summary: 'work', routes: ['/settings'] });
+    const unlocked = core.unlockReview(fresh);
+    expect(unlocked.state.workingRoutes).toEqual([]);
+    expect(core.readState(fresh).workingRoutes).toEqual([]);
+  });
+
+  it('startRound carries routes from the latest changes_requested round', () => {
+    const repo = makeRepo('main');
+    git(repo, ['checkout', '-b', 'feat/working-routes']);
+    core.startRound(repo, { summary: 'work', routes: ['/me'] });
+    core.readyRound(repo, { summary: 'work', noCommit: true });
+    core.submitFeedback(repo, {
+      generalNote: 'fix the me page',
+      screenshots: [
+        {
+          route: '/me',
+          theme: 'light',
+          beforeDataUrl: PNG_DATA_URL,
+          annotatedDataUrl: PNG_DATA_URL,
+        },
+      ],
+    });
+    expect(core.readState(repo).workingRoutes).toEqual([]);
+    const restarted = core.startRound(repo, { summary: 'address feedback' });
+    expect(restarted.state.workingRoutes).toEqual(['/me']);
+  });
+
+  it('CLI start --route (repeatable, comma-separated) prints Routes and status shows it', () => {
+    const repo = makeRepo('main');
+    const run = runCli(repo, [
+      'start',
+      'Redesign page',
+      '--route',
+      '/me,/settings',
+      '--route',
+      '/rank',
+    ]);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Routes:   /me, /settings, /rank');
+    expect(core.readState(repo).workingRoutes).toEqual(['/me', '/settings', '/rank']);
+
+    const statusRun = runCli(repo, ['status']);
+    expect(statusRun.status).toBe(0);
+    expect(statusRun.stdout).toContain('Routes:   /me, /settings, /rank');
   });
 });
 
@@ -2546,6 +2649,7 @@ describe('design concepts core', () => {
     expect(missing.iteration).toBe(0);
     expect(missing.route).toBe('/');
     expect(missing.theme).toBe('light');
+    expect(missing.engine).toBe('both');
     expect(missing.prompt).toBe('');
     expect(missing.feedback).toBe('');
     expect(missing.preferredOption).toBeNull();
@@ -2714,6 +2818,56 @@ describe('design concepts core', () => {
     }).concepts;
     expect(invalid.target).toBe('redesign');
     expect(core.readConcepts(repo).target).toBe('redesign');
+  });
+
+  it('engine defaults to both, accepts neon-high and nano-banana, and writes Engine into request.md', () => {
+    const repo = makeRepo('main');
+    expect(core.readConcepts(repo).engine).toBe('both');
+
+    const fallback = core.requestDesignConcepts(repo, { prompt: 'default engine idea' }).concepts;
+    expect(fallback.engine).toBe('both');
+    expect(core.readConcepts(repo).engine).toBe('both');
+    expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+      'Engine: Both (Gemini 4 Neon High + Nano Banana)',
+    );
+
+    const neon = core.requestDesignConcepts(repo, {
+      prompt: 'neon idea',
+      engine: 'neon-high',
+    }).concepts;
+    expect(neon.engine).toBe('neon-high');
+    expect(core.readConcepts(repo).engine).toBe('neon-high');
+    expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+      'Engine: Gemini 4 Neon (High)',
+    );
+
+    const nano = core.requestDesignConcepts(repo, {
+      prompt: 'nano idea',
+      engine: 'nano-banana',
+    }).concepts;
+    expect(nano.engine).toBe('nano-banana');
+    expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+      'Engine: Nano Banana',
+    );
+
+    const bogus = core.requestDesignConcepts(repo, {
+      prompt: 'bogus engine idea',
+      engine: 'bogus',
+    }).concepts;
+    expect(bogus.engine).toBe('both');
+
+    // Regeneration keeps the engine unless one is provided.
+    const kept = core.submitConceptFeedback(repo, { feedback: 'keep the engine' }).concepts;
+    expect(kept.engine).toBe('both');
+    const switched = core.submitConceptFeedback(repo, {
+      feedback: 'switch to nano',
+      engine: 'nano-banana',
+    }).concepts;
+    expect(switched.engine).toBe('nano-banana');
+    expect(core.readConcepts(repo).engine).toBe('nano-banana');
+    expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+      'Engine: Nano Banana',
+    );
   });
 
   it('submitDesignConcepts copies exactly 3 images into iter-1 and records history', () => {
@@ -3309,6 +3463,62 @@ describe('plugin design concepts routes', () => {
     }
   });
 
+  it('POST /concepts/request and /concepts/regenerate persist the engine selector', async () => {
+    const repo = makeRepo('main');
+    const harness = createPluginHarness(repo, 53991);
+    try {
+      const fallback = await harness.call('POST', '/concepts/request', {
+        prompt: 'default engine via plugin',
+      });
+      expect(fallback.status).toBe(200);
+      expect((fallback.json.concepts as ConceptsState).engine).toBe('both');
+      expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+        'Engine: Both (Gemini 4 Neon High + Nano Banana)',
+      );
+
+      const neon = await harness.call('POST', '/concepts/request', {
+        prompt: 'neon via plugin',
+        engine: 'neon-high',
+      });
+      expect(neon.status).toBe(200);
+      expect((neon.json.concepts as ConceptsState).engine).toBe('neon-high');
+      expect(core.readConcepts(repo).engine).toBe('neon-high');
+      expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+        'Engine: Gemini 4 Neon (High)',
+      );
+
+      const nano = await harness.call('POST', '/concepts/request', {
+        prompt: 'nano via plugin',
+        engine: 'nano-banana',
+      });
+      expect(nano.status).toBe(200);
+      expect((nano.json.concepts as ConceptsState).engine).toBe('nano-banana');
+      expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+        'Engine: Nano Banana',
+      );
+
+      const regen = await harness.call('POST', '/concepts/regenerate', {
+        feedback: 'back to neon',
+        engine: 'neon-high',
+      });
+      expect(regen.status).toBe(200);
+      expect((regen.json.concepts as ConceptsState).status).toBe('regenerating');
+      expect((regen.json.concepts as ConceptsState).engine).toBe('neon-high');
+      expect(readFileSync(join(repo, '.dev-review', 'concepts', 'request.md'), 'utf8')).toContain(
+        'Engine: Gemini 4 Neon (High)',
+      );
+
+      const kept = await harness.call('POST', '/concepts/regenerate', {
+        feedback: 'keep the engine',
+      });
+      expect(kept.status).toBe(200);
+      expect((kept.json.concepts as ConceptsState).engine).toBe('neon-high');
+      expect(core.readConcepts(repo).engine).toBe('neon-high');
+    } finally {
+      harness.cleanup();
+    }
+  });
+
   it('POST /concepts/select records the selection and validates the option', async () => {
     const repo = makeRepo('main');
     const harness = createPluginHarness(repo, 53991);
@@ -3522,6 +3732,14 @@ describe('CLI design concepts', () => {
     expect(parsed.concepts.options).toHaveLength(3);
   });
 
+  it('concepts status prints the engine', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, { prompt: 'status engine idea', engine: 'neon-high' });
+    const run = runCli(repo, ['concepts', 'status']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Engine: neon-high');
+  });
+
   it('concepts cancel marks the session cancelled', () => {
     const repo = makeRepo('main');
     core.requestDesignConcepts(repo, { prompt: 'cancel via cli' });
@@ -3661,6 +3879,19 @@ describe('CLI wait wakes on design concepts', () => {
     expect(run.stdout).toContain('dark');
     expect(run.stdout).toContain('.dev-review/concepts/request.md');
     expect(run.stdout).toContain(PUBLISH_INSTRUCTION);
+  });
+
+  it('wait prints the engine for a requested concepts session', () => {
+    const repo = makeRepo('main');
+    core.requestDesignConcepts(repo, {
+      prompt: 'wait engine idea',
+      route: '/rank',
+      theme: 'light',
+      engine: 'nano-banana',
+    });
+    const run = runCli(repo, ['wait', '--timeout', '5']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Engine: nano-banana');
   });
 
   it('wait output announces a new-page target', () => {

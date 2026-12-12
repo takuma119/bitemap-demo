@@ -493,7 +493,10 @@ export function RankScreen() {
   });
 
   return (
-    <Page title="排行榜" back={false} hasTab>
+    <Page header={false} hasTab className="bm-rank-page">
+      <header className="bm-rank-head">
+        <h1 className="big-t">排行榜</h1>
+      </header>
       <div className="seg">
         <button
           type="button"

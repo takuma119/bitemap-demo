@@ -11,8 +11,18 @@ import type { PlaceSummary, SearchOutput } from '@bitemap/shared';
 
 import { mapFilterStore } from '../../map/filters';
 import { MapContext, type MapEngine } from '../../map/MapContext';
+import { SHEET_VELOCITY_PX_PER_MS } from '../map/useSheetDrag';
 import { TRPCProvider } from '../../lib/trpc';
-import { MapSearchSheet } from './MapSearchSheet';
+import {
+  DEFAULT_SEARCH_SHEET_HEIGHT_PX,
+  MapSearchSheet,
+  computeSearchDetents,
+  resolveSearchRelease,
+  type SearchSheetDetent,
+} from './MapSearchSheet';
+
+/** Longer than the drag hook's velocity window, so a move reads as slow. */
+const SLOW_MOVE_MS = 160;
 
 interface Call {
   path: string;
@@ -189,6 +199,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('computeSearchDetents', () => {
+  it('rests half at 42% of the height and dismisses past 55%', () => {
+    const metrics = computeSearchDetents(800);
+    expect(metrics).toEqual({ height: 800, fullY: 0, halfY: 336, closeY: 440 });
+  });
+
+  it('falls back to the default height before the sheet is measured', () => {
+    expect(computeSearchDetents(0).height).toBe(DEFAULT_SEARCH_SHEET_HEIGHT_PX);
+    expect(computeSearchDetents(120).height).toBe(DEFAULT_SEARCH_SHEET_HEIGHT_PX);
+  });
+});
+
+describe('resolveSearchRelease', () => {
+  const metrics = computeSearchDetents(1000);
+  const release = (current: SearchSheetDetent, currentOffsetY: number, velocityY = 0, dx = 0) =>
+    resolveSearchRelease({ current, currentOffsetY, velocityY, dx, dy: currentOffsetY, metrics });
+
+  it('snaps a moderate pull from full to half, and a short one back to full', () => {
+    expect(release('full', 100)).toBe('full');
+    expect(release('full', 0)).toBe('full');
+    expect(release('full', metrics.halfY)).toBe('half');
+    expect(release('full', metrics.halfY - 1)).toBe('half');
+  });
+
+  it('closes only past the dismiss line', () => {
+    expect(release('full', metrics.closeY - 1)).toBe('half');
+    expect(release('full', metrics.closeY)).toBe('close');
+    expect(release('half', metrics.closeY - 1)).toBe('half');
+    expect(release('half', metrics.closeY)).toBe('close');
+  });
+
+  it('goes back to full from half on a short upward pull', () => {
+    expect(release('half', metrics.halfY - 40)).toBe('half');
+    expect(release('half', 0)).toBe('full');
+  });
+
+  it('decides on a fast flick alone', () => {
+    expect(release('full', 20, SHEET_VELOCITY_PX_PER_MS + 0.1)).toBe('close');
+    expect(release('half', metrics.halfY, 0.9)).toBe('close');
+    expect(release('half', metrics.halfY - 10, -0.9)).toBe('full');
+  });
+
+  it('ignores a horizontally dominant release', () => {
+    expect(release('full', 20, 0.9, 200)).toBe('full');
+  });
+});
+
 describe('<MapSearchSheet />', () => {
   it('debounces fast typing into one search request for the latest query', async () => {
     const { link, calls } = createLink({});
@@ -311,5 +368,90 @@ describe('<MapSearchSheet />', () => {
 
     await waitFor(() => expect(mapFilterStore.getState().quick).toBe('late'));
     expect(screen.getByTestId('path')).toHaveTextContent('/');
+  });
+
+  it('renders a draggable sheet and its handle toggles full ⇄ half', () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    const sheet = document.querySelector<HTMLElement>('.sheet.srch');
+    expect(sheet).not.toBeNull();
+    if (sheet === null) return;
+    const metrics = computeSearchDetents(0);
+    expect(sheet.className).toContain('bm-sheet-drag');
+    expect(sheet.className).not.toContain('bm-srch-half');
+    expect(sheet.style.transform).toBe(`translateY(${metrics.fullY}px)`);
+    expect(document.querySelector('.bm-srch-sc')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '收合搜尋' }));
+    expect(sheet.className).toContain('bm-srch-half');
+    expect(sheet.style.transform).toBe(`translateY(${metrics.halfY}px)`);
+
+    fireEvent.click(screen.getByRole('button', { name: '展開完整搜尋' }));
+    expect(sheet.className).not.toContain('bm-srch-half');
+    expect(sheet.style.transform).toBe(`translateY(${metrics.fullY}px)`);
+  });
+
+  it('slid down moderately, snaps to the half detent and stays open', async () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    const sheet = document.querySelector<HTMLElement>('.sheet.srch');
+    const metrics = computeSearchDetents(0);
+    const handle = screen.getByRole('button', { name: '收合搜尋' });
+    const startY = 300;
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 0, clientY: startY });
+    // The first move locks the drag (lock-compensated, so the sheet starts
+    // at its rest offset); the pause keeps the release out of flick speed.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: startY + 20 });
+    await new Promise((resolve) => setTimeout(resolve, SLOW_MOVE_MS));
+    const halfway = startY + metrics.halfY;
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: halfway });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 0, clientY: halfway });
+
+    expect(sheet?.className).toContain('bm-srch-half');
+    expect(sheet?.style.transform).toBe(`translateY(${metrics.halfY}px)`);
+    expect(screen.getByTestId('path')).toHaveTextContent('/map-search');
+  });
+
+  it('pulled past the dismiss line, slides away and closes the search', async () => {
+    const { link } = createLink({});
+    renderSheet({ link });
+
+    const sheet = document.querySelector<HTMLElement>('.sheet.srch');
+    const metrics = computeSearchDetents(0);
+    const handle = screen.getByRole('button', { name: '收合搜尋' });
+    const startY = 300;
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 0, clientY: startY });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: startY + 20 });
+    await new Promise((resolve) => setTimeout(resolve, SLOW_MOVE_MS));
+    const dismissed = startY + metrics.closeY + 24;
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 0, clientY: dismissed });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 0, clientY: dismissed });
+
+    // It glides fully off-screen (the same close target as SearchPanel's ×).
+    expect(sheet?.style.transform).toBe(`translateY(${metrics.height}px)`);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(/^\/$/), {
+      timeout: 2000,
+    });
+  });
+
+  it('keeps v5’s non-draggable handle under ?parity=1', () => {
+    document.documentElement.dataset.parity = '1';
+    try {
+      const { link } = createLink({});
+      renderSheet({ link });
+
+      const sheet = document.querySelector<HTMLElement>('.sheet.srch');
+      expect(sheet).not.toBeNull();
+      expect(sheet?.className).not.toContain('bm-sheet-drag');
+      expect(sheet?.className).not.toContain('bm-srch-detents');
+      expect(sheet?.querySelector('.handle')?.tagName).toBe('SPAN');
+      expect(screen.queryByRole('button', { name: '收合搜尋' })).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.parity;
+    }
   });
 });

@@ -16,6 +16,11 @@ import type { ReviewLang, ReviewStrings } from './reviewI18n';
 import type {
   AddedShape,
   BasicShapeKind,
+  ConceptEngine,
+  DesignConceptOption,
+  DesignConceptTarget,
+  DesignConceptsState,
+  DrawerTab,
   ElementIdentity,
   GitInfo,
   PinCategory,
@@ -32,8 +37,8 @@ import type {
 export interface ReviewDrawerProps {
   /** Reviewer language; falls back to the stored choice when omitted. */
   lang?: ReviewLang;
-  tab: 'review' | 'history';
-  onTabChange: (tab: 'review' | 'history') => void;
+  tab: DrawerTab;
+  onTabChange: (tab: DrawerTab) => void;
   onClose: () => void;
   draft: ReviewDraft;
   rounds: RoundRecord[];
@@ -53,6 +58,11 @@ export interface ReviewDrawerProps {
   onAfterRevert: () => void;
   onFeedbackSubmitted?: (round: number) => void;
   listener?: ReviewListenerInfo | null;
+  /** Mockup studio state (engine choice, generated images, status). */
+  concepts: DesignConceptsState;
+  onConceptsChange: (next: DesignConceptsState) => void;
+  /** Opens the full-screen design-concepts window, when available. */
+  onOpenConceptsModal?: () => void;
 }
 
 interface FeedbackResponse {
@@ -75,6 +85,24 @@ interface DiffInfo {
 
 const PIN_CATEGORIES: PinCategory[] = ['change', 'remove', 'keep', 'note'];
 type BusyAction = 'feedback' | 'approve' | 'revert' | null;
+
+const CONCEPTS_REQUEST_URL = '/__dev-review/concepts/request';
+/**
+ * Regeneration reuses `concepts/feedback`: the dev-review plugin exposes no
+ * `/concepts/regenerate` route, and feedback is its documented way to ask for
+ * the next iteration (with an optional preferred option).
+ */
+const CONCEPTS_FEEDBACK_URL = '/__dev-review/concepts/feedback';
+const CONCEPTS_SELECT_URL = '/__dev-review/concepts/select';
+const CONCEPTS_CANCEL_URL = '/__dev-review/concepts/cancel';
+/** Slots the agent publishes per round (option indexes 1..3). */
+const CONCEPT_OPTION_TOTAL = 3;
+
+type MockupBusy = 'request' | 'cancel' | 'select' | 'regenerate' | null;
+
+interface ConceptsResponse {
+  concepts: DesignConceptsState;
+}
 
 /** Server error message for a failed response, falling back to the status. */
 async function responseErrorMessage(response: Response): Promise<string> {
@@ -282,6 +310,415 @@ function statusLabel(status: RoundRecord['status'], strings: ReviewStrings): str
   }
 }
 
+/** Cache-busted asset URL for a generated mockup image. */
+function conceptImageUrl(path: string, updatedAt: string): string {
+  const version = updatedAt !== '' ? `&t=${encodeURIComponent(updatedAt)}` : '';
+  return `${assetUrl(path)}${version}`;
+}
+
+/** Three-way segmented control for the mockup generator. */
+function EngineSelector(props: {
+  value: ConceptEngine;
+  label: string;
+  strings: ReviewStrings;
+  onChange: (engine: ConceptEngine) => void;
+}): ReactElement {
+  const { value, label, strings, onChange } = props;
+  const choices: { value: ConceptEngine; label: string }[] = [
+    { value: 'both', label: strings.mockupsEngineBoth },
+    { value: 'neon-high', label: strings.mockupsEngineNeonHigh },
+    { value: 'nano-banana', label: strings.mockupsEngineNanoBanana },
+  ];
+  return (
+    <div className="bm-rev-engine">
+      <span className="bm-rev-engine-label">{label}</span>
+      <div className="bm-rev-engine-group" role="group" aria-label={label}>
+        {choices.map((choice) => (
+          <button
+            key={choice.value}
+            type="button"
+            aria-pressed={value === choice.value}
+            className={value === choice.value ? 'is-active' : undefined}
+            onClick={() => onChange(choice.value)}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Mockups Studio: request a mockup round (Neon High and/or Nano Banana),
+ * watch the three images stream in, then approve, prefer, reject or
+ * regenerate them. Self-contained: every backend call updates the shared
+ * `concepts` state through `onConceptsChange` and failures land in an inline
+ * error banner instead of throwing.
+ */
+function MockupsStudio(props: {
+  concepts: DesignConceptsState;
+  onConceptsChange: (next: DesignConceptsState) => void;
+  route: string;
+  theme: ReviewTheme;
+  strings: ReviewStrings;
+  onOpenConceptsModal?: () => void;
+}): ReactElement {
+  const { concepts, onConceptsChange, route, theme, strings: t, onOpenConceptsModal } = props;
+  const engine = concepts.engine ?? 'both';
+
+  const [prompt, setPrompt] = useState(concepts.prompt);
+  const [target, setTarget] = useState<DesignConceptTarget>(concepts.target);
+  const [feedback, setFeedback] = useState(concepts.feedback);
+  const [preferred, setPreferred] = useState<1 | 2 | 3 | null>(concepts.preferredOption);
+  const [busy, setBusy] = useState<MockupBusy>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<DesignConceptOption | null>(null);
+
+  const working = concepts.status === 'requested' || concepts.status === 'regenerating';
+
+  // Full options win over still-streaming partial slots for the same index.
+  const optionsByIndex = new Map<number, DesignConceptOption>();
+  for (const option of concepts.options) optionsByIndex.set(option.index, option);
+  for (const option of concepts.partialOptions ?? []) {
+    if (!optionsByIndex.has(option.index)) optionsByIndex.set(option.index, option);
+  }
+  const gallery = [...optionsByIndex.values()].sort((a, b) => a.index - b.index);
+
+  // Previous concepts key for the render-phase adjustment below: a new
+  // iteration (or a backend-stored preferred option) resets the local pick.
+  // Adjusting during render keeps the reset immediate, with no effect pass.
+  const [prevConceptKey, setPrevConceptKey] = useState(
+    `${concepts.iteration}:${concepts.preferredOption ?? ''}`,
+  );
+  const conceptKey = `${concepts.iteration}:${concepts.preferredOption ?? ''}`;
+  if (prevConceptKey !== conceptKey) {
+    setPrevConceptKey(conceptKey);
+    setPreferred(concepts.preferredOption);
+  }
+
+  // Escape closes the zoom lightbox.
+  useEffect(() => {
+    if (lightbox === null) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox]);
+
+  /** Applies a backend concepts payload, keeping the local engine choice. */
+  const apply = (next: DesignConceptsState): void => {
+    onConceptsChange({ ...next, engine });
+  };
+
+  const changeEngine = (next: ConceptEngine): void => {
+    onConceptsChange({ ...concepts, engine: next });
+  };
+
+  const requestMockups = async (): Promise<void> => {
+    if (prompt.trim() === '') return;
+    setBusy('request');
+    setError(null);
+    try {
+      const res = await postJson<ConceptsResponse>(CONCEPTS_REQUEST_URL, {
+        target,
+        route,
+        theme,
+        prompt,
+        engine,
+      });
+      apply(res.concepts);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t.conceptsRequestFailed);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const cancelConcepts = async (): Promise<void> => {
+    setBusy('cancel');
+    setError(null);
+    try {
+      const res = await postJson<ConceptsResponse>(CONCEPTS_CANCEL_URL, {});
+      apply(res.concepts);
+      setPreferred(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t.conceptsCancelFailed);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const selectOption = async (option: DesignConceptOption): Promise<void> => {
+    setBusy('select');
+    setError(null);
+    try {
+      const res = await postJson<ConceptsResponse>(CONCEPTS_SELECT_URL, {
+        option: option.index,
+        note: '',
+      });
+      apply(res.concepts);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t.conceptsSelectFailed);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const regenerate = async (): Promise<void> => {
+    if (feedback.trim() === '') return;
+    setBusy('regenerate');
+    setError(null);
+    try {
+      const res = await postJson<ConceptsResponse>(CONCEPTS_FEEDBACK_URL, {
+        feedback,
+        preferredOption: preferred,
+        engine,
+      });
+      apply(res.concepts);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t.conceptsFeedbackFailed);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showForm =
+    concepts.status === 'idle' || concepts.status === 'selected' || concepts.status === 'cancelled';
+  const collapseForm = !showForm && gallery.length > 0;
+
+  const requestForm = (
+    <div className="bm-rev-mockup-form">
+      <label className="bm-rev-mockup-field">
+        <span>{t.mockupsTargetLabel}</span>
+        <select
+          value={target}
+          onChange={(event) => setTarget(event.target.value as DesignConceptTarget)}
+        >
+          <option value="redesign">{t.conceptsTargetRedesign}</option>
+          <option value="new_page">{t.conceptsTargetNewPage}</option>
+        </select>
+      </label>
+      <label className="bm-rev-mockup-field">
+        <span>{t.mockupsPromptLabel}</span>
+        <textarea
+          rows={4}
+          value={prompt}
+          placeholder={t.mockupsPromptPlaceholder}
+          onChange={(event) => setPrompt(event.target.value)}
+        />
+      </label>
+      <EngineSelector
+        value={engine}
+        label={t.mockupsEngineLabel}
+        strings={t}
+        onChange={changeEngine}
+      />
+      <button
+        type="button"
+        className="bm-rev-btn is-primary"
+        disabled={busy !== null || prompt.trim() === ''}
+        onClick={() => void requestMockups()}
+      >
+        {busy === 'request' ? t.mockupsGenerating : t.mockupsGenerate}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="bm-rev-drawer-body bm-rev-mockups">
+      {concepts.iteration > 0 ? (
+        <div className="bm-rev-mockup-status" data-status={concepts.status} role="status">
+          <span className="bm-rev-mockup-dot" aria-hidden="true" />
+          <span>{t.mockupsIteration(concepts.iteration)}</span>
+          {working ? (
+            <span className="bm-rev-mockup-count">
+              {t.mockupsProgress(gallery.length, CONCEPT_OPTION_TOTAL)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {error !== null ? (
+        <div className="bm-rev-banner is-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+
+      {concepts.status === 'selected' && concepts.selectedOption !== null ? (
+        <div className="bm-rev-banner is-success" role="status">
+          {t.conceptsSelectedSent(concepts.selectedOption)}
+        </div>
+      ) : null}
+
+      {concepts.status === 'cancelled' && !working ? (
+        <p className="bm-rev-hint">{t.conceptsCancelledHint}</p>
+      ) : null}
+
+      {collapseForm ? (
+        <details className="bm-rev-mockup-new">
+          <summary>{t.mockupsNewRequest}</summary>
+          {requestForm}
+        </details>
+      ) : (
+        requestForm
+      )}
+
+      {working ? (
+        <div className="bm-rev-mockup-progress" role="status">
+          <span className="bm-rev-mockup-spinner" aria-hidden="true" />
+          <span>
+            {concepts.status === 'regenerating' ? t.mockupsRegenerating : t.mockupsGenerating}
+          </span>
+          <span className="bm-rev-mockup-count">
+            {t.mockupsProgress(gallery.length, CONCEPT_OPTION_TOTAL)}
+          </span>
+          <button
+            type="button"
+            className="bm-rev-btn"
+            disabled={busy !== null}
+            onClick={() => void cancelConcepts()}
+          >
+            {t.mockupsCancel}
+          </button>
+        </div>
+      ) : null}
+
+      {gallery.length === 0 && !working ? <p className="bm-rev-empty">{t.mockupsEmpty}</p> : null}
+
+      {gallery.length > 0 ? (
+        <section className="bm-rev-mockup-gallery" aria-label={t.mockupsGalleryTitle}>
+          <h3 className="bm-rev-mockup-heading">{t.mockupsGalleryTitle}</h3>
+          {gallery.map((option) => {
+            const isPartial = !concepts.options.some((full) => full.index === option.index);
+            const isPreferred = preferred === option.index;
+            return (
+              <article
+                key={option.index}
+                className={`bm-rev-mockup-card${isPartial ? ' is-partial' : ''}${
+                  concepts.selectedOption === option.index ? ' is-selected' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  className="bm-rev-mockup-image"
+                  aria-label={t.mockupsViewFull}
+                  onClick={() => setLightbox(option)}
+                >
+                  <img
+                    src={conceptImageUrl(option.imagePath, concepts.updatedAt)}
+                    alt={t.mockupsImageAlt(option.index, option.title)}
+                  />
+                  <span className="bm-rev-mockup-zoom">{t.mockupsViewFull}</span>
+                </button>
+                <div className="bm-rev-mockup-meta">
+                  <h4 className="bm-rev-mockup-name">
+                    <span className="bm-rev-mockup-index">
+                      {t.conceptsOptionLabel(option.index)}
+                    </span>
+                    {option.title}
+                  </h4>
+                  {option.description !== '' ? (
+                    <p className="bm-rev-mockup-desc">{option.description}</p>
+                  ) : null}
+                </div>
+                <div className="bm-rev-mockup-actions">
+                  <button
+                    type="button"
+                    className="bm-rev-btn is-approve"
+                    disabled={busy !== null || isPartial}
+                    onClick={() => void selectOption(option)}
+                  >
+                    {t.mockupsApprove}
+                  </button>
+                  <button
+                    type="button"
+                    className={`bm-rev-btn is-prefer${isPreferred ? ' is-active' : ''}`}
+                    aria-pressed={isPreferred}
+                    onClick={() => setPreferred(isPreferred ? null : option.index)}
+                  >
+                    {isPreferred ? t.mockupsPreferred : t.mockupsPrefer}
+                  </button>
+                  <button
+                    type="button"
+                    className="bm-rev-btn is-danger-ghost"
+                    disabled={busy !== null}
+                    onClick={() => void cancelConcepts()}
+                  >
+                    {t.mockupsReject}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      ) : null}
+
+      {gallery.length > 0 ? (
+        <div className="bm-rev-mockup-regenerate">
+          <label className="bm-rev-mockup-field">
+            <span>{t.mockupsFeedbackLabel}</span>
+            <textarea
+              rows={3}
+              value={feedback}
+              placeholder={t.mockupsFeedbackPlaceholder}
+              onChange={(event) => setFeedback(event.target.value)}
+            />
+          </label>
+          {preferred !== null ? (
+            <p className="bm-rev-hint">{t.conceptsPreferredNote(preferred)}</p>
+          ) : null}
+          <EngineSelector
+            value={engine}
+            label={t.mockupsEngineLabel}
+            strings={t}
+            onChange={changeEngine}
+          />
+          <button
+            type="button"
+            className="bm-rev-btn is-primary"
+            disabled={busy !== null || feedback.trim() === ''}
+            onClick={() => void regenerate()}
+          >
+            {busy === 'regenerate' ? t.mockupsRegenerating : t.mockupsRegenerate}
+          </button>
+        </div>
+      ) : null}
+
+      {onOpenConceptsModal !== undefined ? (
+        <button type="button" className="bm-rev-mockup-open" onClick={onOpenConceptsModal}>
+          {t.conceptsTitle}
+        </button>
+      ) : null}
+
+      {lightbox !== null ? (
+        <div
+          className="bm-rev-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.mockupsLightboxLabel(lightbox.index)}
+          onClick={() => setLightbox(null)}
+        >
+          <img
+            src={conceptImageUrl(lightbox.imagePath, concepts.updatedAt)}
+            alt={t.mockupsImageAlt(lightbox.index, lightbox.title)}
+            onClick={(event) => event.stopPropagation()}
+          />
+          <button
+            type="button"
+            className="bm-rev-lightbox-close"
+            aria-label={t.closeDrawer}
+            onClick={() => setLightbox(null)}
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
   const {
     lang: langProp,
@@ -306,6 +743,9 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
     onAfterRevert,
     onFeedbackSubmitted,
     listener,
+    concepts,
+    onConceptsChange,
+    onOpenConceptsModal,
   } = props;
 
   const [storedLang] = useReviewLang();
@@ -536,6 +976,20 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             onClick={() => onTabChange('history')}
           >
             {t.tabHistory}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'mockups'}
+            className={tab === 'mockups' ? 'is-active' : undefined}
+            onClick={() => onTabChange('mockups')}
+          >
+            {t.tabMockups}
+            {concepts.status === 'ready' ||
+            concepts.status === 'requested' ||
+            concepts.status === 'regenerating' ? (
+              <span className="bm-rev-tab-dot" data-status={concepts.status} aria-hidden="true" />
+            ) : null}
           </button>
         </div>
         <button
@@ -824,7 +1278,7 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             </button>
           </div>
         </>
-      ) : (
+      ) : tab === 'history' ? (
         <div className="bm-rev-drawer-body">
           {error !== null ? (
             <div className="bm-rev-banner is-error" role="alert">
@@ -980,6 +1434,15 @@ export function ReviewDrawer(props: ReviewDrawerProps): ReactElement {
             })
           )}
         </div>
+      ) : (
+        <MockupsStudio
+          concepts={concepts}
+          onConceptsChange={onConceptsChange}
+          route={currentRoute}
+          theme={theme}
+          strings={t}
+          onOpenConceptsModal={onOpenConceptsModal}
+        />
       )}
 
       {approveConfirmOpen ? (

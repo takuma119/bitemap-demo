@@ -1000,6 +1000,7 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
                 route: body?.route,
                 theme: body?.theme,
                 target: body?.target,
+                engine: body?.engine,
               });
               broadcastStateIfChanged(true);
               sendJson(res, 200, { ok: true, concepts });
@@ -1009,12 +1010,16 @@ export function devReviewPlugin({ repoRoot, webPort, autoCapture = true } = {}) 
             return;
           }
 
-          if (method === 'POST' && subPath === '/concepts/feedback') {
+          if (
+            method === 'POST' &&
+            (subPath === '/concepts/feedback' || subPath === '/concepts/regenerate')
+          ) {
             const body = await readJsonBody(req);
             try {
               const { concepts } = submitConceptFeedback(root, {
                 feedback: body?.feedback,
                 preferredOption: body?.preferredOption,
+                engine: body?.engine,
               });
               broadcastStateIfChanged(true);
               sendJson(res, 200, { ok: true, concepts });
