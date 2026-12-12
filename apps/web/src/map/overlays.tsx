@@ -540,10 +540,14 @@ export function make2DPin(
 function makeBubble(place: MapPlace): HTMLElement {
   const element = document.createElement('div');
   element.className = 'bubble';
+  element.dataset.placeId = place.id;
   const title = document.createElement('b');
   title.textContent = place.name;
+  // Honest label only: a stall bubble means the place has room right now.
+  // Head-counts and 約飯 times come from real meal groups via
+  // `makeMealBubble`; inventing them here put fabricated numbers on the map.
   const line = document.createElement('small');
-  line.textContent = `${(place.score * 13 + 2).toFixed(0)} 人想約飯 · 12:30`;
+  line.textContent = '有空桌';
   const tag = document.createElement('span');
   tag.className = 'tag';
   tag.textContent = '想約飯';
@@ -1615,7 +1619,7 @@ export function MapOverlays(): null {
       }
       for (const { place } of bubblePlaces) {
         desired.set(`bubble:${place.id}`, {
-          sig: ['bubble', place.name, String(place.score)].join('|'),
+          sig: ['bubble', place.name, String(place.hasOpenTable === true)].join('|'),
           lng: place.lng,
           lat: place.lat,
           anchor: 'bottom',

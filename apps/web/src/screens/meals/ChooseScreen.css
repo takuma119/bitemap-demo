@@ -1,0 +1,53 @@
+/* 一起滑 swipe-to-vote extras: the live vote badge on each card, the gesture
+   actions and the back-to-meal link. Tokens only; the deck itself (cards,
+   stamps, hint labels, fly/snap physics) stays in the v5 port. */
+
+.bm-dk-vote {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--c-card);
+  color: var(--c-ink-2);
+  font: 650 12.5px/1 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--c-shadow);
+}
+
+.bm-dk-vote.is-mine {
+  background: var(--c-leaf-soft);
+  color: var(--c-leaf-text);
+}
+
+.bm-dk-actions {
+  display: flex;
+  gap: 10px;
+  width: 330px;
+  max-width: 100%;
+  margin: 12px auto 0;
+}
+
+.bm-dk-actions > .b {
+  flex: 1;
+}
+
+.bm-dk-back {
+  display: block;
+  margin: 14px auto 0;
+}
+
+.bm-dk-toast {
+  display: block;
+  width: fit-content;
+  margin: 10px auto 0;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--c-coral-soft);
+  color: var(--c-coral-text);
+  font-size: 13.5px;
+  font-weight: 650;
+}

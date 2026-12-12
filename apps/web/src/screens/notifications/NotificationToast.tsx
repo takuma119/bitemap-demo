@@ -1,18 +1,59 @@
-import type { NotificationItem } from '@bitemap/shared';
+import type { NotificationItem, NotificationKind } from '@bitemap/shared';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { playSfx } from '../../lib/audio';
 import { onNotificationArrived } from '../../lib/notification-events';
 import { sanitizeNotificationHref } from '../../pwa/sw-logic';
+import { Icon, type IconName } from '../../ui';
+import './NotificationToast.css';
 import { shouldToastNotification } from './shouldToastNotification';
 
-const TOAST_MS = 4_000;
+/** How long the floating banner stays up before it dismisses itself. */
+export const TOAST_MS = 5_500;
 
 /**
- * Shows a tappable toast when a live `notification` SSE event arrives (unless
- * the user is already on the relevant screen), and handles `navigate`
- * postMessages from the service worker's `notificationclick` handler.
+ * Badge glyph for a live notification: meals get the bowl, conversations the
+ * chat bubble, social asks the people icon, everything else the bell.
+ */
+function iconForToastKind(kind: NotificationKind): IconName {
+  switch (kind) {
+    case 'meal.invite':
+    case 'meal.joinRequest':
+    case 'meal.approved':
+    case 'meal.decided':
+    case 'meal.soon':
+      return 'bowl';
+    case 'request.message':
+    case 'message.dm':
+    case 'message.meal':
+      return 'msg';
+    case 'friend.request':
+    case 'friend.accepted':
+      return 'users';
+    case 'stamp.counted':
+      return 'stamp';
+    case 'precise.started':
+      return 'pin';
+    case 'place.firstVisitor':
+      return 'star';
+    case 'content.hidden':
+      return 'shield';
+    default:
+      return 'bell';
+  }
+}
+
+/** Butter tint for food notifications, coral tint for everything social. */
+function toastToneForKind(kind: NotificationKind): 'meal' | 'social' {
+  return kind.startsWith('meal.') ? 'meal' : 'social';
+}
+
+/**
+ * Shows a floating, iOS-style push banner when a live `notification` SSE event
+ * arrives (unless the user is already on the relevant screen), and handles
+ * `navigate` postMessages from the service worker's `notificationclick`
+ * handler.
  */
 export function NotificationToast() {
   const location = useLocation();
@@ -50,18 +91,34 @@ export function NotificationToast() {
 
   if (current === null || !shouldToastNotification(current, location)) return null;
 
+  const body = current.body.trim();
+
   return (
     <button
       type="button"
-      className="bm-toast bm-notif-toast"
+      className="bm-notif-banner bm-notif-toast"
       role="status"
+      aria-live="polite"
+      data-kind={current.kind}
       onClick={() => {
         const href = sanitizeNotificationHref(current.href);
         setCurrent(null);
         void navigate(href);
       }}
     >
-      {current.body || current.title}
+      <span
+        className={`bm-notif-banner-icon is-${toastToneForKind(current.kind)}`}
+        aria-hidden="true"
+      >
+        <Icon name={iconForToastKind(current.kind)} />
+      </span>
+      <span className="bm-notif-banner-tx">
+        <b className="bm-notif-banner-title">{current.title}</b>
+        {body === '' ? null : <small className="bm-notif-banner-body">{body}</small>}
+      </span>
+      <span className="bm-notif-banner-cta" aria-hidden="true">
+        查看 ›
+      </span>
     </button>
   );
 }

@@ -75,11 +75,25 @@ function meFixture(overrides: Fixture = { school: { name: '中原大學', verifi
   };
 }
 
+function passportFixture(
+  stamps: Array<{ placeId: string; name: string; category: string; countedAt: number }> = [],
+) {
+  return {
+    areaName: '中壢',
+    stamped: stamps.length,
+    total: 140,
+    recent: stamps,
+    nextCursor: null,
+    gear: [],
+  };
+}
+
 function renderScreen(
   ui: ReactElement,
   options: {
     path?: string;
     me?: ReturnType<typeof meFixture>;
+    passport?: ReturnType<typeof passportFixture>;
     onMutation?: (path: string, input: unknown) => unknown;
     config?: AuthConfig;
   } = {},
@@ -99,6 +113,7 @@ function renderScreen(
       try {
         let data: unknown;
         if (path === 'me.get') data = me;
+        else if (path === 'stamps.passport') data = options.passport ?? passportFixture();
         else if (path === 'auth.config') data = config;
         else if (options.onMutation) data = options.onMutation(path, input);
         else data = { ok: true };
@@ -144,6 +159,44 @@ describe('<MeScreen />', () => {
 
     expect(await screen.findByText('小晴')).toBeInTheDocument();
     expect(screen.queryByText(/中原大學/)).not.toBeInTheDocument();
+  });
+
+  it('shows the real latest stamped places on the ticket, not the old sample postmarks', async () => {
+    renderScreen(<MeScreen />, {
+      passport: passportFixture([
+        { placeId: 'p-ramen', name: '拉麵職人', category: 'ramen', countedAt: 3 },
+        { placeId: 'p-bento', name: '阿嬤便當', category: 'bento', countedAt: 2 },
+      ]),
+    });
+
+    expect(await screen.findByText('拉麵職人')).toBeInTheDocument();
+    expect(screen.getByText('阿嬤便當')).toBeInTheDocument();
+    // The four hardcoded Taipei sample postmarks must be gone for good.
+    for (const sample of ['大安拉麵', '迪化老味', '夜市甜湯', '永康小籠']) {
+      expect(screen.queryByText(sample)).not.toBeInTheDocument();
+    }
+    // Two real stamps leave two uncollected slots on the four-slot ticket.
+    expect(screen.getAllByText('待解鎖')).toHaveLength(2);
+  });
+
+  it('keeps only the four most recent stamps, deduped, on the ticket', async () => {
+    renderScreen(<MeScreen />, {
+      passport: passportFixture([
+        { placeId: 'p-old', name: '舊麵攤', category: 'noodles', countedAt: 1 },
+        { placeId: 'p-new', name: '新咖哩', category: 'curry', countedAt: 9 },
+        { placeId: 'p-three', name: '夜市甜湯店', category: 'dessert', countedAt: 3 },
+        { placeId: 'p-four', name: '豆漿店', category: 'breakfast', countedAt: 4 },
+        { placeId: 'p-five', name: '手搖杯', category: 'drink', countedAt: 5 },
+        { placeId: 'p-new', name: '新咖哩', category: 'curry', countedAt: 9 },
+      ]),
+    });
+
+    expect(await screen.findByText('新咖哩')).toBeInTheDocument();
+    expect(screen.getByText('手搖杯')).toBeInTheDocument();
+    expect(screen.getByText('豆漿店')).toBeInTheDocument();
+    expect(screen.getByText('夜市甜湯店')).toBeInTheDocument();
+    expect(screen.queryByText('舊麵攤')).not.toBeInTheDocument();
+    expect(screen.queryByText('待解鎖')).not.toBeInTheDocument();
   });
 });
 

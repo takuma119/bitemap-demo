@@ -155,7 +155,7 @@ export function RouletteScreen(): ReactNode {
 
   if (mealId === null) {
     return (
-      <Page title="一起滑" back={false}>
+      <Page title="平手轉盤" back={false}>
         <p className="muted">找不到飯局</p>
       </Page>
     );
@@ -163,7 +163,7 @@ export function RouletteScreen(): ReactNode {
 
   if (meal === undefined) {
     return (
-      <Page title="一起滑" onBack={back}>
+      <Page title="平手轉盤" onBack={back}>
         <p className="muted">載入中…</p>
       </Page>
     );
@@ -238,7 +238,7 @@ export function RouletteScreen(): ReactNode {
   );
 
   return (
-    <Page title="一起滑" onBack={back}>
+    <Page title="平手轉盤" onBack={back}>
       <div
         className="rl"
         data-phase={frame.phase}

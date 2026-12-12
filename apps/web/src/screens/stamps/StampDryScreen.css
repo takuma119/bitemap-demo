@@ -1,0 +1,13 @@
+/* 1-liner review on 印章乾了: cuisine-aware quick phrases plus a free-text
+   field. Tokens only (see tokens.css); the chips reuse the shared .chip look
+   and .bm-quick-chips is shared with the 寫一句留言 sheet on `stamp`. */
+.bm-dry-review {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.bm-quick-chips {
+  justify-content: center;
+}

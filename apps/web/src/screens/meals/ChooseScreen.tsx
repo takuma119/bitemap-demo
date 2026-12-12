@@ -1,10 +1,18 @@
 /**
- * 一起滑 (pure info browser): real pointer/touch left-right swipe deck with
- * follow-finger rotation, fly-out and snap-back animations. Browsing only —
- * no swipe voting and no redirect to `/deck-strip`.
+ * 一起滑: real pointer/touch left-right swipe deck with follow-finger rotation,
+ * fly-out and snap-back animations (`deckGesture.ts`). A right swipe or 想吃
+ * casts the same `meals.vote` the /meal 投票 buttons use, a left swipe or 先跳過
+ * withdraws my vote when I had one — so both screens show the same tallies.
+ * The screen never redirects by itself; back to /meal stays in the header.
  */
-import { DECK_FLY_MS, DECK_NEXT_MS, DECK_SNAP_MS, type MealDeckCard } from '@bitemap/shared';
-import { useQueries } from '@tanstack/react-query';
+import {
+  DECK_FLY_MS,
+  DECK_NEXT_MS,
+  DECK_SNAP_MS,
+  type MealDeckCard,
+  type MealView,
+} from '@bitemap/shared';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
@@ -13,12 +21,35 @@ import { useBack } from '../../app/useBack';
 import { playSfx } from '../../lib/audio';
 import { useTRPC } from '../../lib/trpc';
 import { useReducedMotion } from '../../lib/useReducedMotion';
-import { Creature, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
+import { Button, Creature, Icon, Page, Tag, catVar, foodIconUrl } from '../../ui';
 import { cuisineZh, priceLabel } from '../map/browse';
 import { dragVisual, release, type DeckRelease } from './deckGesture';
+import { useToast } from './meal-shared';
 import { useMeal, useMealDeck, useMealIdParam } from './useMeal';
+import './ChooseScreen.css';
 
-function CardFace({ card }: { card: MealDeckCard }): ReactNode {
+type MealOption = MealView['options'][number];
+
+function voteBadge(option: MealOption | undefined): ReactNode {
+  if (option === undefined) return null;
+  return (
+    <span
+      className={`bm-dk-vote${option.myVote ? ' is-mine' : ''}`}
+      data-vote-badge
+      data-voted={option.myVote ? '' : undefined}
+    >
+      {option.myVote ? `已投票 · ${option.votes} 票` : `${option.votes} 票`}
+    </span>
+  );
+}
+
+function CardFace({
+  card,
+  option,
+}: {
+  card: MealDeckCard;
+  option: MealOption | undefined;
+}): ReactNode {
   const price = priceLabel(card.priceMin, card.priceMax)?.replace('$', '') ?? '';
   return (
     <>
@@ -37,6 +68,7 @@ function CardFace({ card }: { card: MealDeckCard }): ReactNode {
           draggable={false}
           style={{ width: 104, height: 104 }}
         />
+        {voteBadge(option)}
       </div>
       <div className="dk-body">
         <h3>{card.name}</h3>
@@ -87,11 +119,26 @@ function ChooseScreenInner(): ReactNode {
   const back = useBack(mealId !== null ? `/meal?id=${encodeURIComponent(mealId)}` : '/meals-home');
   const navigate = useNavigate();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const reducedMotion = useReducedMotion();
+  const { toast, showToast } = useToast();
 
   const mealQuery = useMeal(mealId);
   const meal = mealQuery.data;
   const deckQuery = useMealDeck(meal?.mode === 'swipe' ? mealId : null);
+
+  // The /meal vote buttons and this deck share one source of truth: `meals.vote`.
+  const invalidateMeal = (): void => {
+    if (mealId === null) return;
+    void queryClient.invalidateQueries({ queryKey: trpc.meals.get.queryKey({ id: mealId }) });
+    void queryClient.invalidateQueries({ queryKey: trpc.meals.listMine.queryKey() });
+  };
+  const vote = useMutation(
+    trpc.meals.vote.mutationOptions({
+      onSuccess: invalidateMeal,
+      onError: (error) => showToast(error.message || '投票失敗，請再試一次'),
+    }),
+  );
 
   const placeIds =
     meal?.mode === 'fixed'
@@ -156,15 +203,33 @@ function ChooseScreenInner(): ReactNode {
   const nextCard = total > 1 ? cards[(safeIndex + 1) % total] : undefined;
   const thirdCard = total > 2 ? cards[(safeIndex + 2) % total] : undefined;
 
+  const optionByPlace = new Map((meal?.options ?? []).map((row) => [row.placeId, row]));
+  // `meals.vote` itself answers 409 outside a swipe-mode choosing meal.
+  const canVote = meal !== undefined && meal.mode === 'swipe' && meal.state === 'choosing';
+
+  /**
+   * Casts only the toggle that matches the gesture: a like never withdraws an
+   * existing vote, and a skip only withdraws my own (a place nobody voted for
+   * just advances).
+   */
+  const voteFor = (placeId: string, liked: boolean): void => {
+    const option = optionByPlace.get(placeId);
+    if (!canVote || mealId === null || option === undefined) return;
+    if (option.myVote === liked) return;
+    vote.mutate({ id: mealId, placeId, liked });
+  };
+
   const schedule = (fn: () => void, ms: number): void => {
     const id = window.setTimeout(fn, ms);
     timers.current.push(id);
   };
 
-  const commitFly = (direction: 1 | -1, card: MealDeckCard): void => {
-    if (total <= 1) return;
+  /** Votes for the gesture, then flies the card off. False when there is no next card. */
+  const commitFly = (direction: 1 | -1, card: MealDeckCard): boolean => {
+    voteFor(card.placeId, direction > 0);
+    if (total <= 1) return false;
     const outcome = release(direction * 140, reducedMotion);
-    if (outcome.kind !== 'fly') return;
+    if (outcome.kind !== 'fly') return false;
     playSfx(direction > 0 ? 'swipeYes' : 'swipeNo');
     setFly({ ...outcome, card });
     setGhost(false);
@@ -179,6 +244,7 @@ function ChooseScreenInner(): ReactNode {
       setFly(null);
       setGhost(false);
     }, DECK_FLY_MS + 40);
+    return true;
   };
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -210,9 +276,16 @@ function ChooseScreenInner(): ReactNode {
 
     if (front === undefined) return;
     const decision = release(finalDx, reducedMotion);
-    if (decision.kind === 'fly' && total > 1) {
-      commitFly(decision.liked ? 1 : -1, front);
-    } else {
+    if (decision.kind === 'fly' && commitFly(decision.liked ? 1 : -1, front)) {
+      return;
+    }
+    setSnapping(true);
+    schedule(() => setSnapping(false), DECK_SNAP_MS);
+  };
+
+  const act = (direction: 1 | -1): void => {
+    if (front === undefined || fly !== null) return;
+    if (!commitFly(direction, front)) {
       setSnapping(true);
       schedule(() => setSnapping(false), DECK_SNAP_MS);
     }
@@ -220,6 +293,21 @@ function ChooseScreenInner(): ReactNode {
 
   const visual = dragVisual(dragging ? dx : 0);
   const flyingFront = fly !== null && !ghost;
+  // The stamp fades and grows with the drag distance, then stays lit while the
+  // card flies off in that direction.
+  const stampSide =
+    flyingFront && fly !== null ? (fly.liked ? 1 : -1) : dragging && dx !== 0 ? Math.sign(dx) : 0;
+  const stampOpacity = flyingFront ? 1 : visual.stampOpacity;
+  // The stamp grows with the drag, like the v5 teach animation's squash.
+  const stampScale = (0.84 + 0.16 * stampOpacity).toFixed(3);
+  const yesStamp = {
+    opacity: stampSide > 0 ? stampOpacity : 0,
+    transform: `rotate(-12deg) scale(${stampScale})`,
+  } as CSSProperties;
+  const noStamp = {
+    opacity: stampSide < 0 ? stampOpacity : 0,
+    transform: `rotate(12deg) scale(${stampScale})`,
+  } as CSSProperties;
 
   if (mealId === null || mealQuery.isError) {
     return (
@@ -285,18 +373,24 @@ function ChooseScreenInner(): ReactNode {
             data-place-id={front.placeId}
             data-flying={flyingFront ? '' : undefined}
           >
-            <CardFace card={front} />
+            <CardFace card={front} option={optionByPlace.get(front.placeId)} />
+            <span className="dk-stamp yes" style={yesStamp}>
+              想吃！
+            </span>
+            <span className="dk-stamp no" style={noStamp}>
+              先跳過
+            </span>
           </div>
 
           {nextCard === undefined ? null : (
             <div className="dk back1 enter" style={cardStyle(nextCard, 9)}>
-              <CardFace card={nextCard} />
+              <CardFace card={nextCard} option={optionByPlace.get(nextCard.placeId)} />
             </div>
           )}
 
           {thirdCard === undefined ? null : (
             <div className="dk back2 enter" style={cardStyle(thirdCard, 8)}>
-              <CardFace card={thirdCard} />
+              <CardFace card={thirdCard} option={optionByPlace.get(thirdCard.placeId)} />
             </div>
           )}
 
@@ -312,7 +406,13 @@ function ChooseScreenInner(): ReactNode {
               data-flying
               data-place-id={fly.card.placeId}
             >
-              <CardFace card={fly.card} />
+              <CardFace card={fly.card} option={optionByPlace.get(fly.card.placeId)} />
+              <span className="dk-stamp yes" style={yesStamp}>
+                想吃！
+              </span>
+              <span className="dk-stamp no" style={noStamp}>
+                先跳過
+              </span>
             </div>
           ) : null}
         </div>
@@ -321,23 +421,43 @@ function ChooseScreenInner(): ReactNode {
       <div className="dk-hint">
         <span className={`h-no${visual.hint === 'nope' ? ' lit' : ''}`}>
           <Icon name="back" className="ic-s" />
-          下一家
+          先跳過
         </span>
-        <span className="h-mid">左右滑動瀏覽</span>
+        <span className="h-mid">{canVote ? '左滑跳過 · 右滑投票' : '投票已結束 · 僅供瀏覽'}</span>
         <span className={`h-yes${visual.hint === 'like' ? ' lit' : ''}`}>
-          上一家
+          想吃
           <Icon name="chev" className="ic-s" />
         </span>
       </div>
 
       {front === undefined ? null : (
-        <button
-          type="button"
-          className="link bm-deck-detail"
-          onClick={() => void navigate(`/map-place?id=${encodeURIComponent(front.placeId)}`)}
-        >
-          查看餐廳詳情
-        </button>
+        <>
+          <div className="bm-dk-actions">
+            <Button variant="line" full disabled={!canVote} onClick={() => act(-1)}>
+              <Icon name="back" className="ic-s" />
+              先跳過
+            </Button>
+            <Button variant="coral" full disabled={!canVote} onClick={() => act(1)}>
+              <Icon name="check" className="ic-s" />
+              想吃
+            </Button>
+          </div>
+          <button type="button" className="link bm-dk-back" onClick={back}>
+            回飯局看票數
+          </button>
+          {toast === null ? null : (
+            <span className="bm-dk-toast" role="status">
+              {toast}
+            </span>
+          )}
+          <button
+            type="button"
+            className="link bm-deck-detail"
+            onClick={() => void navigate(`/map-place?id=${encodeURIComponent(front.placeId)}`)}
+          >
+            查看餐廳詳情
+          </button>
+        </>
       )}
     </Page>
   );

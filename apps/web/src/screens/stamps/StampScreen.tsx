@@ -17,6 +17,7 @@ import { Bang, Button, Field, Icon, Modal, Page, Scrim } from '../../ui';
 import { foodIconUrl } from '../../ui';
 import { ProgressRing } from './ProgressRing';
 import { gearStripText, ringFraction, visitNumberLabel } from './stampCopy';
+import { stampQuickChips } from './stampQuickChips';
 import { useServerNow } from './useServerNow';
 import { markNotifyWhenCounted, recordVisit } from './visitStore';
 
@@ -199,6 +200,19 @@ export function StampScreen(): ReactNode {
             </button>
             <div className="hd-t">寫一句留言</div>
             <span />
+          </div>
+          <div className="chips bm-quick-chips">
+            {stampQuickChips(visit.category).map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                className={chip === text ? 'chip on' : 'chip'}
+                data-testid="stamp-comment-chip"
+                onClick={() => setText(chip)}
+              >
+                {chip}
+              </button>
+            ))}
           </div>
           <Field
             value={text}

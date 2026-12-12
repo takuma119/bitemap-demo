@@ -6,7 +6,9 @@
  * - dark turn card (`.fl.navcard`) with maneuver icon, next step text, distance
  *   rounded to 10 m, Taipei HH:MM ETA, and 步行 tag
  * - bottom sheet (`.sheet.notab.nav2`) with remaining minutes/metres/ETA,
- *   live meal-member ETA chips (`?meal=`), 結束, and 模擬抵達 (when 示範位置 is on)
+ *   live meal-member ETA chips (`?meal=`), 結束, and — when 示範位置 is on —
+ *   the 模擬走到店門口 walk pill (a smooth ~3.5 s spoofed walk into the
+ *   destination's 50 m geofence, `demoLocation.ts`) and 模擬抵達
  * - two-phase flow: route preview (`fitBounds` overview + 開始導航 sheet), then
  *   active heading-up follow camera (pitch 62, GPS heading); manual pan/zoom
  *   respected with a floating re-center button, camera restored on exit
@@ -18,8 +20,10 @@ import {
   INITIAL_OFF_ROUTE_STATE,
   etaChip,
   fallbackRoute,
+  haversineM,
   offRouteStep,
   routeProgress,
+  type LatLng,
   type NavRouteOutput,
   type OffRouteState,
 } from '@bitemap/shared';
@@ -33,6 +37,13 @@ import { useTRPC, useTRPCClient } from '../../lib/trpc';
 import { onVisitUpdate } from '../../lib/visit-events';
 import { DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
 import { shortestAngleDelta } from '../../map/compass';
+import {
+  DEMO_WALK_DONE_M,
+  DEMO_WALK_HOLD_FIX_MS,
+  DEMO_WALK_HOLD_MS,
+  DEMO_WALK_MAX_FRAME_MS,
+  planDemoWalk,
+} from '../../map/demoLocation';
 import { useMapEngine } from '../../map/MapContext';
 import { clearNavState, setNavState } from '../../map/navState';
 import { removeRouteLayer, upsertRouteLayer } from '../../map/routeLayer';
@@ -588,6 +599,132 @@ export function MapNavScreen() {
   }, [target, navigate]);
 
   const demoSetLocation = useMutation(trpc.demo.setLocation.mutationOptions());
+  // The simulator needs 示範位置 on AND the mock world available (else fixes
+  // are never spoofed and the walk has nothing to move).
+  const demoOn = engine?.demo?.on === true && engine.demo.available !== false;
+  const stepDemoToward = engine?.stepDemoToward;
+  const setDemoPoint = engine?.setDemoPoint;
+  const fixLat = engine?.fix?.spoofed === true ? engine.fix.lat : null;
+  const fixLng = engine?.fix?.spoofed === true ? engine.fix.lng : null;
+  const demoLat = engine?.demo?.lat ?? null;
+  const demoLng = engine?.demo?.lng ?? null;
+  const demoPoint = useMemo<LatLng | null>(() => {
+    if (fixLat !== null && fixLng !== null) return { lat: fixLat, lng: fixLng };
+    if (demoLat !== null && demoLng !== null) return { lat: demoLat, lng: demoLng };
+    return null;
+  }, [fixLat, fixLng, demoLat, demoLng]);
+
+  // 模擬走到店門口: a smooth ~3.5 s walk into the destination's 50 m geofence.
+  // One rAF loop; every frame moves at most `DEMO_WALK_SPEED_MPS` (under the
+  // server's `DEMO_MAX_SPEED_MPS`), and any unmount, 示範位置-off or new
+  // destination cancels it through the token.
+  const [walking, setWalking] = useState(false);
+  const walkFrameRef = useRef<number | null>(null);
+  const walkTokenRef = useRef(0);
+  const walkingRef = useRef(false);
+  // The walk's own guards: it stops itself when 示範位置 turns off or the
+  // destination changes, without a setState-inside-effect cascade.
+  const demoOnRef = useRef(demoOn);
+  const targetIdRef = useRef<string | null>(targetId);
+
+  useEffect(() => {
+    demoOnRef.current = demoOn;
+  }, [demoOn]);
+
+  useEffect(() => {
+    targetIdRef.current = targetId;
+  }, [targetId]);
+
+  const stopWalk = useCallback(() => {
+    walkTokenRef.current += 1;
+    walkingRef.current = false;
+    if (walkFrameRef.current !== null) {
+      window.cancelAnimationFrame(walkFrameRef.current);
+      walkFrameRef.current = null;
+    }
+    setWalking(false);
+  }, []);
+
+  useEffect(() => {
+    return stopWalk;
+  }, [stopWalk]);
+
+  const handleWalkToDoor = useCallback(() => {
+    if (target === null || !demoOn || walkingRef.current) return;
+    if (stepDemoToward === undefined || demoPoint === null) return;
+    const plan = planDemoWalk(demoPoint, { lat: target.lat, lng: target.lng });
+    const walkTargetId = target.id;
+    const token = walkTokenRef.current + 1;
+    walkTokenRef.current = token;
+    walkingRef.current = true;
+    setWalking(true);
+
+    /** Cancel on 示範位置-off or a new destination (a no-op while the walk runs). */
+    const stalled = (): boolean => {
+      if (token !== walkTokenRef.current) return true;
+      if (demoOnRef.current && targetIdRef.current === walkTargetId) return false;
+      stopWalk();
+      return true;
+    };
+
+    const begin = (): void => {
+      if (stalled()) return;
+      let last = performance.now();
+      // After the arrival the walk turns into a short 1 Hz "standing at the
+      // door" hold: the arrival itself only reaches the server on the next
+      // throttled `presence.update` (10–15 s), which opens the visit.
+      let holdStartedAt: number | null = null;
+      let lastHoldFix = 0;
+      const frame = (time: number): void => {
+        if (stalled()) return;
+        if (holdStartedAt === null) {
+          const dtMs = Math.min(Math.max(0, time - last), DEMO_WALK_MAX_FRAME_MS);
+          last = time;
+          const position = stepDemoToward(plan.arrival, dtMs);
+          if (position === null || haversineM(position, plan.arrival) < DEMO_WALK_DONE_M) {
+            holdStartedAt = time;
+            lastHoldFix = time;
+            setWalking(false);
+            // Taps stay idempotent while the persona is standing at the door.
+            walkingRef.current = true;
+            stepDemoToward(plan.arrival, 0);
+          }
+        } else if (time - holdStartedAt >= DEMO_WALK_HOLD_MS) {
+          walkFrameRef.current = null;
+          stopWalk();
+          return;
+        } else if (time - lastHoldFix >= DEMO_WALK_HOLD_FIX_MS) {
+          lastHoldFix = time;
+          stepDemoToward(plan.arrival, 0);
+        }
+        walkFrameRef.current = window.requestAnimationFrame(frame);
+      };
+      walkFrameRef.current = window.requestAnimationFrame(frame);
+    };
+
+    if (plan.approach === null) {
+      // Already close enough: re-emit the current fix (idempotent), then walk.
+      stepDemoToward(plan.arrival, 0);
+      begin();
+      return;
+    }
+
+    // Far away: hop to the approach ring with `demo.setLocation`, which resets
+    // the server's spoof baseline at that point (no `spoof-speed`), then walk.
+    void demoSetLocation
+      .mutateAsync({ on: true, lat: plan.approach.lat, lng: plan.approach.lng })
+      .then(() => {
+        if (stalled()) return;
+        setDemoPoint?.(plan.approach);
+        begin();
+      })
+      .catch(() => {
+        if (token !== walkTokenRef.current) return;
+        // A failed hop means the walk would start outside the geofence from an
+        // unknown baseline; stay put rather than risk a rejected fix.
+        stopWalk();
+      });
+  }, [target, demoOn, stepDemoToward, setDemoPoint, demoPoint, demoSetLocation, stopWalk]);
 
   const startNavigation = useCallback(() => {
     setPhase('active');
@@ -640,7 +777,6 @@ export function MapNavScreen() {
   }
 
   const members = mealQuery.data?.members ?? [];
-  const demoOn = engine?.demo?.on === true;
 
   return (
     <>
@@ -766,13 +902,26 @@ export function MapNavScreen() {
               <button type="button" className="b line" onClick={handleEnd}>
                 結束
               </button>
-              {demoOn && (
+            </div>
+            {demoOn && target !== null ? (
+              <div className="nv-act">
+                <button
+                  type="button"
+                  className="nv-demo"
+                  data-testid="nav-walk-demo"
+                  aria-busy={walking}
+                  disabled={walking}
+                  onClick={handleWalkToDoor}
+                >
+                  <Icon name="locate" className="ic-s" />
+                  {walking ? '正在前往店門口…' : '模擬走到店門口'}
+                </button>
                 <button type="button" className="nv-demo" onClick={handleSimulateArrival}>
                   <Icon name="pin" className="ic-s" />
                   模擬抵達
                 </button>
-              )}
-            </div>
+              </div>
+            ) : null}
           </div>
         </>
       )}

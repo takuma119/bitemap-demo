@@ -1,0 +1,133 @@
+/* Floating top push banner for live `notification` SSE events (WP C6).
+   iOS-style: a high-contrast card that slides down under the safe area.
+   Tokens only; selection keeps the `bm-notif-toast` hook e2e waits for and
+   outranks motion.css's `.bm-app .bm-notif-toast` toast-in so the slide-down
+   below wins. */
+
+.bm-app .bm-notif-banner.bm-notif-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+  width: calc(100% - 24px);
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 18px;
+  background: var(--c-card);
+  color: var(--c-ink);
+  box-shadow:
+    0 12px 32px rgb(20 20 20 / 0.16),
+    0 2px 8px rgb(20 20 20 / 0.08);
+  font: inherit;
+  text-align: left;
+  vertical-align: middle;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-appearance: none;
+  appearance: none;
+  animation: bm-notif-banner-in 300ms var(--ease-spring, cubic-bezier(0.22, 1.18, 0.36, 1)) both;
+}
+
+.bm-app .bm-notif-banner.bm-notif-toast:focus-visible {
+  outline: 2px solid var(--c-coral-hi);
+  outline-offset: 3px;
+}
+
+/* 38 px circular tinted badge */
+.bm-notif-banner-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--c-coral-soft);
+  color: var(--c-coral-text);
+}
+
+.bm-notif-banner-icon.is-meal {
+  background: var(--c-butter-soft);
+  color: var(--c-butter-text);
+}
+
+.bm-notif-banner-icon .ic {
+  width: 21px;
+  height: 21px;
+}
+
+/* Bold title + one-line body preview, both ellipsised */
+.bm-notif-banner-tx {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bm-notif-banner-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--c-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bm-notif-banner-body {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--c-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Subtle 查看 › pill */
+.bm-notif-banner-cta {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--c-coral-soft, rgb(255 107 91 / 0.12));
+  color: var(--c-coral-text, #d94b3d);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+@keyframes bm-notif-banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+:root[data-parity] .bm-app .bm-notif-banner.bm-notif-toast {
+  animation: none;
+}
+
+/* The dev-only iPhone preview draws its own 54 px status bar over the frame, so
+   the banner starts below the simulated safe area instead of under the clock. */
+:root[data-dev-phone='1'] .bm-app .bm-notif-banner.bm-notif-toast {
+  top: calc(var(--st-h) + 10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-app .bm-notif-banner.bm-notif-toast {
+    animation: none;
+  }
+}

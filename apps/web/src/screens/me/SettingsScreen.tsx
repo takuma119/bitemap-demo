@@ -99,6 +99,7 @@ export function SettingsScreen() {
   });
   const [leaving, setLeaving] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
   const [oauthOpen, setOauthOpen] = useState(false);
   const [joystickOn, setJoystickOn] = useState(readJoystickPreference);
   const [searchParams] = useSearchParams();
@@ -164,6 +165,20 @@ export function SettingsScreen() {
     trpc.demo.setClockSpeed.mutationOptions({
       onSuccess: invalidateDemo,
       onError: () => setMessage('儲存失敗，請再試一次'),
+    }),
+  );
+
+  // Stage-demo 1-tap reset (`DEMO_SCENARIO=on` only): after the scenario is
+  // restored every cached query is stale, so drop the whole cache and land on
+  // the home screen instead of leaving half-refreshed rows behind.
+  const resetScenario = useMutation(
+    trpc.demo.resetScenario.mutationOptions({
+      onSuccess: async () => {
+        setScenarioOpen(false);
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        void navigate('/', { replace: true });
+      },
     }),
   );
 
@@ -376,9 +391,48 @@ export function SettingsScreen() {
                 />
               </span>
             </div>
+            {demoData.scenarioAvailable ? (
+              <>
+                <div className="hr" />
+                <button type="button" className="bm-demo-row" onClick={() => setScenarioOpen(true)}>
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <b>重置展示劇本</b>
+                    <small className="muted">還原為開場狀態（小晴 Lv.12、午餐四人組投票中）</small>
+                  </span>
+                  <Icon name="chev" className="faint" />
+                </button>
+              </>
+            ) : null}
           </>
         ) : null}
       </div>
+      {scenarioOpen && demoAvailable && demoData !== undefined && demoData.scenarioAvailable ? (
+        <div className="modal bot bm-demo-modal" role="dialog" aria-label="重置展示劇本">
+          <b>重置展示劇本</b>
+          <span className="muted">將展示資料重設回開場狀態（小晴 Lv.12、午餐四人組投票中）？</span>
+          {resetScenario.isError ? (
+            <span role="alert" style={{ color: 'var(--c-coral-text)', fontSize: 13 }}>
+              重置失敗，請再試一次
+            </span>
+          ) : null}
+          <button
+            className="b full"
+            type="button"
+            disabled={resetScenario.isPending}
+            onClick={() => resetScenario.mutate()}
+          >
+            {resetScenario.isPending ? '重置中…' : '確認重置'}
+          </button>
+          <button
+            className="b line full"
+            type="button"
+            disabled={resetScenario.isPending}
+            onClick={() => setScenarioOpen(false)}
+          >
+            取消
+          </button>
+        </div>
+      ) : null}
       {demoOpen && demoAvailable && demoData !== undefined ? (
         <div className="modal bot bm-demo-modal" role="dialog" aria-label="示範位置">
           <b>示範位置</b>

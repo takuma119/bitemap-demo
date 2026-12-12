@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { routeProgress, stepTextZh, type NavRouteOutput } from '@bitemap/shared';
+import { haversineM, routeProgress, stepTextZh, type NavRouteOutput } from '@bitemap/shared';
 import { createTRPCClient, type TRPCLink } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -13,6 +13,7 @@ import type { AppRouter } from '@bitemap/server';
 import { resetSessionCacheForTest, setSessionState } from '../../app/useSession';
 import { TRPCProvider } from '../../lib/trpc';
 import { DEFAULT_MAP_CENTER, prefersReducedMotion } from '../../map/cameras';
+import { DEMO_WALK_APPROACH_RADIUS_M, DEMO_WALK_ARRIVAL_RADIUS_M } from '../../map/demoLocation';
 import { shouldSendPresence, type GeoFix, type GeoPermission } from '../../map/geolocation';
 import { MapContext, type MapEngine, type MapPlace, type MapTown } from '../../map/MapContext';
 import { clearNavState, getNavState, setNavState } from '../../map/navState';
@@ -208,6 +209,7 @@ interface NavCall {
 }
 
 let navCalls: NavCall[];
+let setLocationCalls: Array<{ on?: boolean; lat?: number; lng?: number }>;
 let placesById: Record<string, { id: string; name: string; lat: number; lng: number }>;
 let queryClient: QueryClient;
 let trpcClient: ReturnType<typeof createTRPCClient<AppRouter>>;
@@ -227,6 +229,12 @@ function makeLink(): TRPCLink<AppRouter> {
       if (opts.op.path === 'places.get') {
         const input = opts.op.input as { id?: string };
         observer.next({ result: { data: placesById[input.id ?? ''] } });
+        observer.complete();
+        return;
+      }
+      if (opts.op.path === 'demo.setLocation') {
+        setLocationCalls.push(opts.op.input as { on?: boolean; lat?: number; lng?: number });
+        observer.next({ result: { data: undefined } });
         observer.complete();
         return;
       }
@@ -343,6 +351,9 @@ function makeEngine(opts: {
   places?: MapPlace[];
   map?: MapLibreMap | null;
   mapReady?: boolean;
+  demo?: MapEngine['demo'];
+  stepDemoToward?: MapEngine['stepDemoToward'];
+  setDemoPoint?: MapEngine['setDemoPoint'];
 }): MapEngine {
   return {
     map: opts.map ?? null,
@@ -362,6 +373,9 @@ function makeEngine(opts: {
     flyTo: () => undefined,
     selectedPlaceId: null,
     selectPlace: () => undefined,
+    demo: opts.demo ?? null,
+    stepDemoToward: opts.stepDemoToward,
+    setDemoPoint: opts.setDemoPoint,
   };
 }
 
@@ -440,6 +454,7 @@ async function waitRendered(): Promise<void> {
 describe('MapNavScreen route fetch', () => {
   beforeEach(() => {
     navCalls = [];
+    setLocationCalls = [];
     placesById = {
       [PLACE_ID]: { id: PLACE_ID, name: '拉麵職人', lat: 24.959, lng: 121.242 },
     };
@@ -610,5 +625,66 @@ describe('MapNavScreen route fetch', () => {
     rerender(<Harness engine={engineWith(210)} />);
     await waitFor(() => expect(fakeMap.easeToCalls.length).toBe(1), { timeout: 5000 });
     expect(fakeMap.easeToCalls[0]?.bearing).toBe(210);
+  });
+
+  it('offers 模擬走到店門口 only with 示範位置 on, and walks into the geofence', async () => {
+    stubSession(USER_ID);
+    const door = placesById[PLACE_ID]!;
+    const step = vi.fn((target: { lat: number; lng: number }) => ({
+      lat: target.lat,
+      lng: target.lng,
+    }));
+    const setDemoPoint = vi.fn<(point: { lat: number; lng: number } | null) => void>();
+    const engineWith = (on: boolean): MapEngine =>
+      makeEngine({
+        fix: { ...FIX_A, spoofed: true },
+        demo: {
+          available: true,
+          on,
+          spotName: '校門口',
+          lat: FIX_A.lat,
+          lng: FIX_A.lng,
+        },
+        stepDemoToward: step,
+        setDemoPoint,
+      });
+
+    const { rerender } = render(<Harness engine={engineWith(false)} />);
+    await waitFor(() => expect(navCalls.length).toBe(1), { timeout: 5000 });
+    await resolveNav(0, routeFor('拉麵職人'));
+    await waitRendered();
+
+    // 示範位置 off: no simulator at all.
+    expect(screen.queryByTestId('nav-walk-demo')).toBeNull();
+
+    rerender(<Harness engine={engineWith(true)} />);
+    const walkButton = await screen.findByTestId('nav-walk-demo');
+    expect(walkButton.textContent).toContain('模擬走到店門口');
+
+    fireEvent.click(walkButton);
+
+    // Far away: one `demo.setLocation` hop to the approach ring first (that is
+    // what keeps the server from rejecting the jump as `spoof-speed`).
+    await waitFor(() => expect(setLocationCalls).toHaveLength(1), { timeout: 5000 });
+    const hop = setLocationCalls[0]!;
+    expect(hop.on).toBe(true);
+    expect(
+      haversineM({ lat: hop.lat!, lng: hop.lng! }, { lat: door.lat, lng: door.lng }),
+    ).toBeCloseTo(DEMO_WALK_APPROACH_RADIUS_M, 0);
+
+    // Then the walk steps toward a point inside the 50 m geofence.
+    await waitFor(() => expect(step).toHaveBeenCalled(), { timeout: 5000 });
+    const arrival = step.mock.calls[0]![0];
+    expect(haversineM(arrival, { lat: door.lat, lng: door.lng })).toBeCloseTo(
+      DEMO_WALK_ARRIVAL_RADIUS_M,
+      0,
+    );
+    expect(setDemoPoint).toHaveBeenCalledWith({ lat: hop.lat, lng: hop.lng });
+
+    // The walk settles and the pill can be tapped again.
+    await waitFor(
+      () => expect(screen.getByTestId('nav-walk-demo').textContent).toContain('模擬走到店門口'),
+      { timeout: 5000 },
+    );
   });
 });

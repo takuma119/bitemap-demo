@@ -332,3 +332,36 @@
     inset 0 2px 6px rgb(0 0 0 / 0.24),
     0 4px 12px -4px rgb(0 0 0 / 0.45);
 }
+
+/* 美食護照 stamps: each postmark carries the real place name under the ink.
+   The slot stacks ink + caption, so it must not keep components.css's square
+   aspect ratio (the caption would overflow the cell). */
+.bm-me-stamps .bm-me-stamp-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: auto;
+}
+
+.bm-me-stamp-slot .bm-me-stamp-img {
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.bm-me-stamp-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--c-ink-2);
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-me-stamps .bm-me-stamp-locked {
+  width: 100%;
+}

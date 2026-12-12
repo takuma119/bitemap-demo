@@ -1,4 +1,5 @@
 /** 個人：the character atelier, food passport stamps and the profile menu. */
+import type { CuisineKey, PassportStamp } from '@bitemap/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -16,12 +17,38 @@ import { confirmInApp } from '../../ui/confirmInApp';
 import { visibilityLabel } from './labels';
 import './MeScreen.css';
 
-const POSTMARKS = [
-  { key: 'ramen', label: '大安拉麵', src: stampRamen },
-  { key: 'dihua', label: '迪化老味', src: stampDihua },
-  { key: 'dessert', label: '夜市甜湯', src: stampDessert },
-  { key: 'dumpling', label: '永康小籠', src: stampDumpling },
-] as const;
+/** The VIP ticket shows the four most recently stamped places. */
+const VIP_STAMP_SLOTS = 4;
+
+/** Postmark ink per cuisine; cuisines without their own mark share the nearest look. */
+const STAMP_ART: Record<CuisineKey, string> = {
+  breakfast: stampDihua,
+  bento: stampDumpling,
+  noodles: stampRamen,
+  snack: stampDihua,
+  dessert: stampDessert,
+  ramen: stampRamen,
+  curry: stampRamen,
+  coffee: stampDessert,
+  drink: stampDessert,
+};
+
+/**
+ * The user's real latest stamps, most recent first, deduped by place and capped
+ * at the ticket's four slots. The passport page already pages them in that
+ * order; sorting again keeps the ticket right if the wire ever reorders.
+ */
+function latestStamps(recent: readonly PassportStamp[] | undefined): PassportStamp[] {
+  const seen = new Set<string>();
+  const latest: PassportStamp[] = [];
+  for (const stamp of [...(recent ?? [])].sort((a, b) => b.countedAt - a.countedAt)) {
+    if (seen.has(stamp.placeId)) continue;
+    seen.add(stamp.placeId);
+    latest.push(stamp);
+    if (latest.length === VIP_STAMP_SLOTS) break;
+  }
+  return latest;
+}
 
 export function MeScreen() {
   const trpc = useTRPC();
@@ -37,6 +64,13 @@ export function MeScreen() {
     ...trpc.me.get.queryOptions(),
     retry: false,
     enabled: session.data != null,
+  });
+  // 美食護照 stamps are town-scoped, so the town comes from my profile first.
+  const townId = me.data?.townId ?? null;
+  const passport = useQuery({
+    ...trpc.stamps.passport.queryOptions({ townId: townId ?? '' }),
+    retry: false,
+    enabled: session.data != null && townId !== null,
   });
   const logout = useMutation(
     trpc.auth.logout.mutationOptions({
@@ -98,7 +132,10 @@ export function MeScreen() {
   const meta = [`@${data.handle}`, data.town?.name, data.school?.verified ? data.school.name : null]
     .filter((part): part is string => Boolean(part))
     .join(' · ');
-  const unlockedCount = Math.min(POSTMARKS.length, data.counts.passportStamped);
+  // The passport rows are authoritative: a real stamp shows even while
+  // `counts.passportStamped` is still catching up, and any empty slot stays
+  // locked rather than carrying a sample postmark.
+  const stamps = latestStamps(passport.data?.recent);
   const passportTotal = data.counts.passportTotal > 0 ? data.counts.passportTotal : 12;
   return (
     <Page header={false} hasTab className="bm-profile-page">
@@ -233,12 +270,17 @@ export function MeScreen() {
           aria-label="前往美食護照"
           onClick={() => void navigate('/passport')}
         >
-          {[0, 1, 2, 3].map((index) => {
-            const stamp = POSTMARKS[index];
-            if (stamp && index < unlockedCount) {
+          {Array.from({ length: VIP_STAMP_SLOTS }, (_, index) => {
+            const stamp = stamps[index];
+            if (stamp !== undefined) {
               return (
-                <span key={stamp.key} className="bm-me-stamp-slot">
-                  <img src={stamp.src} alt={stamp.label} className="bm-me-stamp-img" />
+                <span key={stamp.placeId} className="bm-me-stamp-slot">
+                  <img
+                    src={STAMP_ART[stamp.category] ?? stampDihua}
+                    alt=""
+                    className="bm-me-stamp-img"
+                  />
+                  <small className="bm-me-stamp-name">{stamp.name}</small>
                 </span>
               );
             }

@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-import { DemoLocationSource, type DemoLocationState } from './demoLocation';
+import { DEMO_MAX_SPEED_MPS, destination, haversineM, impliedSpeedMps } from '@bitemap/shared';
+
+import {
+  DEMO_WALK_APPROACH_RADIUS_M,
+  DEMO_WALK_ARRIVAL_RADIUS_M,
+  DEMO_WALK_SPEED_MPS,
+  DemoLocationSource,
+  planDemoWalk,
+  walkStep,
+  type DemoLocationState,
+} from './demoLocation';
 import type { GeoFix } from './geolocation';
 
 interface FakeGeolocation {
@@ -146,5 +156,93 @@ describe('DemoLocationSource', () => {
     await source.recover();
     expect(geolocation.watchPosition).toHaveBeenCalledTimes(1);
     source.stop();
+  });
+});
+
+describe('simulated walk to the door (simulate walk)', () => {
+  const START = { lat: 24.957, lng: 121.24 };
+  const DOOR = destination(START, 90, 100);
+
+  it('steps at most DEMO_WALK_SPEED_MPS, always closer, and lands exactly on the target', () => {
+    let at = START;
+    for (let i = 0; i < 40; i += 1) {
+      const next = walkStep(at, DOOR, 1_000);
+      const before = haversineM(at, DOOR);
+      const after = haversineM(next, DOOR);
+      // Never past the target, never walking away from it.
+      expect(after).toBeLessThanOrEqual(before + 1e-9);
+      const speed = impliedSpeedMps({ ...at, at: i * 1_000 }, { ...next, at: (i + 1) * 1_000 });
+      expect(speed).toBeLessThanOrEqual(DEMO_WALK_SPEED_MPS + 1e-9);
+      at = next;
+      if (after === 0) break;
+    }
+    expect(haversineM(at, DOOR)).toBeLessThan(1e-6);
+  });
+
+  it('never overshoots a short remaining distance and clamps to DEMO_MAX_SPEED_MPS', () => {
+    const near = destination(DOOR, 90, -3);
+    const landed = walkStep(near, DOOR, 1_000);
+    expect(haversineM(near, landed)).toBeCloseTo(3, 6);
+    expect(haversineM(landed, DOOR)).toBeLessThan(1e-6);
+
+    const fast = walkStep(START, DOOR, 1_000, 100);
+    const moved = haversineM(START, fast);
+    expect(moved).toBeLessThanOrEqual(DEMO_MAX_SPEED_MPS + 1e-6);
+    expect(moved).toBeCloseTo(DEMO_MAX_SPEED_MPS, 6);
+  });
+
+  it('plans an approach hop outside the geofence, then a ~16 m walk to the door', () => {
+    const far = planDemoWalk(START, DOOR);
+    expect(far.approach).not.toBeNull();
+    expect(haversineM(far.approach!, DOOR)).toBeCloseTo(DEMO_WALK_APPROACH_RADIUS_M, 6);
+    expect(haversineM(far.arrival, DOOR)).toBeCloseTo(DEMO_WALK_ARRIVAL_RADIUS_M, 6);
+    expect(far.walkM).toBeCloseTo(DEMO_WALK_APPROACH_RADIUS_M - DEMO_WALK_ARRIVAL_RADIUS_M, 6);
+
+    // A short teleport would already be inside the geofence: walk instead.
+    const close = planDemoWalk(destination(DOOR, 90, -45), DOOR);
+    expect(close.approach).toBeNull();
+    expect(haversineM(close.arrival, DOOR)).toBeCloseTo(DEMO_WALK_ARRIVAL_RADIUS_M, 6);
+
+    // Already at the door: stay put (an idempotent re-emit).
+    const here = planDemoWalk(destination(DOOR, 90, -20), DOOR);
+    expect(here.approach).toBeNull();
+    expect(here.walkM).toBe(0);
+    expect(haversineM(here.arrival, DOOR)).toBeCloseTo(20, 6);
+  });
+
+  it('emits a spoofed fix for every step and a zero-length step re-emits the point', () => {
+    const { source, fixes } = makeSource(() => Promise.resolve(null));
+    source.setDemo({ on: true, lat: START.lat, lng: START.lng });
+    source.start();
+
+    const next = source.stepToward(DOOR, 1_000);
+    expect(next).not.toBeNull();
+    expect(fixes[fixes.length - 1]).toMatchObject({
+      lat: next!.lat,
+      lng: next!.lng,
+      spoofed: true,
+    });
+    expect(impliedSpeedMps({ ...START, at: 0 }, { ...next!, at: 1_000 })).toBeLessThanOrEqual(
+      DEMO_WALK_SPEED_MPS + 1e-9,
+    );
+
+    const emitted = fixes.length;
+    const again = source.stepToward(DOOR, 0);
+    expect(again).toEqual(next);
+    expect(fixes).toHaveLength(emitted + 1);
+    expect(fixes[fixes.length - 1]).toMatchObject({
+      lat: next!.lat,
+      lng: next!.lng,
+      spoofed: true,
+    });
+
+    source.stop();
+  });
+
+  it('does nothing while 示範位置 is off', () => {
+    const { source, fixes } = makeSource(() => Promise.resolve(null));
+    const emitted = fixes.length;
+    expect(source.stepToward(DOOR, 1_000)).toBeNull();
+    expect(fixes).toHaveLength(emitted);
   });
 });

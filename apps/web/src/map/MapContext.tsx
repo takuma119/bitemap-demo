@@ -73,6 +73,13 @@ export interface MapEngine {
   /** Advance the spoofed position by joystick movement; returns the new point. */
   moveDemo?: (knob: JoystickKnob, dtMs: number) => LatLng | null;
   /**
+   * 模擬走到店門口: walk the spoofed position toward `target` for `dtMs` at
+   * `speedMps` (clamped under `DEMO_MAX_SPEED_MPS`); returns the new point.
+   */
+  stepDemoToward?: (target: LatLng, dtMs: number, speedMps?: number) => LatLng | null;
+  /** Snap the spoofed position to a point (after `demo.setLocation`); null turns it off. */
+  setDemoPoint?: (point: LatLng | null) => void;
+  /**
    * `presence.snapshot` for the current view; shared by the overlays and the
    * 附近 N 人 pill. Null while signed out, on map-night or before the first
    * response.

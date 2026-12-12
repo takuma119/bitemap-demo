@@ -385,6 +385,9 @@ const preciseOf = (marker: FakeMarker): boolean =>
   marker.element.dataset.preciseSharer === FRIEND_ID;
 const meOf = (marker: FakeMarker): boolean => marker.element.classList.contains('me');
 const labelOf = (marker: FakeMarker): boolean => marker.element.classList.contains('lbl');
+const stallBubbleOf = (marker: FakeMarker): boolean =>
+  marker.element.classList.contains('bubble') &&
+  !marker.element.classList.contains('bm-meal-bubble');
 const gpinOf = (marker: FakeMarker): boolean => marker.element.classList.contains('bm-gpin');
 const pinOnlyOf = (marker: FakeMarker): boolean =>
   gpinOf(marker) && marker.element.classList.contains('pin-only');
@@ -1033,6 +1036,27 @@ describe('MapOverlays people markers', () => {
     await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
 
     expect(liveMarkers(labelOf)[0]?.element.dataset.placeId).toBe(TOP_PLACE.id);
+  });
+
+  it('labels an open-table stall bubble honestly, with no invented head-count or time', async () => {
+    renderOverlays(
+      makeEngine({ places: [{ ...PLACE, hasOpenTable: true }], snapshot: presence() }),
+    );
+    await waitFor(() => expect(liveMarkers(stallBubbleOf)).toHaveLength(1));
+
+    const bubble = liveMarkers(stallBubbleOf)[0]?.element;
+    expect(bubble?.dataset.placeId).toBe(PLACE.id);
+    expect(bubble?.querySelector('small')?.textContent).toBe('有空桌');
+    // Real counts and 約飯 times come only from meal groups (`makeMealBubble`).
+    expect(bubble?.textContent).not.toContain('人想約飯');
+    expect(bubble?.textContent).not.toContain('12:30');
+  });
+
+  it('renders no stall bubble for a place without an open table', async () => {
+    renderOverlays(makeEngine({ snapshot: presence() }));
+    await waitFor(() => expect(liveMarkers(labelOf)).toHaveLength(1));
+
+    expect(liveMarkers(stallBubbleOf)).toHaveLength(0);
   });
 
   it('removes every people marker on unmount', async () => {

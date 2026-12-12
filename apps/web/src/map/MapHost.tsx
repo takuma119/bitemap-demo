@@ -6,6 +6,7 @@ import {
   haversineM,
   isNight,
   type JoystickKnob,
+  type LatLng,
   type PlaceSummary,
 } from '@bitemap/shared';
 import maplibregl from 'maplibre-gl';
@@ -603,6 +604,17 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
     return demoSourceRef.current?.move(knob, dtMs) ?? null;
   }, []);
 
+  // 模擬走到店門口: the walk itself and the approach hop that precedes it.
+  const stepDemoToward = useCallback((target: LatLng, dtMs: number, speedMps?: number) => {
+    return demoSourceRef.current?.stepToward(target, dtMs, speedMps) ?? null;
+  }, []);
+
+  const setDemoPoint = useCallback((point: LatLng | null) => {
+    demoSourceRef.current?.setDemo(
+      point === null ? null : { on: true, lat: point.lat, lng: point.lng },
+    );
+  }, []);
+
   const flyTo = useCallback((lat: number, lng: number, zoom?: number) => {
     const current = mapRef.current;
     if (current === null) return;
@@ -673,6 +685,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       selectPlace,
       demo,
       moveDemo,
+      stepDemoToward,
+      setDemoPoint,
       presence,
     }),
     [
@@ -695,6 +709,8 @@ export function MapHost({ visible, screenId, children }: MapHostProps) {
       selectPlace,
       demo,
       moveDemo,
+      stepDemoToward,
+      setDemoPoint,
       presence,
     ],
   );
