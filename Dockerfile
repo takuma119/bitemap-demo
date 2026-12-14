@@ -19,7 +19,7 @@ RUN pnpm install --frozen-lockfile --filter '!@bitemap/e2e'
 
 COPY apps ./apps
 COPY packages ./packages
-COPY scripts/render-start.mjs ./scripts/render-start.mjs
+COPY scripts ./scripts
 
 RUN pnpm -r --filter '!@bitemap/e2e' build
 
