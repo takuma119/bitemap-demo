@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: bitemap-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /tmp/bitemap-data
+      - key: TRUST_PROXY
+        value: '1'
+      - key: MOCK_WORLD
+        value: 'on'
+      - key: MOCK_DRIVER
+        value: 'on'
+      - key: DEMO_SCENARIO
+        value: 'on'
+      - key: OTP_FIXED_CODE
+        value: '123456'
+      - key: OTP_PEPPER
+        generateValue: true
+      - key: APP_SECRET
+        generateValue: true
